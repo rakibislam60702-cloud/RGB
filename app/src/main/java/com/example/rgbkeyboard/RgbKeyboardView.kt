@@ -29,6 +29,7 @@ import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
 import com.example.data.LanguagePackManager
 import com.example.engine.RgbLightingEngine
+import com.example.engine.StylishFontEngine
 import com.example.keyboard.KeyboardLayoutData
 import com.example.model.DynamicKeyboardLayout
 import com.example.model.KeyboardSettings
@@ -70,8 +71,12 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     private enum class ShiftMode { OFF, ONCE, CAPS_LOCK }
 
-    private val languagePackManager = LanguagePackManager.getInstance(context)
-    private val customBgManager = CustomBackgroundManager.getInstance(context)
+    private val languagePackManager: LanguagePackManager? = runCatching {
+        LanguagePackManager.getInstance(context)
+    }.getOrNull()
+    private val customBgManager: CustomBackgroundManager? = runCatching {
+        CustomBackgroundManager.getInstance(context)
+    }.getOrNull()
     private var activeLanguageId: String = LanguageCatalog.ENGLISH_ID
     private var activeDynamicLayout: DynamicKeyboardLayout? = null
     private var isKarBarActive: Boolean = false
@@ -92,7 +97,9 @@ class RgbKeyboardView @JvmOverloads constructor(
     private var vipVisualsEnabled: Boolean = true
 
     // Persistent Custom Photo & Built-in Banner Preset Background cache
-    private var photoTheme: CustomPhotoTheme = customBgManager.getCurrentTheme()
+    private var photoTheme: CustomPhotoTheme = runCatching {
+        customBgManager?.getCurrentTheme()
+    }.getOrNull() ?: CustomPhotoTheme()
     private var cachedPhotoBitmap: Bitmap? = null
     private var cachedPhotoKey: String = ""
     private val photoPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -299,7 +306,7 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     init {
         if (!isInEditMode) {
-            setLayerType(LAYER_TYPE_HARDWARE, null)
+            runCatching { setLayerType(LAYER_TYPE_HARDWARE, null) }
         }
     }
 
@@ -468,6 +475,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             if (!enabled) {
                 clearTrailPointsAsync()
             }
+            rebuildKeyBoxes()
             invalidate()
         }
     }
@@ -482,19 +490,28 @@ class RgbKeyboardView @JvmOverloads constructor(
         val key = photoTheme.cacheKey
         if (key == cachedPhotoKey) return
         cachedPhotoKey = key
-        cachedPhotoBitmap?.recycle()
+        val previous = cachedPhotoBitmap
         cachedPhotoBitmap = if (photoTheme.hasPhoto) {
-            customBgManager.decodeCachedBitmap(photoTheme)
+            runCatching { customBgManager?.decodeCachedBitmap(photoTheme) }.getOrNull()
         } else {
             null
+        }
+        if (previous != null &&
+            previous !== cachedPhotoBitmap &&
+            !previous.isRecycled &&
+            customBgManager?.isSharedCachedBitmap(previous) != true
+        ) {
+            runCatching { previous.recycle() }
         }
     }
 
     fun setActiveLanguage(langId: String) {
+        val mgr = languagePackManager
         val loaded = when {
-            langId == LanguageCatalog.BANGLISH_ID -> languagePackManager.loadLayoutFromDisk("bn")
+            mgr == null -> null
+            langId == LanguageCatalog.BANGLISH_ID -> runCatching { mgr.loadLayoutFromDisk("bn") }.getOrNull()
             LanguageCatalog.isBuiltInId(langId) -> null
-            else -> languagePackManager.loadLayoutFromDisk(langId)
+            else -> runCatching { mgr.loadLayoutFromDisk(langId) }.getOrNull()
         }
         val resolvedId = when {
             langId == LanguageCatalog.BANGLISH_ID -> LanguageCatalog.BANGLISH_ID
@@ -518,7 +535,7 @@ class RgbKeyboardView @JvmOverloads constructor(
     }
 
     fun cycleDownloadedLanguage(allowVipLanguages: Boolean = vipVisualsEnabled): String {
-        val downloaded = languagePackManager.getDownloadedLanguageIds()
+        val downloaded = runCatching { languagePackManager?.getDownloadedLanguageIds() }.getOrNull().orEmpty()
         val cycleList = settings.enabledLanguageIds
             .filter {
                 (LanguageCatalog.isBuiltInId(it) || it in downloaded) &&
@@ -548,6 +565,8 @@ class RgbKeyboardView @JvmOverloads constructor(
     fun updateSettings(newSettings: KeyboardSettings) {
         val speedChanged = newSettings.animationSpeed != settings.animationSpeed
         val paletteChanged = newSettings.palette != settings.palette
+        val fontChanged = newSettings.englishFontId != settings.englishFontId ||
+            newSettings.bengaliFontId != settings.bengaliFontId
         settings = newSettings
 
         if (paletteChanged) cachedPaletteOrdinal = -1
@@ -557,11 +576,15 @@ class RgbKeyboardView @JvmOverloads constructor(
         }
 
         // Sync custom photo theme if updated in SharedPreferences
-        photoTheme = customBgManager.getCurrentTheme()
+        photoTheme = runCatching { customBgManager?.getCurrentTheme() }.getOrNull() ?: photoTheme
         reloadPhotoBitmapIfNeeded()
 
         // Always verify dynamic JSON layout matches the requested activeLanguageId (handles fresh downloads too)
+        val prevLangId = activeLanguageId
         setActiveLanguage(newSettings.activeLanguageId)
+        if (fontChanged && prevLangId == activeLanguageId) {
+            rebuildKeyBoxes()
+        }
         wakeAnimator()
         invalidate()
     }
@@ -664,6 +687,11 @@ class RgbKeyboardView @JvmOverloads constructor(
                 val rect = RectF(curX, curY, curX + keyW, curY + rowH)
                 val keyId = "${activeLanguageId}_${if (isNumberPad) "num" else "kb"}_${rIndex}_${cIndex}_$rawKey"
 
+                val activeFontId = if (vipVisualsEnabled) {
+                    StylishFontEngine.activeFontId(settings, activeLanguageId)
+                } else {
+                    StylishFontEngine.defaultFontIdForLanguage(activeLanguageId)
+                }
                 val displayLabel = when {
                     rawKey == "SPACE" -> when {
                         activeLanguageId == LanguageCatalog.BANGLISH_ID -> "বাংলিশ (BN-EN)"
@@ -678,8 +706,10 @@ class RgbKeyboardView @JvmOverloads constructor(
                     rawKey == "ENTER" -> "↵"
                     rawKey == "GLOBE" -> ""
                     rawKey == "ABC" -> dyn?.backToAlphaLabel ?: "ABC"
-                    isEnglish && !isSymbols && !isNumberPad && rawKey.length == 1 ->
-                        if (isShifted) rawKey.uppercase() else rawKey.lowercase()
+                    isEnglish && !isSymbols && !isNumberPad && rawKey.length == 1 -> {
+                        val baseCase = if (isShifted) rawKey.uppercase() else rawKey.lowercase()
+                        StylishFontEngine.transformKeyOutput(baseCase, activeFontId)
+                    }
                     else -> rawKey
                 }
 
@@ -816,8 +846,22 @@ class RgbKeyboardView @JvmOverloads constructor(
         }
 
         val useBengaliFont = activeLanguageId == "bn" || activeLanguageId == LanguageCatalog.BANGLISH_ID
-        val activeLegendTypeface = if (useBengaliFont) bengaliTypeface else normalTypeface
-        subLabelPaint.typeface = if (!isSymbols && !isNumberPad && activeLanguageId == LanguageCatalog.ENGLISH_ID) normalTypeface else activeLegendTypeface
+        val baseLegendTypeface = if (useBengaliFont) bengaliTypeface else normalTypeface
+        val activeFontId = if (vipVisualsEnabled) {
+            StylishFontEngine.activeFontId(settings, activeLanguageId)
+        } else {
+            StylishFontEngine.defaultFontIdForLanguage(activeLanguageId)
+        }
+        val activeFontOption = StylishFontEngine.findFontById(activeFontId)
+        val activeLegendTypeface = if (!StylishFontEngine.isDefaultFont(activeFontId) &&
+            !isSymbols && !isNumberPad &&
+            (activeLanguageId == "bn" || activeLanguageId == LanguageCatalog.ENGLISH_ID)
+        ) {
+            StylishFontEngine.resolveTypeface(context, activeFontId, baseLegendTypeface)
+        } else {
+            baseLegendTypeface
+        }
+        subLabelPaint.typeface = if (!isSymbols && !isNumberPad && activeLanguageId == LanguageCatalog.ENGLISH_ID) normalTypeface else baseLegendTypeface
 
         val invW = 1f / width.coerceAtLeast(1).toFloat()
         val invH = 1f / height.coerceAtLeast(1).toFloat()
@@ -1181,9 +1225,24 @@ class RgbKeyboardView @JvmOverloads constructor(
             // Crisp centered sans-serif keycap letter / label
             val rowH = rect.height()
             val isNumDigit = isNumberPad && isNumberPadDigit(box.rawKey)
+            val applyCustomFontStyle = !isSymbols && !isNumberPad &&
+                !isModifierKey(box.rawKey) &&
+                box.rawKey != "SPACE" &&
+                box.rawKey != "NUM_SPACE" &&
+                box.rawKey != "NUM_ALPHA" &&
+                box.rawKey != "NUM_SYM" &&
+                box.rawKey != "GLOBE" &&
+                !isNumDigit
             textPaint.typeface = when {
                 isNumDigit && activeLanguageId != "bn" -> boldTypeface
-                else -> activeLegendTypeface
+                applyCustomFontStyle -> activeLegendTypeface
+                else -> baseLegendTypeface
+            }
+            textPaint.textSkewX = if (applyCustomFontStyle) activeFontOption.skewX else 0f
+            textPaint.letterSpacing = if (applyCustomFontStyle && activeFontOption.letterSpacingEm > 0f) {
+                activeFontOption.letterSpacingEm
+            } else {
+                0f
             }
             textPaint.textSize = when {
                 box.rawKey == "SPACE" -> (rowH * 0.28f).coerceIn(11f * scaledDensity, 13f * scaledDensity)
@@ -1221,6 +1280,8 @@ class RgbKeyboardView @JvmOverloads constructor(
             val textY = rect.centerY() + yShift - (textPaint.descent() + textPaint.ascent()) / 2f
             canvas.drawText(box.displayLabel, rect.centerX(), textY, textPaint)
         }
+        textPaint.textSkewX = 0f
+        textPaint.letterSpacing = 0f
         textPaint.clearShadowLayer()
         textPaint.shader = null
 
@@ -1243,7 +1304,14 @@ class RgbKeyboardView @JvmOverloads constructor(
         }
 
         if (renderGlows.isNotEmpty()) {
-            drawRisingSparkBubbles(canvas, renderGlows, nowMs, useBengaliFont)
+            drawRisingSparkBubbles(
+                canvas = canvas,
+                renderGlows = renderGlows,
+                nowMs = nowMs,
+                useBengaliFont = useBengaliFont,
+                customLegendTypeface = activeLegendTypeface,
+                customSkewX = if (!isSymbols && !isNumberPad) activeFontOption.skewX else 0f
+            )
         }
     }
 
@@ -1567,9 +1635,12 @@ class RgbKeyboardView @JvmOverloads constructor(
         canvas: Canvas,
         renderGlows: List<ActiveKeyGlow>,
         nowMs: Long,
-        useBengaliFont: Boolean
+        useBengaliFont: Boolean,
+        customLegendTypeface: Typeface = if (useBengaliFont) bengaliTypeface else boldTypeface,
+        customSkewX: Float = 0f
     ) {
-        popupTextPaint.typeface = if (useBengaliFont) bengaliTypeface else boldTypeface
+        popupTextPaint.typeface = customLegendTypeface
+        popupTextPaint.textSkewX = customSkewX
         for (i in renderGlows.indices) {
             val glow = renderGlows[i]
             if (!glow.showPopup) continue
@@ -1646,6 +1717,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             val ty = bubbleRect.centerY() - (fm.ascent + fm.descent) / 2f
             canvas.drawText(glow.displayLabel, bubbleRect.centerX(), ty, popupTextPaint)
         }
+        popupTextPaint.textSkewX = 0f
     }
 
     private fun drawGlideTrail(canvas: Canvas, renderTrails: List<TrailPoint>, nowMs: Long) {

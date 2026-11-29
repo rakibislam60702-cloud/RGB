@@ -35,13 +35,18 @@ private data class StoredClipRecord(
  */
 class ClipboardHistoryManager private constructor(context: Context) {
 
-    private val appContext = context.applicationContext
-    private val clipboardManager =
+    private val appContext = context.applicationContext ?: context
+    private val clipboardManager = runCatching {
         appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-    private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val ioExecutor = Executors.newSingleThreadExecutor()
+    }.getOrNull()
+    private val prefs = runCatching {
+        appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }.getOrNull()
+    private val ioExecutor = runCatching { Executors.newSingleThreadExecutor() }.getOrNull()
 
-    private var clipRecords: MutableList<StoredClipRecord> = loadPersistedRecords().toMutableList()
+    private var clipRecords: MutableList<StoredClipRecord> = runCatching {
+        loadPersistedRecords().toMutableList()
+    }.getOrDefault(mutableListOf())
     private val _clips = MutableStateFlow(clipRecords.map { it.text })
     val clips: StateFlow<List<String>> = _clips.asStateFlow()
 
@@ -57,18 +62,26 @@ class ClipboardHistoryManager private constructor(context: Context) {
     private var lastDismissedScreenshotUri: String? = null
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
-        lastPastedTextSignature = null
-        lastDismissedTextSignature = null
-        captureCurrentPrimaryClip(fromClipChangedEvent = true)
+        runCatching {
+            lastPastedTextSignature = null
+            lastDismissedTextSignature = null
+            captureCurrentPrimaryClip(fromClipChangedEvent = true)
+        }
     }
 
-    private val mediaObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
-        override fun onChange(selfChange: Boolean, uri: Uri?) {
-            super.onChange(selfChange, uri)
-            if (uri != null) {
-                inspectPotentialScreenshotUri(uri)
+    private val mediaObserver: ContentObserver? by lazy {
+        runCatching {
+            object : ContentObserver(Handler(Looper.getMainLooper())) {
+                override fun onChange(selfChange: Boolean, uri: Uri?) {
+                    runCatching {
+                        super.onChange(selfChange, uri)
+                        if (uri != null) {
+                            inspectPotentialScreenshotUri(uri)
+                        }
+                    }
+                }
             }
-        }
+        }.getOrNull()
     }
 
     init {
@@ -76,33 +89,38 @@ class ClipboardHistoryManager private constructor(context: Context) {
             clipboardManager?.addPrimaryClipChangedListener(clipListener)
         }
         runCatching {
+            val observer = mediaObserver ?: return@runCatching
             appContext.contentResolver.registerContentObserver(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 true,
-                mediaObserver
+                observer
             )
         }
-        pruneExpiredClips()
-        captureCurrentPrimaryClip(fromClipChangedEvent = false)
+        runCatching {
+            pruneExpiredClips()
+            captureCurrentPrimaryClip(fromClipChangedEvent = false)
+        }
     }
 
     fun pruneExpiredClips(nowMs: Long = System.currentTimeMillis()) {
-        val fresh = clipRecords.filter { rec ->
-            rec.text.isNotBlank() &&
-                !isBlockedInternalClip(rec.text) &&
-                (nowMs - rec.timestampMs) in 0L..ONE_HOUR_MS
-        }
-        if (fresh.size != clipRecords.size) {
-            clipRecords = fresh.toMutableList()
-            _clips.value = clipRecords.map { it.text }
-            persistRecords(clipRecords)
-            if (clipRecords.isEmpty()) {
-                _hasFreshTextClip.value = false
+        runCatching {
+            val fresh = clipRecords.filter { rec ->
+                rec.text.isNotBlank() &&
+                    !isBlockedInternalClip(rec.text) &&
+                    (nowMs - rec.timestampMs) in 0L..ONE_HOUR_MS
             }
-        }
-        val activeShot = _latestScreenshotClip.value
-        if (activeShot != null && (nowMs - activeShot.timestampMs) > SCREENSHOT_FRESH_WINDOW_MS) {
-            _latestScreenshotClip.value = null
+            if (fresh.size != clipRecords.size) {
+                clipRecords = fresh.toMutableList()
+                _clips.value = clipRecords.map { it.text }
+                persistRecords(clipRecords)
+                if (clipRecords.isEmpty()) {
+                    _hasFreshTextClip.value = false
+                }
+            }
+            val activeShot = _latestScreenshotClip.value
+            if (activeShot != null && (nowMs - activeShot.timestampMs) > SCREENSHOT_FRESH_WINDOW_MS) {
+                _latestScreenshotClip.value = null
+            }
         }
     }
 
@@ -203,7 +221,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
     }
 
     private fun inspectPotentialScreenshotUri(uri: Uri) {
-        ioExecutor.execute {
+        ioExecutor?.execute {
             runCatching {
                 val projection = arrayOf(
                     MediaStore.Images.Media._ID,
@@ -304,7 +322,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
     }
 
     private fun loadPersistedRecords(): List<StoredClipRecord> {
-        val raw = prefs.getString(KEY_CLIPS, null) ?: return emptyList()
+        val raw = runCatching { prefs?.getString(KEY_CLIPS, null) }.getOrNull() ?: return emptyList()
         val nowMs = System.currentTimeMillis()
         return runCatching {
             val arr = JSONArray(raw)
@@ -329,16 +347,18 @@ class ClipboardHistoryManager private constructor(context: Context) {
     }
 
     private fun persistRecords(list: List<StoredClipRecord>) {
-        val arr = JSONArray()
-        list.forEach { rec ->
-            arr.put(
-                JSONObject().apply {
-                    put("t", rec.text)
-                    put("ts", rec.timestampMs)
-                }
-            )
+        runCatching {
+            val arr = JSONArray()
+            list.forEach { rec ->
+                arr.put(
+                    JSONObject().apply {
+                        put("t", rec.text)
+                        put("ts", rec.timestampMs)
+                    }
+                )
+            }
+            prefs?.edit()?.putString(KEY_CLIPS, arr.toString())?.apply()
         }
-        prefs.edit().putString(KEY_CLIPS, arr.toString()).apply()
     }
 
     companion object {
@@ -366,8 +386,9 @@ class ClipboardHistoryManager private constructor(context: Context) {
         private var instance: ClipboardHistoryManager? = null
 
         fun getInstance(context: Context): ClipboardHistoryManager {
+            val safeContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: ClipboardHistoryManager(context.applicationContext).also {
+                instance ?: ClipboardHistoryManager(safeContext).also {
                     instance = it
                 }
             }

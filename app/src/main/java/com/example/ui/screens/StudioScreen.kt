@@ -133,12 +133,12 @@ import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
 import com.example.data.LicenseUiState
 import com.example.engine.BengaliTransliterator
+import com.example.engine.KeyboardFontOption
 import com.example.engine.OnlineVoiceTypingController
 import com.example.engine.RgbStickerGenerator
 import com.example.engine.RgbStickerStyle
 import com.example.engine.SmartWordPredictor
 import com.example.engine.StylishFontEngine
-import com.example.engine.StylishFontStyle
 import com.example.model.AppUiLanguage
 import com.example.model.EmojiCatalog
 import com.example.model.ImeStatus
@@ -261,6 +261,7 @@ fun StudioScreen(
     onDownloadComboTheme: (ComboThemePreset) -> Unit = {},
     onApplyBannerPhotoPreservingTouch: (String) -> Unit = {},
     onSaveCroppedPhotoBitmap: (android.graphics.Bitmap, Float, Boolean) -> Unit = { _, _, _ -> },
+    onSelectKeyboardFont: (KeyboardFontOption) -> Unit = {},
     isFeatureTourActive: Boolean = false,
     activeTourTarget: FeatureTourTarget? = null,
     featureTourCoordinates: FeatureTourCoordinates? = null,
@@ -298,7 +299,12 @@ fun StudioScreen(
     var showEasyGuideDialog by remember { mutableStateOf(false) }
     var systemTestText by remember { mutableStateOf("") }
     var activeOverlay by remember { mutableStateOf(StudioOverlayMode.NONE) }
-    var activeStylishFont by remember { mutableStateOf(StylishFontStyle.NORMAL) }
+    val activeFontId = if (licenseState.isStylishFontsUnlocked) {
+        StylishFontEngine.activeFontId(settings)
+    } else {
+        StylishFontEngine.defaultFontIdForLanguage(settings.activeLanguageId)
+    }
+    val activeFontOption = remember(activeFontId) { StylishFontEngine.findFontById(activeFontId) }
     var voiceState by remember { mutableStateOf(OnlineVoiceTypingController.VoiceListeningState()) }
     var showVoiceBanner by remember { mutableStateOf(false) }
     var pendingStickerPhrase by remember { mutableStateOf("") }
@@ -345,11 +351,8 @@ fun StudioScreen(
         licenseState.isAiHubUnlocked,
         licenseState.isRgbStickerUnlocked
     ) {
-        if (!licenseState.isStylishFontsUnlocked) {
-            activeStylishFont = StylishFontStyle.NORMAL
-            if (activeOverlay == StudioOverlayMode.FONTS) {
-                activeOverlay = StudioOverlayMode.NONE
-            }
+        if (!licenseState.isStylishFontsUnlocked && activeOverlay == StudioOverlayMode.FONTS) {
+            activeOverlay = StudioOverlayMode.NONE
         }
         if (!licenseState.isAiHubUnlocked && activeOverlay == StudioOverlayMode.AI_HUB) {
             activeOverlay = StudioOverlayMode.NONE
@@ -367,7 +370,7 @@ fun StudioScreen(
     val latestFeedback by rememberUpdatedState(onKeyFeedback)
     val latestToggleLanguage by rememberUpdatedState(onToggleLanguage)
     val latestActiveLangId by rememberUpdatedState(settings.activeLanguageId)
-    val latestStylishFont by rememberUpdatedState(activeStylishFont)
+    val latestFontId by rememberUpdatedState(activeFontId)
     val haptic = LocalHapticFeedback.current
     var pendingLockedVoiceAfterPermission by remember { mutableStateOf(false) }
 
@@ -688,6 +691,7 @@ fun StudioScreen(
                             // Live Playground OLED Output Display
                             PlaygroundReadoutCard(
                                 playgroundText = playgroundText,
+                                activeFontOption = activeFontOption,
                                 showSystemImeTester = showSystemImeTester,
                                 systemTestText = systemTestText,
                                 onSystemTestTextChange = { systemTestText = it },
@@ -878,7 +882,7 @@ fun StudioScreen(
 
                         // 3. Stylish Fonts (Aa — VIP-gated after trial)
                         val isVipFonts = licenseState.isStylishFontsUnlocked
-                        val fontsActive = isVipFonts && (activeOverlay == StudioOverlayMode.FONTS || activeStylishFont != StylishFontStyle.NORMAL)
+                        val fontsActive = isVipFonts && (activeOverlay == StudioOverlayMode.FONTS || !StylishFontEngine.isDefaultFont(activeFontId))
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -896,7 +900,6 @@ fun StudioScreen(
                                 .clickable {
                                     onKeyFeedback(true)
                                     if (!isVipFonts) {
-                                        activeStylishFont = StylishFontStyle.NORMAL
                                         onOpenUnlockScreen()
                                     } else {
                                         activeOverlay = if (activeOverlay == StudioOverlayMode.FONTS) {
@@ -1429,11 +1432,13 @@ fun StudioScreen(
 
                     StudioOverlayMode.FONTS -> {
                         StudioStylishFontPanel(
-                            activeStyle = activeStylishFont,
+                            activeLanguageId = settings.activeLanguageId,
+                            activeEnglishFontId = settings.englishFontId,
+                            activeBengaliFontId = settings.bengaliFontId,
                             height = deckHeightDp,
-                            onSelectStyle = { style ->
+                            onSelectFont = { option ->
                                 onKeyFeedback(false)
-                                activeStylishFont = style
+                                onSelectKeyboardFont(option)
                                 activeOverlay = StudioOverlayMode.NONE
                             },
                             onClose = {
@@ -1521,7 +1526,7 @@ fun StudioScreen(
                                             "DEL" -> latestBackspace()
                                             "ENTER" -> latestEnter()
                                             " " -> latestSpace()
-                                            else -> latestCommit(StylishFontEngine.transform(key, latestStylishFont))
+                                            else -> latestCommit(StylishFontEngine.transformKeyOutput(key, latestFontId))
                                         }
                                     }
                                     this.onDeleteWordAction = { latestDeleteWord() }
@@ -3442,6 +3447,7 @@ private fun GuideTipCard(
 @Composable
 private fun PlaygroundReadoutCard(
     playgroundText: String,
+    activeFontOption: KeyboardFontOption? = null,
     showSystemImeTester: Boolean,
     systemTestText: String,
     onSystemTestTextChange: (String) -> Unit,
@@ -3593,10 +3599,22 @@ private fun PlaygroundReadoutCard(
                 }
             } else {
                 val hasNonLatinScript = playgroundText.any { it.code > 127 }
+                val activeFontFamily = remember(activeFontOption?.id, hasNonLatinScript) {
+                    if (activeFontOption != null && activeFontOption.fontResId != null) {
+                        StylishFontEngine.resolveComposeFontFamily(activeFontOption)
+                    } else if (hasNonLatinScript) {
+                        FontFamily.Default
+                    } else {
+                        JetBrainsMonoFamily
+                    }
+                }
                 Text(
                     text = playgroundText + "▎",
-                    fontFamily = if (hasNonLatinScript) FontFamily.Default else JetBrainsMonoFamily,
-                    fontSize = if (hasNonLatinScript) 16.sp else 14.sp,
+                    fontFamily = activeFontFamily,
+                    fontWeight = if (activeFontOption?.isBoldWeight == true) FontWeight.Bold else FontWeight.Normal,
+                    fontStyle = if ((activeFontOption?.skewX ?: 0f) < -0.08f) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,
+                    letterSpacing = if ((activeFontOption?.letterSpacingEm ?: 0f) > 0f) ((activeFontOption?.letterSpacingEm ?: 0f) * 14f).sp else 0.sp,
+                    fontSize = if (hasNonLatinScript) 16.sp else 14.5.sp,
                     lineHeight = 22.sp,
                     color = TextPrimary,
                     modifier = Modifier.testTag("playground_output_text")

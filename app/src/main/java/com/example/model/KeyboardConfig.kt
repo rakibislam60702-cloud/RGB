@@ -4,7 +4,7 @@ import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 enum class TouchEffectCategory(val id: String, val label: String) {
-    ALL("all", "✨ All (106)"),
+    ALL("all", "✨ All (208)"),
     AI_NEURAL("ai", "🧠 AI & Neural"),
     QUANTUM_SPACE("quantum", "🌌 Quantum & Space"),
     CYBER_LASER("cyber", "⚡ Cyber & Laser"),
@@ -3139,7 +3139,9 @@ data class KeyboardSettings(
     val showToolbar: Boolean = true,
     val autoCapitalize: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
-    val smartSuggestionsEnabled: Boolean = true
+    val smartSuggestionsEnabled: Boolean = true,
+    val englishFontId: String = "en_normal",
+    val bengaliFontId: String = "bn_normal"
 )
 
 @Immutable

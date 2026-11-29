@@ -57,7 +57,9 @@ import com.example.data.LicenseUiState
 import com.example.data.ScreenshotClip
 import com.example.data.TrialLicenseManager
 import com.example.engine.BengaliTransliterator
+import com.example.engine.FontLanguageMode
 import com.example.engine.GeneratedShayariResult
+import com.example.engine.KeyboardFontOption
 import com.example.engine.MechanicalFeedbackEngine
 import com.example.engine.OnlineVoiceTypingController
 import com.example.engine.RgbStickerGenerator
@@ -66,7 +68,6 @@ import com.example.engine.ShayariCategory
 import com.example.engine.ShayariVault
 import com.example.engine.SmartWordPredictor
 import com.example.engine.StylishFontEngine
-import com.example.engine.StylishFontStyle
 import com.example.model.EmojiCatalog
 import com.example.model.KeyboardHeightPreset
 import com.example.model.KeyboardSettings
@@ -176,7 +177,7 @@ class RgbKeyboardService : InputMethodService() {
     private var currentPhotoTheme: CustomPhotoTheme = CustomPhotoTheme()
     private var currentLicenseState: LicenseUiState = LicenseUiState()
     private var activeOverlay: OverlayMode = OverlayMode.NONE
-    private var activeStylishFont: StylishFontStyle = StylishFontStyle.NORMAL
+    private var fontPanelLanguageMode: FontLanguageMode? = null
     private var selectedAiCategory: ShayariCategory = ShayariCategory.ROMANTIC
     private var generatedAiResult: GeneratedShayariResult? = null
     private var expandedShayariIndex: Int? = null
@@ -204,9 +205,18 @@ class RgbKeyboardService : InputMethodService() {
     private var lastRenderedSmartEnabled: Boolean? = null
     private var lastRenderedBanglaChipLabel: String = ""
     private var lastRenderedLangId: String = ""
+    private var lastRenderedFontId: String = ""
     private var lastRenderedScreenshotUri: String = ""
     private var lastRenderedFreshPasteClip: String = ""
     private var lastRenderedSuggestedEmojis: List<String> = emptyList()
+
+    private fun activeFontId(): String {
+        return if (currentLicenseState.isStylishFontsUnlocked) {
+            StylishFontEngine.activeFontId(currentSettings)
+        } else {
+            StylishFontEngine.defaultFontIdForLanguage(currentSettings.activeLanguageId)
+        }
+    }
 
     private enum class OverlayMode { NONE, CLIPBOARD, FONTS, EMOJI, STICKER_SELECTOR, AI_HUB }
 
@@ -251,21 +261,39 @@ class RgbKeyboardService : InputMethodService() {
 
     override fun onCreate() {
         super.onCreate()
-        AntiTamperGuard.verifyOrTerminate(this)
-        preferencesRepository = KeyboardPreferencesRepository.getInstance(applicationContext)
-        languagePackManager = LanguagePackManager.getInstance(applicationContext)
-        customBackgroundManager = CustomBackgroundManager.getInstance(applicationContext)
-        trialLicenseManager = TrialLicenseManager.getInstance(applicationContext)
-        clipboardManager = ClipboardHistoryManager.getInstance(applicationContext)
-        feedbackEngine = MechanicalFeedbackEngine(applicationContext)
-        currentSettings = preferencesRepository.getCachedSettingsSnapshot()
-        currentPhotoTheme = customBackgroundManager.reloadFromPrefs()
-        currentLicenseState = trialLicenseManager.syncNowOnLaunchOrServiceStart()
+        runCatching { AntiTamperGuard.verifyOrTerminate(this) }
+        runCatching {
+            preferencesRepository = KeyboardPreferencesRepository.getInstance(applicationContext)
+            languagePackManager = LanguagePackManager.getInstance(applicationContext)
+            customBackgroundManager = CustomBackgroundManager.getInstance(applicationContext)
+            trialLicenseManager = TrialLicenseManager.getInstance(applicationContext)
+            clipboardManager = ClipboardHistoryManager.getInstance(applicationContext)
+            feedbackEngine = MechanicalFeedbackEngine(applicationContext)
+            currentSettings = runCatching { preferencesRepository.getCachedSettingsSnapshot() }.getOrElse { KeyboardSettings() }
+            currentPhotoTheme = runCatching { customBackgroundManager.reloadFromPrefs() }.getOrElse { CustomPhotoTheme() }
+            currentLicenseState = runCatching { trialLicenseManager.refreshState() }.getOrElse { LicenseUiState() }
 
-        SmartWordPredictor.init(applicationContext)
-        bengaliTypeface = runCatching {
-            ResourcesCompat.getFont(applicationContext, R.font.noto_sans_bengali)
-        }.getOrNull()
+            bengaliTypeface = runCatching {
+                ResourcesCompat.getFont(applicationContext, R.font.noto_sans_bengali)
+            }.getOrNull()
+        }.onFailure {
+            com.example.security.StartupRecoveryTracker.recordRecovery(
+                component = "Keyboard Service",
+                userFriendlyReason = "Initialized keyboard engine with safe defaults."
+            )
+        }
+
+        serviceScope.launch(Dispatchers.IO) {
+            runCatching { SmartWordPredictor.init(applicationContext) }
+            runCatching {
+                val synced = trialLicenseManager.syncNowOnLaunchOrServiceStart()
+                withContext(Dispatchers.Main) {
+                    currentLicenseState = synced
+                    syncTrialVisualStateFromService(synced)
+                    applyTrialLockState()
+                }
+            }
+        }
 
         voiceController = OnlineVoiceTypingController(
             context = this,
@@ -317,56 +345,70 @@ class RgbKeyboardService : InputMethodService() {
         )
 
         serviceScope.launch {
-            preferencesRepository.ensureSoundDefaultMigrated()
+            runCatching { preferencesRepository.ensureSoundDefaultMigrated() }
         }
 
         serviceScope.launch {
-            preferencesRepository.settingsFlow.collect { latest ->
-                currentSettings = latest
-                applySettingsToViews(latest)
+            runCatching {
+                preferencesRepository.settingsFlow.collect { latest ->
+                    currentSettings = latest
+                    applySettingsToViews(latest)
+                }
             }
         }
 
         serviceScope.launch {
-            languagePackManager.downloadedFiles.collect {
-                applySettingsToViews(currentSettings)
+            runCatching {
+                languagePackManager.downloadedFiles.collect {
+                    applySettingsToViews(currentSettings)
+                }
             }
         }
 
         serviceScope.launch {
-            customBackgroundManager.theme.collect { photoTheme ->
-                currentPhotoTheme = photoTheme
-                keyboardView?.updatePhotoTheme(photoTheme)
+            runCatching {
+                customBackgroundManager.theme.collect { photoTheme ->
+                    currentPhotoTheme = photoTheme
+                    keyboardView?.updatePhotoTheme(photoTheme)
+                }
             }
         }
 
         serviceScope.launch {
-            trialLicenseManager.licenseState.collect { state ->
-                currentLicenseState = state
-                syncTrialVisualStateFromService(state)
-                applyTrialLockState()
+            runCatching {
+                trialLicenseManager.licenseState.collect { state ->
+                    currentLicenseState = state
+                    syncTrialVisualStateFromService(state)
+                    applyTrialLockState()
+                }
             }
         }
 
         serviceScope.launch {
-            clipboardManager.clips.collect { snippets ->
-                renderClipboardSnippets(snippets)
+            runCatching {
+                clipboardManager.clips.collect { snippets ->
+                    renderClipboardSnippets(snippets)
+                }
             }
         }
 
         serviceScope.launch {
-            clipboardManager.hasFreshTextClip.collect {
-                refreshSuggestions(immediate = true)
+            runCatching {
+                clipboardManager.hasFreshTextClip.collect {
+                    refreshSuggestions(immediate = true)
+                }
             }
         }
 
         serviceScope.launch {
-            clipboardManager.latestScreenshotClip.collect {
-                refreshSuggestions(immediate = true)
+            runCatching {
+                clipboardManager.latestScreenshotClip.collect {
+                    refreshSuggestions(immediate = true)
+                }
             }
         }
 
-        registerCallStateListenerIfPermitted()
+        runCatching { registerCallStateListenerIfPermitted() }
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -473,7 +515,7 @@ class RgbKeyboardService : InputMethodService() {
                     "DEL" -> handleBackspace()
                     "ENTER" -> handleEnter()
                     " " -> handleSpace()
-                    else -> handleCommitText(StylishFontEngine.transform(key, activeStylishFont))
+                    else -> handleCommitText(StylishFontEngine.transformKeyOutput(key, activeFontId()))
                 }
             }
         }
@@ -513,17 +555,21 @@ class RgbKeyboardService : InputMethodService() {
             setOverlay(if (activeOverlay == OverlayMode.CLIPBOARD) OverlayMode.NONE else OverlayMode.CLIPBOARD)
         }
 
-        // 3. Stylish Fonts (Aa) -> Unicode Stylish Font Picker (VIP-gated after trial; respects remote overrides)
+        // 3. Stylish Fonts (Aa) -> Language-aware 30+ EN / 30+ BN Font Picker (VIP-gated after trial)
         btnStylishFonts?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            val latestLicense = trialLicenseManager.refreshState()
+            val latestLicense = runCatching { trialLicenseManager.refreshState() }.getOrElse { currentLicenseState }
             currentLicenseState = latestLicense
             if (!latestLicense.isStylishFontsUnlocked) {
-                activeStylishFont = StylishFontStyle.NORMAL
                 handleOpenUnlockScreen()
                 return@setOnClickListener
             }
             isAiTopicTypingMode = false
+            fontPanelLanguageMode = if (currentSettings.activeLanguageId == "bn") {
+                FontLanguageMode.BENGALI
+            } else {
+                FontLanguageMode.ENGLISH
+            }
             setOverlay(if (activeOverlay == OverlayMode.FONTS) OverlayMode.NONE else OverlayMode.FONTS)
         }
 
@@ -657,58 +703,61 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
 
-        setupEmojiPanel()
-        populateStylishFontsPanel()
-        populateStickerStyleSelector()
-        renderAiHubPanel()
-        applySettingsToViews(currentSettings)
-        rgbView.updatePhotoTheme(currentPhotoTheme)
-        renderClipboardSnippets(clipboardManager.clips.value)
-        currentLicenseState = trialLicenseManager.refreshState()
-        applyTrialLockState()
-        updateToolbarTints()
-        refreshSuggestions()
+        runCatching { setupEmojiPanel() }
+        runCatching { populateStylishFontsPanel() }
+        runCatching { populateStickerStyleSelector() }
+        runCatching { renderAiHubPanel() }
+        runCatching { applySettingsToViews(currentSettings) }
+        runCatching { rgbView.updatePhotoTheme(currentPhotoTheme) }
+        runCatching { renderClipboardSnippets(clipboardManager.clips.value) }
+        currentLicenseState = runCatching { trialLicenseManager.refreshState() }.getOrElse { currentLicenseState }
+        runCatching { applyTrialLockState() }
+        runCatching { updateToolbarTints() }
+        runCatching { refreshSuggestions() }
 
         return root
     }
 
     override fun onStartInputView(info: EditorInfo?, restarting: Boolean) {
         super.onStartInputView(info, restarting)
-        isTypingWindowVisible = true
-        clearBanglishBuffer(finishComposing = false)
-        clipboardManager.pruneExpiredClips()
-        clipboardManager.captureCurrentPrimaryClip()
-        // Synchronously load saved settings, language, and photo wallpaper before drawing so IME switches never flash defaults
-        currentLicenseState = if (!currentLicenseState.isServerVerified || !trialLicenseManager.isFirebaseConnected.value) {
-            trialLicenseManager.syncNowOnLaunchOrServiceStart()
-        } else {
-            trialLicenseManager.refreshState()
+        runCatching {
+            isTypingWindowVisible = true
+            clearBanglishBuffer(finishComposing = false)
+            clipboardManager.pruneExpiredClips()
+            clipboardManager.captureCurrentPrimaryClip()
+            // Fast cached read on main thread; background sync updates UI reactively
+            currentLicenseState = trialLicenseManager.refreshState()
+            if (!currentLicenseState.isServerVerified || !trialLicenseManager.isFirebaseConnected.value) {
+                serviceScope.launch(Dispatchers.IO) {
+                    runCatching { trialLicenseManager.syncNowOnLaunchOrServiceStart() }
+                }
+            }
+            currentSettings = preferencesRepository.getCachedSettingsSnapshot()
+            currentPhotoTheme = customBackgroundManager.reloadFromPrefs()
+            applySettingsToViews(currentSettings)
+            keyboardView?.setActiveLanguage(currentSettings.activeLanguageId)
+            val rawInputType = info?.inputType ?: 0
+            val inputClass = rawInputType and InputType.TYPE_MASK_CLASS
+            val isNumericField = inputClass == InputType.TYPE_CLASS_NUMBER ||
+                inputClass == InputType.TYPE_CLASS_PHONE ||
+                inputClass == InputType.TYPE_CLASS_DATETIME
+            if (isNumericField && activeOverlay != OverlayMode.NONE) {
+                setOverlay(OverlayMode.NONE)
+            }
+            keyboardView?.setNumberPadMode(isNumericField)
+            val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
+            keyboardView?.setSearchAction(actionId == EditorInfo.IME_ACTION_SEARCH)
+            keyboardView?.updatePhotoTheme(currentPhotoTheme)
+            keyboardView?.updateSettings(currentSettings)
+            keyboardView?.resumeAnimations()
+            lastVipSyncMs = SystemClock.uptimeMillis()
+            syncTrialVisualStateFromService(currentLicenseState)
+            com.example.notifications.VipNotificationHelper.evaluateAndNotify(this, currentLicenseState)
+            registerCallStateListenerIfPermitted()
+            applyTrialLockState()
+            updateCallBannerVisibility()
+            refreshSuggestions(immediate = true)
         }
-        currentSettings = preferencesRepository.getCachedSettingsSnapshot()
-        currentPhotoTheme = customBackgroundManager.reloadFromPrefs()
-        applySettingsToViews(currentSettings)
-        keyboardView?.setActiveLanguage(currentSettings.activeLanguageId)
-        val rawInputType = info?.inputType ?: 0
-        val inputClass = rawInputType and InputType.TYPE_MASK_CLASS
-        val isNumericField = inputClass == InputType.TYPE_CLASS_NUMBER ||
-            inputClass == InputType.TYPE_CLASS_PHONE ||
-            inputClass == InputType.TYPE_CLASS_DATETIME
-        if (isNumericField && activeOverlay != OverlayMode.NONE) {
-            setOverlay(OverlayMode.NONE)
-        }
-        keyboardView?.setNumberPadMode(isNumericField)
-        val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
-        keyboardView?.setSearchAction(actionId == EditorInfo.IME_ACTION_SEARCH)
-        keyboardView?.updatePhotoTheme(currentPhotoTheme)
-        keyboardView?.updateSettings(currentSettings)
-        keyboardView?.resumeAnimations()
-        lastVipSyncMs = SystemClock.uptimeMillis()
-        syncTrialVisualStateFromService(currentLicenseState)
-        com.example.notifications.VipNotificationHelper.evaluateAndNotify(this, currentLicenseState)
-        registerCallStateListenerIfPermitted()
-        applyTrialLockState()
-        updateCallBannerVisibility()
-        refreshSuggestions(immediate = true)
     }
 
     private fun syncTrialVisualStateFromService(state: LicenseUiState) {
@@ -938,46 +987,47 @@ class RgbKeyboardService : InputMethodService() {
      * The glowing "Rakib official" signature badge stays permanently visible and 100% free.
      */
     private fun applyTrialLockState() {
-        trialLockPanel?.visibility = View.GONE
-        topBar?.visibility = if (currentSettings.showToolbar) View.VISIBLE else View.GONE
-        if (!currentLicenseState.isStylishFontsUnlocked) {
-            activeStylishFont = StylishFontStyle.NORMAL
-            if (activeOverlay == OverlayMode.FONTS) {
+        runCatching {
+            trialLockPanel?.visibility = View.GONE
+            topBar?.visibility = if (currentSettings.showToolbar) View.VISIBLE else View.GONE
+            if (!currentLicenseState.isStylishFontsUnlocked) {
+                if (activeOverlay == OverlayMode.FONTS) {
+                    activeOverlay = OverlayMode.NONE
+                    stylishFontPanel?.visibility = View.GONE
+                    keyboardView?.visibility = View.VISIBLE
+                }
+            }
+            // Strictly lock Banglish (BN-EN) when expired & not overridden: auto-revert to free English typing
+            if (!currentLicenseState.isBanglishUnlocked &&
+                currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
+            ) {
+                currentSettings = currentSettings.copy(activeLanguageId = LanguageCatalog.ENGLISH_ID)
+                updateKeyboardHeightForLanguage(LanguageCatalog.ENGLISH_ID)
+                keyboardView?.setActiveLanguage(LanguageCatalog.ENGLISH_ID)
+                serviceScope.launch(Dispatchers.IO) {
+                    runCatching { preferencesRepository.updateActiveLanguage(LanguageCatalog.ENGLISH_ID) }
+                }
+            }
+            if (!currentLicenseState.isAiHubUnlocked &&
+                (activeOverlay == OverlayMode.AI_HUB || isAiTopicTypingMode)
+            ) {
+                isAiTopicTypingMode = false
                 activeOverlay = OverlayMode.NONE
-                stylishFontPanel?.visibility = View.GONE
+                aiHubPanel?.visibility = View.GONE
+                aiTopicTypingBar?.visibility = View.GONE
                 keyboardView?.visibility = View.VISIBLE
             }
-        }
-        // Strictly lock Banglish (BN-EN) when expired & not overridden: auto-revert to free English typing
-        if (!currentLicenseState.isBanglishUnlocked &&
-            currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
-        ) {
-            currentSettings = currentSettings.copy(activeLanguageId = LanguageCatalog.ENGLISH_ID)
-            updateKeyboardHeightForLanguage(LanguageCatalog.ENGLISH_ID)
-            keyboardView?.setActiveLanguage(LanguageCatalog.ENGLISH_ID)
-            serviceScope.launch(Dispatchers.IO) {
-                preferencesRepository.updateActiveLanguage(LanguageCatalog.ENGLISH_ID)
+            if (!currentLicenseState.isRgbStickerUnlocked && activeOverlay == OverlayMode.STICKER_SELECTOR) {
+                activeOverlay = OverlayMode.NONE
+                stickerPanel?.visibility = View.GONE
+                keyboardView?.visibility = View.VISIBLE
             }
+            suggestionBar?.visibility = if (activeOverlay == OverlayMode.NONE && !isAiTopicTypingMode) View.VISIBLE else View.GONE
+            keyboardView?.setVipVisualsEnabled(currentLicenseState.isRgbThemesUnlocked)
+            updateCallBannerVisibility()
+            updateToolbarTints()
+            refreshSuggestions()
         }
-        if (!currentLicenseState.isAiHubUnlocked &&
-            (activeOverlay == OverlayMode.AI_HUB || isAiTopicTypingMode)
-        ) {
-            isAiTopicTypingMode = false
-            activeOverlay = OverlayMode.NONE
-            aiHubPanel?.visibility = View.GONE
-            aiTopicTypingBar?.visibility = View.GONE
-            keyboardView?.visibility = View.VISIBLE
-        }
-        if (!currentLicenseState.isRgbStickerUnlocked && activeOverlay == OverlayMode.STICKER_SELECTOR) {
-            activeOverlay = OverlayMode.NONE
-            stickerPanel?.visibility = View.GONE
-            keyboardView?.visibility = View.VISIBLE
-        }
-        suggestionBar?.visibility = if (activeOverlay == OverlayMode.NONE && !isAiTopicTypingMode) View.VISIBLE else View.GONE
-        keyboardView?.setVipVisualsEnabled(currentLicenseState.isRgbThemesUnlocked)
-        updateCallBannerVisibility()
-        updateToolbarTints()
-        refreshSuggestions()
     }
 
     private fun setOverlay(mode: OverlayMode) {
@@ -1039,7 +1089,7 @@ class RgbKeyboardService : InputMethodService() {
             null
         }
         val isFontsVip = currentLicenseState.isStylishFontsUnlocked
-        val fontsHighlighted = isFontsVip && (activeOverlay == OverlayMode.FONTS || activeStylishFont != StylishFontStyle.NORMAL)
+        val fontsHighlighted = isFontsVip && (activeOverlay == OverlayMode.FONTS || !StylishFontEngine.isDefaultFont(activeFontId()))
         btnStylishFonts?.text = if (isFontsVip) {
             getString(R.string.toolbar_stylish_fonts)
         } else {
@@ -1383,6 +1433,7 @@ class RgbKeyboardService : InputMethodService() {
             else -> getString(R.string.chip_bangla_to_banglish)
         }
         val screenshotUriStr = screenshotClip?.uri?.toString().orEmpty()
+        val currentFontId = activeFontId()
 
         if (effectiveSuggestions == lastRenderedSuggestions &&
             prediction.stickerPhrase == lastRenderedStickerPhrase &&
@@ -1390,6 +1441,7 @@ class RgbKeyboardService : InputMethodService() {
             smartEnabled == lastRenderedSmartEnabled &&
             banglaChipLabel == lastRenderedBanglaChipLabel &&
             langId == lastRenderedLangId &&
+            currentFontId == lastRenderedFontId &&
             screenshotUriStr == lastRenderedScreenshotUri &&
             freshPasteClip == lastRenderedFreshPasteClip &&
             prediction.suggestedEmojis == lastRenderedSuggestedEmojis
@@ -1402,6 +1454,7 @@ class RgbKeyboardService : InputMethodService() {
         lastRenderedSmartEnabled = smartEnabled
         lastRenderedBanglaChipLabel = banglaChipLabel
         lastRenderedLangId = langId
+        lastRenderedFontId = currentFontId
         lastRenderedScreenshotUri = screenshotUriStr
         lastRenderedFreshPasteClip = freshPasteClip
         lastRenderedSuggestedEmojis = prediction.suggestedEmojis
@@ -1633,11 +1686,26 @@ class RgbKeyboardService : InputMethodService() {
 
         // 2. Smart Word Prediction & Next-Word Suggestion Chips (only when Smart Auto-Suggestions enabled)
         if (smartEnabled) {
+            val fontOption = StylishFontEngine.findFontById(currentFontId)
+            val fallbackChipTypeface = if (langId == "bn") (bengaliTypeface ?: Typeface.DEFAULT) else Typeface.DEFAULT
+            val chipTypeface = if (!StylishFontEngine.isDefaultFont(currentFontId)) {
+                StylishFontEngine.resolveTypeface(this, currentFontId, fallbackChipTypeface)
+            } else {
+                fallbackChipTypeface
+            }
             effectiveSuggestions.forEach { suggestion ->
+                val displaySuggestion = if (!StylishFontEngine.isDefaultFont(currentFontId)) {
+                    StylishFontEngine.transformKeyOutput(suggestion, currentFontId)
+                } else {
+                    suggestion
+                }
                 val wordChip = TextView(this).apply {
-                    text = suggestion
+                    text = displaySuggestion
                     textSize = 13f
-                    typeface = if (langId == "bn") (bengaliTypeface ?: Typeface.DEFAULT) else Typeface.DEFAULT
+                    typeface = chipTypeface
+                    if (!StylishFontEngine.isDefaultFont(currentFontId) && fontOption.skewX != 0f) {
+                        paint.textSkewX = fontOption.skewX
+                    }
                     setTextColor(Color.parseColor("#F1F5FF"))
                     gravity = Gravity.CENTER
                     maxLines = 1
@@ -1779,6 +1847,12 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun applyWordSuggestion(word: String, replaceTokenLength: Int) {
         syncVipVisualsQuietly()
+        val fontId = activeFontId()
+        val outputWord = if (!StylishFontEngine.isDefaultFont(fontId)) {
+            StylishFontEngine.decoratePhraseIfNeeded(word, fontId)
+        } else {
+            word
+        }
         var before = ""
         val hadLiveBanglishComposing = banglishRawBengaliBuffer.isNotEmpty()
         val livePrefix = banglishWordPrefixContext
@@ -1791,12 +1865,12 @@ class RgbKeyboardService : InputMethodService() {
                 if (hadLiveBanglishComposing) {
                     banglishRawBengaliBuffer.clear()
                     banglishWordPrefixContext = ""
-                    ic.commitText("$word ", 1)
+                    ic.commitText("$outputWord ", 1)
                 } else {
                     if (replaceTokenLength > 0) {
                         ic.deleteSurroundingText(replaceTokenLength, 0)
                     }
-                    ic.commitText("$word ", 1)
+                    ic.commitText("$outputWord ", 1)
                 }
             } finally {
                 runCatching { ic.endBatchEdit() }
@@ -2464,49 +2538,152 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun populateStylishFontsPanel() {
         val container = stylishFontContainer ?: return
-        container.removeAllViews()
-        val density = resources.displayMetrics.density
+        runCatching {
+            container.removeAllViews()
+            val density = resources.displayMetrics.density
+            val mode = fontPanelLanguageMode ?: if (currentSettings.activeLanguageId == "bn") {
+                FontLanguageMode.BENGALI
+            } else {
+                FontLanguageMode.ENGLISH
+            }
+            fontPanelLanguageMode = mode
 
-        StylishFontStyle.entries.chunked(2).forEach { pair ->
-            val row = LinearLayout(this).apply {
+            val visibleFonts = if (mode == FontLanguageMode.BENGALI) {
+                StylishFontEngine.BENGALI_FONTS
+            } else {
+                StylishFontEngine.ENGLISH_FONTS
+            }
+            val selectedId = if (mode == FontLanguageMode.BENGALI) {
+                currentSettings.bengaliFontId
+            } else {
+                currentSettings.englishFontId
+            }
+
+            // Compact Language Switcher Strip (EN 36 | বাংলা 34)
+            val tabRow = LinearLayout(this).apply {
                 orientation = LinearLayout.HORIZONTAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = (7 * density).toInt()
+                    bottomMargin = (8 * density).toInt()
                 }
             }
-            pair.forEachIndexed { idx, style ->
-                val selected = style == activeStylishFont
-                val chip = TextView(this).apply {
-                    text = style.label
-                    setTextColor(if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#EFF4FF"))
-                    textSize = 13.5f
+            fun makeLangTab(title: String, targetMode: FontLanguageMode, isSelected: Boolean): TextView {
+                return TextView(this).apply {
+                    text = title
+                    textSize = 11.5f
+                    typeface = if (targetMode == FontLanguageMode.BENGALI) (bengaliTypeface ?: Typeface.DEFAULT_BOLD) else Typeface.DEFAULT_BOLD
                     gravity = Gravity.CENTER
-                    val padV = (10 * density).toInt()
-                    setPadding((8 * density).toInt(), padV, (8 * density).toInt(), padV)
+                    setTextColor(if (isSelected) Color.parseColor("#061018") else Color.parseColor("#B6C2E2"))
+                    setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
                     background = GradientDrawable().apply {
-                        setColor(if (selected) Color.parseColor("#152D3D") else Color.parseColor("#1D202C"))
-                        cornerRadius = 10f * density
-                        setStroke(
-                            ((if (selected) 1.4f else 1f) * density).toInt().coerceAtLeast(1),
-                            if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#2B3146")
-                        )
+                        setColor(if (isSelected) Color.parseColor("#00F5D4") else Color.parseColor("#191D2C"))
+                        cornerRadius = 999f * density
+                        if (!isSelected) setStroke((1f * density).toInt(), Color.parseColor("#2B3146"))
                     }
                     layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (idx == 0) marginEnd = (7 * density).toInt()
+                        if (targetMode == FontLanguageMode.ENGLISH) marginEnd = (6 * density).toInt()
                     }
                     setOnClickListener {
-                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                        activeStylishFont = style
-                        updateToolbarTints()
-                        setOverlay(OverlayMode.NONE)
+                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                        fontPanelLanguageMode = targetMode
+                        populateStylishFontsPanel()
                     }
                 }
-                row.addView(chip)
             }
-            container.addView(row)
+            tabRow.addView(makeLangTab("English (${StylishFontEngine.ENGLISH_FONTS.size})", FontLanguageMode.ENGLISH, mode == FontLanguageMode.ENGLISH))
+            tabRow.addView(makeLangTab("বাংলা (${StylishFontEngine.BENGALI_FONTS.size})", FontLanguageMode.BENGALI, mode == FontLanguageMode.BENGALI))
+            container.addView(tabRow)
+
+            visibleFonts.chunked(2).forEach { pair ->
+                val row = LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply {
+                        bottomMargin = (7 * density).toInt()
+                    }
+                }
+                pair.forEachIndexed { idx, option ->
+                    val selected = option.id == selectedId
+                    val fallbackTf = if (option.languageMode == FontLanguageMode.BENGALI) {
+                        bengaliTypeface ?: Typeface.DEFAULT
+                    } else {
+                        Typeface.DEFAULT
+                    }
+                    val previewTf = StylishFontEngine.resolveTypeface(this, option.id, fallbackTf)
+                    val card = LinearLayout(this).apply {
+                        orientation = LinearLayout.VERTICAL
+                        val padH = (9 * density).toInt()
+                        val padV = (7 * density).toInt()
+                        setPadding(padH, padV, padH, padV)
+                        background = GradientDrawable().apply {
+                            setColor(if (selected) Color.parseColor("#152D3D") else Color.parseColor("#1D202C"))
+                            cornerRadius = 10f * density
+                            setStroke(
+                                ((if (selected) 1.4f else 1f) * density).toInt().coerceAtLeast(1),
+                                if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#2B3146")
+                            )
+                        }
+                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                            if (idx == 0) marginEnd = (7 * density).toInt()
+                        }
+                        setOnClickListener {
+                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                            currentSettings = when (option.languageMode) {
+                                FontLanguageMode.BENGALI -> currentSettings.copy(bengaliFontId = option.id)
+                                FontLanguageMode.ENGLISH -> currentSettings.copy(englishFontId = option.id)
+                            }
+                            keyboardView?.updateSettings(currentSettings)
+                            updateToolbarTints()
+                            refreshSuggestions(immediate = true)
+                            serviceScope.launch(Dispatchers.IO) {
+                                runCatching {
+                                    when (option.languageMode) {
+                                        FontLanguageMode.BENGALI -> preferencesRepository.updateBengaliFontId(option.id)
+                                        FontLanguageMode.ENGLISH -> preferencesRepository.updateEnglishFontId(option.id)
+                                    }
+                                }
+                            }
+                            setOverlay(OverlayMode.NONE)
+                        }
+                    }
+
+                    val titleView = TextView(this).apply {
+                        text = "${option.label} • ${option.categoryBadge}"
+                        typeface = if (option.languageMode == FontLanguageMode.BENGALI) (bengaliTypeface ?: Typeface.DEFAULT) else Typeface.DEFAULT
+                        setTextColor(if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#9BA7C6"))
+                        textSize = 9.5f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    val sampleText = if (option.prefix.isNotEmpty() || option.suffix.isNotEmpty()) {
+                        "${option.prefix}${option.previewSample}${option.suffix}"
+                    } else {
+                        option.previewSample
+                    }
+                    val sampleView = TextView(this).apply {
+                        text = sampleText
+                        typeface = previewTf
+                        if (option.skewX != 0f) paint.textSkewX = option.skewX
+                        setTextColor(if (selected) Color.WHITE else Color.parseColor("#EFF4FF"))
+                        textSize = 13f
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                    }
+                    card.addView(titleView)
+                    card.addView(sampleView)
+                    row.addView(card)
+                }
+                if (pair.size == 1) {
+                    row.addView(View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                    })
+                }
+                container.addView(row)
+            }
         }
     }
 
@@ -3207,7 +3384,7 @@ class RgbKeyboardService : InputMethodService() {
         val inputClass = editorInfo.inputType and InputType.TYPE_MASK_CLASS
         if (currentInputConnection != null && inputClass != InputType.TYPE_NULL) {
             isTypingWindowVisible = true
-            if (!isInputViewShown) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !isInputViewShown) {
                 val shown = runCatching {
                     @Suppress("DEPRECATION")
                     requestShowSelf(android.view.inputmethod.InputMethodManager.SHOW_FORCED)

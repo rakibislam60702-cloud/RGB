@@ -56,7 +56,7 @@ data class PromoBannerConfig(
         const val DEFAULT_BANNER1_TITLE = "AI Keyboard — Rakib official"
         const val DEFAULT_BANNER1_SUBTITLE = "Touch Spark RGB • 170+ AI Shayari • Voice Lock"
         const val DEFAULT_BANNER2_TITLE = "✨ Special Features"
-        const val DEFAULT_BANNER2_SUBTITLE = "Custom Photo Themes, 106 Touch FX, Stylish Fonts & AI Hub"
+        const val DEFAULT_BANNER2_SUBTITLE = "Custom Photo Themes, 200+ Touch FX, Stylish Fonts & AI Hub"
     }
 }
 
@@ -345,7 +345,7 @@ data class RemoteDeviceSnapshot(
  */
 class FirebaseRemoteManager private constructor(context: Context) {
 
-    private val appContext: Context = context.applicationContext
+    private val appContext: Context = context.applicationContext ?: context
     private val started = AtomicBoolean(false)
     private val firstInstallTransactionAttempted = AtomicBoolean(false)
     private val hasSyncedServerOffset = AtomicBoolean(false)
@@ -356,12 +356,16 @@ class FirebaseRemoteManager private constructor(context: Context) {
     private val networkCallbackRegistered = AtomicBoolean(false)
     private val ioExecutor = Executors.newSingleThreadExecutor()
 
-    private val _hasNetwork = MutableStateFlow(checkActiveNetwork())
+    private val _hasNetwork = MutableStateFlow(false)
     val hasNetwork: StateFlow<Boolean> = _hasNetwork.asStateFlow()
     private val _isConnected = MutableStateFlow(false)
     val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
     private val _lastSyncTimestampMs = MutableStateFlow(0L)
     val lastSyncTimestampMs: StateFlow<Long> = _lastSyncTimestampMs.asStateFlow()
+
+    init {
+        runCatching { checkActiveNetwork() }
+    }
 
     @Volatile
     private var activeDeviceId: String = ""
@@ -526,23 +530,32 @@ class FirebaseRemoteManager private constructor(context: Context) {
         onHandshakeResult: (Boolean, Boolean) -> Unit = { _, _ -> }
     ) {
         if (deviceId.isBlank()) return
-        activeDeviceId = deviceId
-        activeAdminConfigCallback = onAdminConfigChanged
-        activeDeviceSnapshotCallback = onDeviceSnapshotChanged
-        activePendingPaymentCallback = onPendingPaymentChanged
-        activeHandshakeCallback = onHandshakeResult
+        runCatching {
+            activeDeviceId = deviceId
+            activeAdminConfigCallback = onAdminConfigChanged
+            activeDeviceSnapshotCallback = onDeviceSnapshotChanged
+            activePendingPaymentCallback = onPendingPaymentChanged
+            activeHandshakeCallback = onHandshakeResult
 
-        registerNetworkMonitorOnce()
-        checkActiveNetwork()
+            registerNetworkMonitorOnce()
+            checkActiveNetwork()
 
-        if (!started.compareAndSet(false, true)) {
-            runCatching { database?.goOnline() }
+            if (!started.compareAndSet(false, true)) {
+                ioExecutor.execute {
+                    runCatching { database?.goOnline() }
+                }
+                triggerImmediateSync()
+                return
+            }
+
             triggerImmediateSync()
-            return
+            ioExecutor.execute {
+                attachRealtimeListenersOnIo(deviceId)
+            }
         }
+    }
 
-        triggerImmediateSync()
-
+    private fun attachRealtimeListenersOnIo(deviceId: String) {
         val db = getDatabaseOrNull()
         if (db == null) {
             started.set(false)
@@ -556,9 +569,11 @@ class FirebaseRemoteManager private constructor(context: Context) {
             val oRef = db.getReference(".info/serverTimeOffset")
             val oListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    val offset = snapshot.readLongOrNull() ?: 0L
-                    serverTimeOffsetMs.set(offset)
-                    hasSyncedServerOffset.set(true)
+                    runCatching {
+                        val offset = snapshot.readLongOrNull() ?: 0L
+                        serverTimeOffsetMs.set(offset)
+                        hasSyncedServerOffset.set(true)
+                    }
                 }
 
                 override fun onCancelled(error: DatabaseError) {
@@ -574,12 +589,12 @@ class FirebaseRemoteManager private constructor(context: Context) {
             val cRef = db.getReference(".info/connected")
             val cListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    val connected = snapshot.readBooleanOrNull() ?: false
-                    sdkConnected.set(connected)
-                    if (connected) {
-                        _hasNetwork.value = true
-                        _isConnected.value = true
-                        runCatching {
+                    runCatching {
+                        val connected = snapshot.readBooleanOrNull() ?: false
+                        sdkConnected.set(connected)
+                        if (connected) {
+                            _hasNetwork.value = true
+                            _isConnected.value = true
                             devRef.onDisconnect().updateChildren(
                                 mapOf(
                                     FIELD_IS_ONLINE to false,
@@ -596,9 +611,9 @@ class FirebaseRemoteManager private constructor(context: Context) {
                             ).addOnSuccessListener {
                                 _lastSyncTimestampMs.value = System.currentTimeMillis()
                             }
+                        } else {
+                            updateConnectedState()
                         }
-                    } else {
-                        updateConnectedState()
                     }
                 }
 
@@ -615,11 +630,13 @@ class FirebaseRemoteManager private constructor(context: Context) {
             val cfgRef = db.getReference(NODE_ADMIN_CONFIG)
             val cfgListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    if (checkActiveNetwork() && (sdkConnected.get() || restReachable.get())) {
-                        _lastSyncTimestampMs.value = System.currentTimeMillis()
+                    runCatching {
+                        if (checkActiveNetwork() && (sdkConnected.get() || restReachable.get())) {
+                            _lastSyncTimestampMs.value = System.currentTimeMillis()
+                        }
+                        val parsed = parseAdminConfig(snapshot)
+                        activeAdminConfigCallback?.invoke(parsed)
                     }
-                    val parsed = parseAdminConfig(snapshot)
-                    onAdminConfigChanged(parsed)
                 }
 
                 override fun onCancelled(error: DatabaseError) {
@@ -633,38 +650,40 @@ class FirebaseRemoteManager private constructor(context: Context) {
             // 4. Real-time /devices/{deviceId} listener + strict one-time atomic firstInstallTimestamp / firstInstallAt transaction
             val devListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    val existingFirstInstall = normalizeEpochMs(
-                        snapshot.child(FIELD_FIRST_INSTALL_TS).readLongOrNull()
-                            ?: snapshot.child(FIELD_FIRST_INSTALL_AT).readLongOrNull()
-                            ?: snapshot.child(FIELD_INSTALLED_AT).readLongOrNull()
-                    )
-                    if (existingFirstInstall <= 0L) {
-                        ensureFirstInstallTimestampOnce(devRef)
-                    } else {
-                        firstInstallTransactionAttempted.set(true)
-                        val updates = hashMapOf<String, Any>()
-                        if (snapshot.child(FIELD_FIRST_INSTALL_TS).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
-                            updates[FIELD_FIRST_INSTALL_TS] = existingFirstInstall
+                    runCatching {
+                        val existingFirstInstall = normalizeEpochMs(
+                            snapshot.child(FIELD_FIRST_INSTALL_TS).readLongOrNull()
+                                ?: snapshot.child(FIELD_FIRST_INSTALL_AT).readLongOrNull()
+                                ?: snapshot.child(FIELD_INSTALLED_AT).readLongOrNull()
+                        )
+                        if (existingFirstInstall <= 0L) {
+                            ensureFirstInstallTimestampOnce(devRef)
+                        } else {
+                            firstInstallTransactionAttempted.set(true)
+                            val updates = hashMapOf<String, Any>()
+                            if (snapshot.child(FIELD_FIRST_INSTALL_TS).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
+                                updates[FIELD_FIRST_INSTALL_TS] = existingFirstInstall
+                            }
+                            if (snapshot.child(FIELD_FIRST_INSTALL_AT).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
+                                updates[FIELD_FIRST_INSTALL_AT] = existingFirstInstall
+                            }
+                            if (snapshot.child(FIELD_INSTALLED_AT).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
+                                updates[FIELD_INSTALLED_AT] = existingFirstInstall
+                            }
+                            if (snapshot.child(FIELD_INSTALL_DATE_TEXT).readStringOrNull().isNullOrBlank()) {
+                                updates[FIELD_INSTALL_DATE_TEXT] = formatInstallDateText(existingFirstInstall)
+                            }
+                            if (updates.isNotEmpty()) {
+                                runCatching { devRef.updateChildren(updates) }
+                            }
                         }
-                        if (snapshot.child(FIELD_FIRST_INSTALL_AT).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
-                            updates[FIELD_FIRST_INSTALL_AT] = existingFirstInstall
-                        }
-                        if (snapshot.child(FIELD_INSTALLED_AT).readLongOrNull()?.let { normalizeEpochMs(it) } != existingFirstInstall) {
-                            updates[FIELD_INSTALLED_AT] = existingFirstInstall
-                        }
-                        if (snapshot.child(FIELD_INSTALL_DATE_TEXT).readStringOrNull().isNullOrBlank()) {
-                            updates[FIELD_INSTALL_DATE_TEXT] = formatInstallDateText(existingFirstInstall)
-                        }
-                        if (updates.isNotEmpty()) {
-                            runCatching { devRef.updateChildren(updates) }
-                        }
-                    }
 
-                    if (checkActiveNetwork() && (sdkConnected.get() || restReachable.get())) {
-                        _lastSyncTimestampMs.value = System.currentTimeMillis()
+                        if (checkActiveNetwork() && (sdkConnected.get() || restReachable.get())) {
+                            _lastSyncTimestampMs.value = System.currentTimeMillis()
+                        }
+                        val parsed = parseDeviceSnapshot(snapshot)
+                        activeDeviceSnapshotCallback?.invoke(parsed)
                     }
-                    val parsed = parseDeviceSnapshot(snapshot)
-                    onDeviceSnapshotChanged(parsed)
                 }
 
                 override fun onCancelled(error: DatabaseError) {
@@ -679,8 +698,10 @@ class FirebaseRemoteManager private constructor(context: Context) {
             val payRef = db.getReference(NODE_PENDING_PAYMENTS).child(deviceId)
             val payListener = object : ValueEventListener {
                 override fun onDataChange(snapshot: DataSnapshot) {
-                    val parsed = parsePendingPayment(snapshot)
-                    onPendingPaymentChanged(parsed)
+                    runCatching {
+                        val parsed = parsePendingPayment(snapshot)
+                        activePendingPaymentCallback?.invoke(parsed)
+                    }
                 }
 
                 override fun onCancelled(error: DatabaseError) {
@@ -874,17 +895,19 @@ class FirebaseRemoteManager private constructor(context: Context) {
             FIELD_STATUS to STATUS_PAYMENT_PENDING,
             FIELD_CREATED_AT to ServerValue.TIMESTAMP
         )
-        val db = getDatabaseOrNull()
-        if (db != null) {
-            runCatching {
-                val payRef = db.getReference(NODE_PENDING_PAYMENTS).child(deviceId)
-                payRef.setValue(payload)
-            }.onFailure {
-                Log.w(TAG, "Failed to submit pending payment via SDK")
+        ioExecutor.execute {
+            val db = getDatabaseOrNull()
+            if (db != null) {
+                runCatching {
+                    val payRef = db.getReference(NODE_PENDING_PAYMENTS).child(deviceId)
+                    payRef.setValue(payload)
+                }.onFailure {
+                    Log.w(TAG, "Failed to submit pending payment via SDK")
+                }
             }
-        }
-        if (checkActiveNetwork() && (!sdkConnected.get() || db == null)) {
-            httpPatchJsonAsync("$NODE_PENDING_PAYMENTS/$deviceId", payload)
+            if (checkActiveNetwork() && (!sdkConnected.get() || db == null)) {
+                httpPatchJsonAsync("$NODE_PENDING_PAYMENTS/$deviceId", payload)
+            }
         }
     }
 
@@ -964,98 +987,98 @@ class FirebaseRemoteManager private constructor(context: Context) {
         integrityStatus: String = "verified"
     ) {
         if (deviceId.isBlank()) return
-        val db = getDatabaseOrNull()
-        runCatching {
-            val model = Build.MODEL.orEmpty().trim().ifBlank { "UNKNOWN_MODEL" }
-            val manufacturer = normalizeManufacturerName(Build.MANUFACTURER)
-            val cleanDeviceName = buildCleanDeviceName(Build.MANUFACTURER, model)
-            val safeFirstInstall = normalizeEpochMs(firstInstallTimestampMs)
-            val safeTrialStart = normalizeEpochMs(trialStartedAtMs).takeIf { it > 0L } ?: safeFirstInstall
-            val safeTrialExpiry = normalizeEpochMs(trialExpiresAtMs)
-            val safeVipExpiry = normalizeEpochMs(vipExpiryTimestampMs)
-            val safeBanglishExpiry = normalizeEpochMs(banglishExpiryTimestampMs)
-            val certDigest = com.example.security.AntiTamperGuard.getSigningCertSha256Prefix(appContext)
+        ioExecutor.execute {
+            val db = getDatabaseOrNull()
+            runCatching {
+                val model = Build.MODEL.orEmpty().trim().ifBlank { "UNKNOWN_MODEL" }
+                val manufacturer = normalizeManufacturerName(Build.MANUFACTURER)
+                val cleanDeviceName = buildCleanDeviceName(Build.MANUFACTURER, model)
+                val safeFirstInstall = normalizeEpochMs(firstInstallTimestampMs)
+                val safeTrialStart = normalizeEpochMs(trialStartedAtMs).takeIf { it > 0L } ?: safeFirstInstall
+                val safeTrialExpiry = normalizeEpochMs(trialExpiresAtMs)
+                val safeVipExpiry = normalizeEpochMs(vipExpiryTimestampMs)
+                val safeBanglishExpiry = normalizeEpochMs(banglishExpiryTimestampMs)
+                val certDigest = com.example.security.AntiTamperGuard.getSigningCertSha256Prefix(appContext)
 
-            val payload = hashMapOf<String, Any>(
-                FIELD_RK_ID to deviceId,
-                FIELD_DEVICE_ID to deviceId,
-                FIELD_DEVICE_NAME to cleanDeviceName,
-                FIELD_DEVICE_MODEL to model,
-                FIELD_MANUFACTURER to manufacturer,
-                FIELD_LAST_ACTIVE to ServerValue.TIMESTAMP,
-                FIELD_LAST_ACTIVE_AT to ServerValue.TIMESTAMP,
-                FIELD_IS_ONLINE to true,
-                FIELD_APP_VERSION to getAppVersionName(),
-                "$FIELD_SECURITY_FLAGS/hardwareBoundId" to deviceId,
-                "$FIELD_SECURITY_FLAGS/appPackage" to appContext.packageName.orEmpty(),
-                "$FIELD_SECURITY_FLAGS/signingCertHash" to certDigest,
-                "$FIELD_SECURITY_FLAGS/lastVerifiedAt" to ServerValue.TIMESTAMP
-            )
+                val payload = hashMapOf<String, Any>(
+                    FIELD_RK_ID to deviceId,
+                    FIELD_DEVICE_ID to deviceId,
+                    FIELD_DEVICE_NAME to cleanDeviceName,
+                    FIELD_DEVICE_MODEL to model,
+                    FIELD_MANUFACTURER to manufacturer,
+                    FIELD_LAST_ACTIVE to ServerValue.TIMESTAMP,
+                    FIELD_LAST_ACTIVE_AT to ServerValue.TIMESTAMP,
+                    FIELD_IS_ONLINE to true,
+                    FIELD_APP_VERSION to getAppVersionName(),
+                    "$FIELD_SECURITY_FLAGS/hardwareBoundId" to deviceId,
+                    "$FIELD_SECURITY_FLAGS/appPackage" to appContext.packageName.orEmpty(),
+                    "$FIELD_SECURITY_FLAGS/signingCertHash" to certDigest,
+                    "$FIELD_SECURITY_FLAGS/lastVerifiedAt" to ServerValue.TIMESTAMP
+                )
 
-            // Only update trial/VIP status & timestamps once server state has been reconciled (or on verified purchase),
-            // preventing a reinstall launch from overwriting earlier server trial/expiry records before the listener fires.
-            if (allowTrialAndVipStatusWrite) {
-                payload[FIELD_VIP_STATUS] = vipStatus
-                payload[FIELD_VIP_EXPIRY_TS] = safeVipExpiry
-                payload[FIELD_BANGLISH_EXPIRY_TS] = safeBanglishExpiry
-                payload[FIELD_TRIAL_POLICY_VERSION] = trialPolicyVersion
-                payload[FIELD_TRIAL_USED] = trialUsed
-                payload[FIELD_LIFETIME] = isLifetime
-                payload[FIELD_BLOCKED] = isBlocked
-                payload["$FIELD_SECURITY_FLAGS/reinstallDetected"] = reinstallDetected
-                payload["$FIELD_SECURITY_FLAGS/reinstallCount"] = reinstallCount.coerceAtLeast(0)
-                payload["$FIELD_SECURITY_FLAGS/clockRollbackDetected"] = clockRollbackDetected
-                payload["$FIELD_SECURITY_FLAGS/clockRollbackCount"] = clockRollbackCount.coerceAtLeast(0)
-                payload["$FIELD_SECURITY_FLAGS/localTamperDetected"] = localTamperDetected
-                payload["$FIELD_SECURITY_FLAGS/integrityStatus"] = integrityStatus
+                if (allowTrialAndVipStatusWrite) {
+                    payload[FIELD_VIP_STATUS] = vipStatus
+                    payload[FIELD_VIP_EXPIRY_TS] = safeVipExpiry
+                    payload[FIELD_BANGLISH_EXPIRY_TS] = safeBanglishExpiry
+                    payload[FIELD_TRIAL_POLICY_VERSION] = trialPolicyVersion
+                    payload[FIELD_TRIAL_USED] = trialUsed
+                    payload[FIELD_LIFETIME] = isLifetime
+                    payload[FIELD_BLOCKED] = isBlocked
+                    payload["$FIELD_SECURITY_FLAGS/reinstallDetected"] = reinstallDetected
+                    payload["$FIELD_SECURITY_FLAGS/reinstallCount"] = reinstallCount.coerceAtLeast(0)
+                    payload["$FIELD_SECURITY_FLAGS/clockRollbackDetected"] = clockRollbackDetected
+                    payload["$FIELD_SECURITY_FLAGS/clockRollbackCount"] = clockRollbackCount.coerceAtLeast(0)
+                    payload["$FIELD_SECURITY_FLAGS/localTamperDetected"] = localTamperDetected
+                    payload["$FIELD_SECURITY_FLAGS/integrityStatus"] = integrityStatus
 
-                if (safeFirstInstall > 0L && (writeFirstInstallFields || overrideLegacyTrialTimestamps)) {
-                    payload[FIELD_FIRST_INSTALL_TS] = safeFirstInstall
-                    payload[FIELD_FIRST_INSTALL_AT] = safeFirstInstall
-                    payload[FIELD_INSTALLED_AT] = safeFirstInstall
-                    payload[FIELD_INSTALL_DATE_TEXT] = formatInstallDateText(safeFirstInstall)
-                }
-                if (safeTrialStart > 0L) {
-                    payload[FIELD_TRIAL_STARTED_AT] = safeTrialStart
-                }
-                if (safeTrialExpiry > 0L) {
-                    payload[FIELD_TRIAL_EXPIRES_AT] = safeTrialExpiry
-                }
-            }
-
-            if (db != null) {
-                val devRef = db.getReference(NODE_DEVICES).child(deviceId)
-                devRef.updateChildren(payload)
-                    .addOnSuccessListener {
-                        sdkConnected.set(true)
-                        _hasNetwork.value = true
-                        _isConnected.value = true
-                        _lastSyncTimestampMs.value = System.currentTimeMillis()
+                    if (safeFirstInstall > 0L && (writeFirstInstallFields || overrideLegacyTrialTimestamps)) {
+                        payload[FIELD_FIRST_INSTALL_TS] = safeFirstInstall
+                        payload[FIELD_FIRST_INSTALL_AT] = safeFirstInstall
+                        payload[FIELD_INSTALLED_AT] = safeFirstInstall
+                        payload[FIELD_INSTALL_DATE_TEXT] = formatInstallDateText(safeFirstInstall)
                     }
-                ensureFirstInstallTimestampOnce(devRef)
-            }
-            if (checkActiveNetwork() && (!sdkConnected.get() || writeFirstInstallFields || db == null)) {
-                httpPatchJsonAsync("$NODE_DEVICES/$deviceId", payload)
-            } else if (_isConnected.value) {
-                _lastSyncTimestampMs.value = System.currentTimeMillis()
-            }
-        }.onFailure {
-            if (checkActiveNetwork() && allowTrialAndVipStatusWrite) {
-                runCatching {
-                    val model = Build.MODEL.orEmpty().trim().ifBlank { "UNKNOWN_MODEL" }
-                    val fallback = hashMapOf<String, Any>(
-                        FIELD_RK_ID to deviceId,
-                        FIELD_DEVICE_ID to deviceId,
-                        FIELD_DEVICE_NAME to buildCleanDeviceName(Build.MANUFACTURER, model),
-                        FIELD_DEVICE_MODEL to model,
-                        FIELD_IS_ONLINE to true,
-                        FIELD_VIP_STATUS to vipStatus,
-                        FIELD_VIP_EXPIRY_TS to normalizeEpochMs(vipExpiryTimestampMs),
-                        FIELD_BANGLISH_EXPIRY_TS to normalizeEpochMs(banglishExpiryTimestampMs),
-                        FIELD_LIFETIME to isLifetime,
-                        FIELD_BLOCKED to isBlocked
-                    )
-                    httpPatchJsonAsync("$NODE_DEVICES/$deviceId", fallback)
+                    if (safeTrialStart > 0L) {
+                        payload[FIELD_TRIAL_STARTED_AT] = safeTrialStart
+                    }
+                    if (safeTrialExpiry > 0L) {
+                        payload[FIELD_TRIAL_EXPIRES_AT] = safeTrialExpiry
+                    }
+                }
+
+                if (db != null) {
+                    val devRef = db.getReference(NODE_DEVICES).child(deviceId)
+                    devRef.updateChildren(payload)
+                        .addOnSuccessListener {
+                            sdkConnected.set(true)
+                            _hasNetwork.value = true
+                            _isConnected.value = true
+                            _lastSyncTimestampMs.value = System.currentTimeMillis()
+                        }
+                    ensureFirstInstallTimestampOnce(devRef)
+                }
+                if (checkActiveNetwork() && (!sdkConnected.get() || writeFirstInstallFields || db == null)) {
+                    httpPatchJsonAsync("$NODE_DEVICES/$deviceId", payload)
+                } else if (_isConnected.value) {
+                    _lastSyncTimestampMs.value = System.currentTimeMillis()
+                }
+            }.onFailure {
+                if (checkActiveNetwork() && allowTrialAndVipStatusWrite) {
+                    runCatching {
+                        val model = Build.MODEL.orEmpty().trim().ifBlank { "UNKNOWN_MODEL" }
+                        val fallback = hashMapOf<String, Any>(
+                            FIELD_RK_ID to deviceId,
+                            FIELD_DEVICE_ID to deviceId,
+                            FIELD_DEVICE_NAME to buildCleanDeviceName(Build.MANUFACTURER, model),
+                            FIELD_DEVICE_MODEL to model,
+                            FIELD_IS_ONLINE to true,
+                            FIELD_VIP_STATUS to vipStatus,
+                            FIELD_VIP_EXPIRY_TS to normalizeEpochMs(vipExpiryTimestampMs),
+                            FIELD_BANGLISH_EXPIRY_TS to normalizeEpochMs(banglishExpiryTimestampMs),
+                            FIELD_LIFETIME to isLifetime,
+                            FIELD_BLOCKED to isBlocked
+                        )
+                        httpPatchJsonAsync("$NODE_DEVICES/$deviceId", fallback)
+                    }
                 }
             }
         }
@@ -1953,8 +1976,9 @@ class FirebaseRemoteManager private constructor(context: Context) {
         private var instance: FirebaseRemoteManager? = null
 
         fun getInstance(context: Context): FirebaseRemoteManager {
+            val safeContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: FirebaseRemoteManager(context.applicationContext).also { instance = it }
+                instance ?: FirebaseRemoteManager(safeContext).also { instance = it }
             }
         }
     }

@@ -22,8 +22,12 @@ class LanguagePackManager private constructor(
     private val context: Context
 ) {
     private val layoutsDir: File
-        get() = File(context.filesDir, "layouts").apply {
-            if (!exists()) mkdirs()
+        get() = runCatching {
+            File(context.filesDir, "layouts").apply {
+                if (!exists()) mkdirs()
+            }
+        }.getOrElse {
+            runCatching { File(context.cacheDir, "layouts") }.getOrElse { File("layouts") }
         }
 
     private data class CachedLayout(
@@ -37,44 +41,50 @@ class LanguagePackManager private constructor(
     val downloadedFiles: StateFlow<Map<String, Long>> = _downloadedFiles.asStateFlow()
 
     init {
-        ensureDefaultTriLanguagePacks()
-        refreshDownloadedPacks()
+        runCatching {
+            ensureDefaultTriLanguagePacks()
+            refreshDownloadedPacks()
+        }
     }
 
     private fun ensureDefaultTriLanguagePacks() {
-        val prefs = context.getSharedPreferences("rakib_lang_pack_prefs", Context.MODE_PRIVATE)
-        val alreadyV2 = prefs.getBoolean("preseeded_tri_lang_v2", false)
-        listOf("bn", "hi").forEach { langId ->
-            runCatching {
-                val target = layoutFileFor(langId)
-                // Always refresh bn.json when upgrading from v1 -> v2, or seed if missing
-                val shouldWrite = !target.exists() || target.length() <= 0L || (!alreadyV2 && langId == "bn")
-                if (shouldWrite) {
-                    val rawJson = context.assets.open("language_packs/$langId.json")
-                        .bufferedReader(Charsets.UTF_8)
-                        .use { it.readText() }
-                    target.writeText(rawJson, Charsets.UTF_8)
-                    layoutCache.remove(langId)
+        runCatching {
+            val prefs = context.getSharedPreferences("rakib_lang_pack_prefs", Context.MODE_PRIVATE)
+            val alreadyV2 = prefs.getBoolean("preseeded_tri_lang_v2", false)
+            listOf("bn", "hi").forEach { langId ->
+                runCatching {
+                    val target = layoutFileFor(langId)
+                    // Always refresh bn.json when upgrading from v1 -> v2, or seed if missing
+                    val shouldWrite = !target.exists() || target.length() <= 0L || (!alreadyV2 && langId == "bn")
+                    if (shouldWrite) {
+                        val rawJson = context.assets.open("language_packs/$langId.json")
+                            .bufferedReader(Charsets.UTF_8)
+                            .use { it.readText() }
+                        target.writeText(rawJson, Charsets.UTF_8)
+                        layoutCache.remove(langId)
+                    }
                 }
             }
-        }
-        if (!alreadyV2) {
-            prefs.edit()
-                .putBoolean("preseeded_tri_lang_v1", true)
-                .putBoolean("preseeded_tri_lang_v2", true)
-                .apply()
+            if (!alreadyV2) {
+                prefs.edit()
+                    .putBoolean("preseeded_tri_lang_v1", true)
+                    .putBoolean("preseeded_tri_lang_v2", true)
+                    .apply()
+            }
         }
     }
 
     fun refreshDownloadedPacks() {
-        val map = linkedMapOf<String, Long>()
-        layoutsDir.listFiles()?.forEach { file ->
-            if (file.isFile && file.name.endsWith(".json") && file.length() > 0L) {
-                val id = file.name.removeSuffix(".json")
-                map[id] = file.length()
+        runCatching {
+            val map = linkedMapOf<String, Long>()
+            layoutsDir.listFiles()?.forEach { file ->
+                if (file.isFile && file.name.endsWith(".json") && file.length() > 0L) {
+                    val id = file.name.removeSuffix(".json")
+                    map[id] = file.length()
+                }
             }
+            _downloadedFiles.value = map
         }
-        _downloadedFiles.value = map
     }
 
     fun isDownloaded(langId: String): Boolean {
@@ -270,8 +280,9 @@ class LanguagePackManager private constructor(
         private var instance: LanguagePackManager? = null
 
         fun getInstance(context: Context): LanguagePackManager {
+            val safeContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: LanguagePackManager(context.applicationContext).also { instance = it }
+                instance ?: LanguagePackManager(safeContext).also { instance = it }
             }
         }
     }

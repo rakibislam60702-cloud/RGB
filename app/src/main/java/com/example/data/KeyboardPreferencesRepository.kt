@@ -21,6 +21,7 @@ import com.example.model.TouchTypingEffect
 import java.io.IOException
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 
 private val Context.rgbKeyboardDataStore: DataStore<Preferences> by preferencesDataStore(
@@ -30,7 +31,9 @@ private val Context.rgbKeyboardDataStore: DataStore<Preferences> by preferencesD
 class KeyboardPreferencesRepository private constructor(
     private val context: Context
 ) {
-    private val syncPrefs = context.getSharedPreferences(SYNC_CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+    private val syncPrefs = runCatching {
+        context.getSharedPreferences(SYNC_CACHE_PREFS_NAME, Context.MODE_PRIVATE)
+    }.getOrNull()
 
     @Volatile
     private var lastKnownSettings: KeyboardSettings? = null
@@ -58,20 +61,19 @@ class KeyboardPreferencesRepository private constructor(
         val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
         val DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period")
         val SMART_SUGGESTIONS = booleanPreferencesKey("smart_suggestions_enabled")
+        val ENGLISH_FONT_ID = stringPreferencesKey("english_font_id")
+        val BENGALI_FONT_ID = stringPreferencesKey("bengali_font_id")
         val SOUND_MIGRATION_V1 = booleanPreferencesKey("sound_default_migrated_v1")
         val TRIAL_DEFAULTS_SEEDED_V1 = booleanPreferencesKey("trial_defaults_seeded_v1")
         val POST_TRIAL_REVERTED_V1 = booleanPreferencesKey("post_trial_reverted_v1")
     }
 
-    val settingsFlow: Flow<KeyboardSettings> = context.rgbKeyboardDataStore.data
-        .catch { exception ->
-            if (exception is IOException) {
+    val settingsFlow: Flow<KeyboardSettings> = runCatching {
+        context.rgbKeyboardDataStore.data
+            .catch {
                 emit(emptyPreferences())
-            } else {
-                throw exception
             }
-        }
-        .map { prefs ->
+            .map { prefs ->
             val enabledIds = parseEnabledLanguageIds(prefs[Keys.ENABLED_LANGUAGE_IDS])
             val activeId = prefs[Keys.ACTIVE_LANGUAGE_ID]?.takeIf { it.isNotBlank() }
                 ?: LanguageCatalog.ENGLISH_ID
@@ -113,86 +115,99 @@ class KeyboardPreferencesRepository private constructor(
                 showToolbar = prefs[Keys.SHOW_TOOLBAR] ?: true,
                 autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
                 doubleSpacePeriod = prefs[Keys.DOUBLE_SPACE_PERIOD] ?: true,
-                smartSuggestionsEnabled = prefs[Keys.SMART_SUGGESTIONS] ?: true
+                smartSuggestionsEnabled = prefs[Keys.SMART_SUGGESTIONS] ?: true,
+                englishFontId = prefs[Keys.ENGLISH_FONT_ID]?.takeIf { it.isNotBlank() } ?: "en_normal",
+                bengaliFontId = prefs[Keys.BENGALI_FONT_ID]?.takeIf { it.isNotBlank() } ?: "bn_normal"
             ).also { resolved ->
                 lastKnownSettings = resolved
                 persistSnapshotToSyncCache(resolved)
             }
         }
+    }.getOrElse { flowOf(getCachedSettingsSnapshot()) }
 
     /**
      * Reads the latest persisted keyboard settings synchronously from SharedPreferences cache
      * so IME restarts and app switches render immediately with zero default flash.
      */
     fun getCachedSettingsSnapshot(): KeyboardSettings {
-        if (!syncPrefs.getBoolean(SYNC_KEY_INITIALIZED, false)) {
-            return lastKnownSettings ?: KeyboardSettings()
-        }
-        val activeId = syncPrefs.getString(Keys.ACTIVE_LANGUAGE_ID.name, null)
-            ?.takeIf { it.isNotBlank() }
-            ?: LanguageCatalog.ENGLISH_ID
-        val enabledIds = parseEnabledLanguageIds(syncPrefs.getString(Keys.ENABLED_LANGUAGE_IDS.name, null))
-        val legacyLang = if (activeId == "bn") KeyboardLanguage.BENGALI else KeyboardLanguage.ENGLISH
-        return KeyboardSettings(
-            language = legacyLang,
-            activeLanguageId = activeId,
-            enabledLanguageIds = enabledIds,
-            effect = RgbEffect.fromSavedName(syncPrefs.getString(Keys.EFFECT.name, null)),
-            touchEffect = TouchTypingEffect.fromSavedName(syncPrefs.getString(Keys.TOUCH_EFFECT.name, null)),
-            palette = syncPrefs.getString(Keys.PALETTE.name, null)?.let { name ->
-                RgbPalette.entries.find { it.name == name }
-            } ?: RgbPalette.VICE_CITY_NEON,
-            keycapStyle = syncPrefs.getString(Keys.KEYCAP_STYLE.name, null)?.let { name ->
-                KeycapStyle.entries.find { it.name == name }
-            } ?: KeycapStyle.PUDDING,
-            switchSound = syncPrefs.getString(Keys.SWITCH_SOUND.name, null)?.let { name ->
-                SwitchSoundProfile.entries.find { it.name == name }
-            } ?: SwitchSoundProfile.SILENT,
-            animationSpeed = syncPrefs.getFloat(Keys.ANIMATION_SPEED.name, 1.0f).coerceIn(0.2f, 2.5f),
-            glowIntensity = syncPrefs.getFloat(Keys.GLOW_INTENSITY.name, 0.90f).coerceIn(0.2f, 1.0f),
-            keyCornerRadiusDp = syncPrefs.getFloat(Keys.CORNER_RADIUS.name, 6f).coerceIn(2f, 16f),
-            showKeyBorders = syncPrefs.getBoolean(Keys.SHOW_KEY_BORDERS.name, true),
-            illuminatedLegends = syncPrefs.getBoolean(Keys.ILLUMINATED_LEGENDS.name, true),
-            chassisAura = syncPrefs.getBoolean(Keys.CHASSIS_AURA.name, true),
-            hapticEnabled = syncPrefs.getBoolean(Keys.HAPTIC_ENABLED.name, false),
-            hapticStrength = syncPrefs.getFloat(Keys.HAPTIC_STRENGTH.name, 0.45f).coerceIn(0.15f, 1.0f),
-            heightPreset = syncPrefs.getString(Keys.HEIGHT_PRESET.name, null)?.let { name ->
-                KeyboardHeightPreset.entries.find { it.name == name }
-            } ?: KeyboardHeightPreset.STANDARD,
-            showNumberRow = syncPrefs.getBoolean(Keys.SHOW_NUMBER_ROW.name, false),
-            showToolbar = syncPrefs.getBoolean(Keys.SHOW_TOOLBAR.name, true),
-            autoCapitalize = syncPrefs.getBoolean(Keys.AUTO_CAPITALIZE.name, true),
-            doubleSpacePeriod = syncPrefs.getBoolean(Keys.DOUBLE_SPACE_PERIOD.name, true),
-            smartSuggestionsEnabled = syncPrefs.getBoolean(Keys.SMART_SUGGESTIONS.name, true)
-        ).also { lastKnownSettings = it }
+        return runCatching {
+            val cache = syncPrefs ?: return@runCatching lastKnownSettings ?: KeyboardSettings()
+            if (!cache.getBoolean(SYNC_KEY_INITIALIZED, false)) {
+                return@runCatching lastKnownSettings ?: KeyboardSettings()
+            }
+            val activeId = cache.getString(Keys.ACTIVE_LANGUAGE_ID.name, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: LanguageCatalog.ENGLISH_ID
+            val enabledIds = parseEnabledLanguageIds(cache.getString(Keys.ENABLED_LANGUAGE_IDS.name, null))
+            val legacyLang = if (activeId == "bn") KeyboardLanguage.BENGALI else KeyboardLanguage.ENGLISH
+            KeyboardSettings(
+                language = legacyLang,
+                activeLanguageId = activeId,
+                enabledLanguageIds = enabledIds,
+                effect = RgbEffect.fromSavedName(cache.getString(Keys.EFFECT.name, null)),
+                touchEffect = TouchTypingEffect.fromSavedName(cache.getString(Keys.TOUCH_EFFECT.name, null)),
+                palette = cache.getString(Keys.PALETTE.name, null)?.let { name ->
+                    RgbPalette.entries.find { it.name == name }
+                } ?: RgbPalette.VICE_CITY_NEON,
+                keycapStyle = cache.getString(Keys.KEYCAP_STYLE.name, null)?.let { name ->
+                    KeycapStyle.entries.find { it.name == name }
+                } ?: KeycapStyle.PUDDING,
+                switchSound = cache.getString(Keys.SWITCH_SOUND.name, null)?.let { name ->
+                    SwitchSoundProfile.entries.find { it.name == name }
+                } ?: SwitchSoundProfile.SILENT,
+                animationSpeed = cache.getFloat(Keys.ANIMATION_SPEED.name, 1.0f).coerceIn(0.2f, 2.5f),
+                glowIntensity = cache.getFloat(Keys.GLOW_INTENSITY.name, 0.90f).coerceIn(0.2f, 1.0f),
+                keyCornerRadiusDp = cache.getFloat(Keys.CORNER_RADIUS.name, 6f).coerceIn(2f, 16f),
+                showKeyBorders = cache.getBoolean(Keys.SHOW_KEY_BORDERS.name, true),
+                illuminatedLegends = cache.getBoolean(Keys.ILLUMINATED_LEGENDS.name, true),
+                chassisAura = cache.getBoolean(Keys.CHASSIS_AURA.name, true),
+                hapticEnabled = cache.getBoolean(Keys.HAPTIC_ENABLED.name, false),
+                hapticStrength = cache.getFloat(Keys.HAPTIC_STRENGTH.name, 0.45f).coerceIn(0.15f, 1.0f),
+                heightPreset = cache.getString(Keys.HEIGHT_PRESET.name, null)?.let { name ->
+                    KeyboardHeightPreset.entries.find { it.name == name }
+                } ?: KeyboardHeightPreset.STANDARD,
+                showNumberRow = cache.getBoolean(Keys.SHOW_NUMBER_ROW.name, false),
+                showToolbar = cache.getBoolean(Keys.SHOW_TOOLBAR.name, true),
+                autoCapitalize = cache.getBoolean(Keys.AUTO_CAPITALIZE.name, true),
+                doubleSpacePeriod = cache.getBoolean(Keys.DOUBLE_SPACE_PERIOD.name, true),
+                smartSuggestionsEnabled = cache.getBoolean(Keys.SMART_SUGGESTIONS.name, true),
+                englishFontId = cache.getString(Keys.ENGLISH_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "en_normal",
+                bengaliFontId = cache.getString(Keys.BENGALI_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "bn_normal"
+            ).also { lastKnownSettings = it }
+        }.getOrElse { lastKnownSettings ?: KeyboardSettings() }
     }
 
     private fun persistSnapshotToSyncCache(settings: KeyboardSettings) {
-        syncPrefs.edit()
-            .putBoolean(SYNC_KEY_INITIALIZED, true)
-            .putString(Keys.ACTIVE_LANGUAGE_ID.name, settings.activeLanguageId)
-            .putString(Keys.LANGUAGE.name, settings.language.name)
-            .putString(Keys.ENABLED_LANGUAGE_IDS.name, settings.enabledLanguageIds.joinToString(","))
-            .putString(Keys.EFFECT.name, settings.effect.name)
-            .putString(Keys.TOUCH_EFFECT.name, settings.touchEffect.name)
-            .putString(Keys.PALETTE.name, settings.palette.name)
-            .putString(Keys.KEYCAP_STYLE.name, settings.keycapStyle.name)
-            .putString(Keys.SWITCH_SOUND.name, settings.switchSound.name)
-            .putFloat(Keys.ANIMATION_SPEED.name, settings.animationSpeed)
-            .putFloat(Keys.GLOW_INTENSITY.name, settings.glowIntensity)
-            .putFloat(Keys.CORNER_RADIUS.name, settings.keyCornerRadiusDp)
-            .putBoolean(Keys.SHOW_KEY_BORDERS.name, settings.showKeyBorders)
-            .putBoolean(Keys.ILLUMINATED_LEGENDS.name, settings.illuminatedLegends)
-            .putBoolean(Keys.CHASSIS_AURA.name, settings.chassisAura)
-            .putBoolean(Keys.HAPTIC_ENABLED.name, settings.hapticEnabled)
-            .putFloat(Keys.HAPTIC_STRENGTH.name, settings.hapticStrength)
-            .putString(Keys.HEIGHT_PRESET.name, settings.heightPreset.name)
-            .putBoolean(Keys.SHOW_NUMBER_ROW.name, settings.showNumberRow)
-            .putBoolean(Keys.SHOW_TOOLBAR.name, settings.showToolbar)
-            .putBoolean(Keys.AUTO_CAPITALIZE.name, settings.autoCapitalize)
-            .putBoolean(Keys.DOUBLE_SPACE_PERIOD.name, settings.doubleSpacePeriod)
-            .putBoolean(Keys.SMART_SUGGESTIONS.name, settings.smartSuggestionsEnabled)
-            .apply()
+        runCatching {
+            val cache = syncPrefs ?: return
+            cache.edit()
+                .putBoolean(SYNC_KEY_INITIALIZED, true)
+                .putString(Keys.ACTIVE_LANGUAGE_ID.name, settings.activeLanguageId)
+                .putString(Keys.LANGUAGE.name, settings.language.name)
+                .putString(Keys.ENABLED_LANGUAGE_IDS.name, settings.enabledLanguageIds.joinToString(","))
+                .putString(Keys.EFFECT.name, settings.effect.name)
+                .putString(Keys.TOUCH_EFFECT.name, settings.touchEffect.name)
+                .putString(Keys.PALETTE.name, settings.palette.name)
+                .putString(Keys.KEYCAP_STYLE.name, settings.keycapStyle.name)
+                .putString(Keys.SWITCH_SOUND.name, settings.switchSound.name)
+                .putFloat(Keys.ANIMATION_SPEED.name, settings.animationSpeed)
+                .putFloat(Keys.GLOW_INTENSITY.name, settings.glowIntensity)
+                .putFloat(Keys.CORNER_RADIUS.name, settings.keyCornerRadiusDp)
+                .putBoolean(Keys.SHOW_KEY_BORDERS.name, settings.showKeyBorders)
+                .putBoolean(Keys.ILLUMINATED_LEGENDS.name, settings.illuminatedLegends)
+                .putBoolean(Keys.CHASSIS_AURA.name, settings.chassisAura)
+                .putBoolean(Keys.HAPTIC_ENABLED.name, settings.hapticEnabled)
+                .putFloat(Keys.HAPTIC_STRENGTH.name, settings.hapticStrength)
+                .putString(Keys.HEIGHT_PRESET.name, settings.heightPreset.name)
+                .putBoolean(Keys.SHOW_NUMBER_ROW.name, settings.showNumberRow)
+                .putBoolean(Keys.SHOW_TOOLBAR.name, settings.showToolbar)
+                .putBoolean(Keys.AUTO_CAPITALIZE.name, settings.autoCapitalize)
+                .putBoolean(Keys.DOUBLE_SPACE_PERIOD.name, settings.doubleSpacePeriod)
+                .putBoolean(Keys.SMART_SUGGESTIONS.name, settings.smartSuggestionsEnabled)
+                .putString(Keys.ENGLISH_FONT_ID.name, settings.englishFontId)
+                .putString(Keys.BENGALI_FONT_ID.name, settings.bengaliFontId)
+                .apply()
+        }
     }
 
     /** Synchronously caches the active language before async DataStore persistence completes. */
@@ -400,6 +415,8 @@ class KeyboardPreferencesRepository private constructor(
             if (prefs[Keys.POST_TRIAL_REVERTED_V1] != true) {
                 prefs[Keys.EFFECT] = RgbEffect.NORMAL_DEFAULT.name
                 prefs[Keys.TOUCH_EFFECT] = TouchTypingEffect.NONE.name
+                prefs[Keys.ENGLISH_FONT_ID] = "en_normal"
+                prefs[Keys.BENGALI_FONT_ID] = "bn_normal"
                 if (prefs[Keys.ACTIVE_LANGUAGE_ID] == LanguageCatalog.BANGLISH_ID) {
                     prefs[Keys.ACTIVE_LANGUAGE_ID] = LanguageCatalog.ENGLISH_ID
                     prefs[Keys.LANGUAGE] = KeyboardLanguage.ENGLISH.name
@@ -419,6 +436,8 @@ class KeyboardPreferencesRepository private constructor(
                 current.copy(
                     effect = RgbEffect.NORMAL_DEFAULT,
                     touchEffect = TouchTypingEffect.NONE,
+                    englishFontId = "en_normal",
+                    bengaliFontId = "bn_normal",
                     activeLanguageId = nextLangId,
                     language = if (nextLangId == "bn") KeyboardLanguage.BENGALI else KeyboardLanguage.ENGLISH
                 )
@@ -497,7 +516,19 @@ class KeyboardPreferencesRepository private constructor(
 
     suspend fun updateSmartSuggestionsEnabled(enabled: Boolean) {
         persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(smartSuggestionsEnabled = enabled))
-        context.rgbKeyboardDataStore.edit { it[Keys.SMART_SUGGESTIONS] = enabled }
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.SMART_SUGGESTIONS] = enabled } }
+    }
+
+    suspend fun updateEnglishFontId(fontId: String) {
+        val clean = fontId.ifBlank { "en_normal" }
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(englishFontId = clean))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.ENGLISH_FONT_ID] = clean } }
+    }
+
+    suspend fun updateBengaliFontId(fontId: String) {
+        val clean = fontId.ifBlank { "bn_normal" }
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(bengaliFontId = clean))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.BENGALI_FONT_ID] = clean } }
     }
 
     suspend fun resetDefaults() {
@@ -519,8 +550,9 @@ class KeyboardPreferencesRepository private constructor(
         private var instance: KeyboardPreferencesRepository? = null
 
         fun getInstance(context: Context): KeyboardPreferencesRepository {
+            val safeContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: KeyboardPreferencesRepository(context.applicationContext).also {
+                instance ?: KeyboardPreferencesRepository(safeContext).also {
                     instance = it
                 }
             }

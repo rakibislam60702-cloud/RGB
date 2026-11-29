@@ -1,6 +1,7 @@
 package com.example
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -44,7 +45,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.PermDeviceInformation
 import androidx.compose.material.icons.filled.Refresh
@@ -62,6 +65,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
@@ -137,6 +141,7 @@ import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.luminousGlassCard
 import androidx.compose.ui.graphics.Color as ComposeColor
 import com.example.security.AntiTamperGuard
+import com.example.security.StartupRecoveryTracker
 import com.example.ui.theme.ProRgbKeyboardTheme
 import com.example.ui.theme.midnightNavyIndigoWallpaper
 import com.example.viewmodel.StudioViewModel
@@ -194,6 +199,8 @@ class MainActivity : ComponentActivity() {
     private var openSettingsTrigger by mutableIntStateOf(0)
     private var openThemeCustomizerTrigger by mutableIntStateOf(0)
 
+    // MainActivity extends ComponentActivity (does not host Fragments); transitive fragment 1.1.0 is unused.
+    @SuppressLint("InvalidFragmentVersionForActivityResult")
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { _ ->
@@ -202,12 +209,19 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        AntiTamperGuard.verifyOrTerminate(this)
-        enableEdgeToEdge(
-            statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
-            navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
-        )
-        handleIncomingIntent(intent)
+        runCatching { AntiTamperGuard.verifyOrTerminate(this) }
+        runCatching {
+            enableEdgeToEdge(
+                statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
+                navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT)
+            )
+        }
+        runCatching { handleIncomingIntent(intent) }.onFailure {
+            StartupRecoveryTracker.recordRecovery(
+                component = "Launch Action",
+                userFriendlyReason = "Opened main keyboard studio safely."
+            )
+        }
         setContent {
             ProRgbKeyboardTheme {
                 ProRgbKeyboardApp(
@@ -223,7 +237,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        handleIncomingIntent(intent)
+        runCatching { handleIncomingIntent(intent) }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -234,31 +248,33 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        if (intent?.getBooleanExtra(EXTRA_REQUEST_AUDIO_PERMISSION, false) == true) {
-            intent.removeExtra(EXTRA_REQUEST_AUDIO_PERMISSION)
-            val granted = ContextCompat.checkSelfPermission(
-                this,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                    .apply()
-                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        runCatching {
+            if (intent?.getBooleanExtra(EXTRA_REQUEST_AUDIO_PERMISSION, false) == true) {
+                intent.removeExtra(EXTRA_REQUEST_AUDIO_PERMISSION)
+                val granted = ContextCompat.checkSelfPermission(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                ) == PackageManager.PERMISSION_GRANTED
+                if (!granted) {
+                    getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                        .edit()
+                        .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
+                        .apply()
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
             }
-        }
-        if (intent?.getBooleanExtra(EXTRA_OPEN_UNLOCK_SCREEN, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_UNLOCK_SCREEN)
-            openUnlockTrigger++
-        }
-        if (intent?.getBooleanExtra(EXTRA_OPEN_KEYBOARD_SETTINGS, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_KEYBOARD_SETTINGS)
-            openSettingsTrigger++
-        }
-        if (intent?.getBooleanExtra(EXTRA_OPEN_THEME_CUSTOMIZER, false) == true) {
-            intent.removeExtra(EXTRA_OPEN_THEME_CUSTOMIZER)
-            openThemeCustomizerTrigger++
+            if (intent?.getBooleanExtra(EXTRA_OPEN_UNLOCK_SCREEN, false) == true) {
+                intent.removeExtra(EXTRA_OPEN_UNLOCK_SCREEN)
+                openUnlockTrigger++
+            }
+            if (intent?.getBooleanExtra(EXTRA_OPEN_KEYBOARD_SETTINGS, false) == true) {
+                intent.removeExtra(EXTRA_OPEN_KEYBOARD_SETTINGS)
+                openSettingsTrigger++
+            }
+            if (intent?.getBooleanExtra(EXTRA_OPEN_THEME_CUSTOMIZER, false) == true) {
+                intent.removeExtra(EXTRA_OPEN_THEME_CUSTOMIZER)
+                openThemeCustomizerTrigger++
+            }
         }
     }
 
@@ -301,6 +317,7 @@ fun ProRgbKeyboardApp(
     val showStartupStepper by viewModel.showStartupStepper.collectAsStateWithLifecycle()
     val showFeatureTour by viewModel.showFeatureTour.collectAsStateWithLifecycle()
     val showFinalVipBanner by viewModel.showFinalVipBanner.collectAsStateWithLifecycle()
+    val startupRecoveryMessage by viewModel.startupRecoveryMessage.collectAsStateWithLifecycle()
     val featureTourCoordinates = remember { FeatureTourCoordinates() }
     var activeTourTarget by remember { mutableStateOf<FeatureTourTarget?>(null) }
 
@@ -674,6 +691,70 @@ fun ProRgbKeyboardApp(
                     )
                 }
             }
+
+            if (!startupRecoveryMessage.isNullOrBlank()) {
+                StartupRecoveryBanner(
+                    message = startupRecoveryMessage.orEmpty(),
+                    onDismiss = viewModel::dismissStartupRecoveryMessage,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupRecoveryBanner(
+    message: String,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = 520.dp)
+            .luminousGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                borderBrush = FlagshipGoldAmberBrush,
+                borderWidth = 1.2.dp,
+                glowColor = NeonAmber,
+                glowElevation = 10.dp,
+                surfaceColor = GlassCardSurface
+            )
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .testTag("startup_recovery_banner"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Info,
+            contentDescription = null,
+            tint = NeonAmber,
+            modifier = Modifier.size(20.dp)
+        )
+        Text(
+            text = message,
+            fontFamily = PlusJakartaSansFamily,
+            fontSize = 12.5.sp,
+            lineHeight = 17.sp,
+            color = ComposeColor.White,
+            modifier = Modifier.weight(1f)
+        )
+        IconButton(
+            onClick = onDismiss,
+            modifier = Modifier
+                .size(48.dp)
+                .testTag("btn_dismiss_startup_recovery")
+        ) {
+            Icon(
+                imageVector = Icons.Filled.Close,
+                contentDescription = "Dismiss recovery notice",
+                tint = ComposeColor.White.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp)
+            )
         }
     }
 }
@@ -918,6 +999,7 @@ private fun TabContent(
                 onDownloadComboTheme = { combo -> viewModel.downloadComboTheme(combo, applyAfterDownload = true) },
                 onApplyBannerPhotoPreservingTouch = viewModel::applyBannerPhotoPreservingTouch,
                 onSaveCroppedPhotoBitmap = viewModel::saveCroppedPhotoBitmap,
+                onSelectKeyboardFont = viewModel::selectKeyboardFont,
                 isFeatureTourActive = isFeatureTourActive,
                 activeTourTarget = activeTourTarget,
                 featureTourCoordinates = featureTourCoordinates

@@ -40,7 +40,9 @@ object SmartWordPredictor {
         if (appPrefs == null) {
             synchronized(this) {
                 if (appPrefs == null) {
-                    appPrefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    appPrefs = runCatching {
+                        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    }.getOrNull()
                 }
             }
         }
@@ -51,43 +53,45 @@ object SmartWordPredictor {
      * user's personal SharedPreferences dictionary.
      */
     fun learnFromCompletedInput(context: Context, textBeforeCursor: String, languageId: String) {
-        init(context)
-        val lang = normalizeLang(languageId)
-        ensureLoaded(lang)
+        runCatching {
+            init(context)
+            val lang = normalizeLang(languageId)
+            ensureLoaded(lang)
 
-        // In Banglish (BN-EN), always store strictly Romanized English words (never Bengali Unicode script)
-        val effectiveInput = if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(textBeforeCursor)) {
-            BengaliTransliterator.transliterate(textBeforeCursor, capitalizeSentences = false)
-        } else {
-            textBeforeCursor
-        }
-
-        val tokens = effectiveInput
-            .trim()
-            .split(Regex("[\\s.,!?।;:\\n]+"))
-            .map { it.trim() }
-            .filter { it.length >= 2 && it.length <= 28 }
-
-        if (tokens.isEmpty()) return
-        val lastWord = tokens.last()
-        val prevWord = if (tokens.size >= 2) tokens[tokens.size - 2] else null
-        if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(lastWord)) return
-
-        synchronized(this) {
-            val wordsMap = userWordFreqs.getOrPut(lang) { linkedMapOf() }
-            val isLatinLang = lang == "en" || lang == "bn_en"
-            val canonicalLast = if (isLatinLang) lastWord.lowercase() else lastWord
-            wordsMap[canonicalLast] = (wordsMap[canonicalLast] ?: 0) + 1
-            trimWordMapIfNeeded(wordsMap)
-
-            if (!prevWord.isNullOrBlank() && !(lang == "bn_en" && BengaliTransliterator.containsBengaliScript(prevWord))) {
-                val canonicalPrev = if (isLatinLang) prevWord.lowercase() else prevWord
-                val bigramMap = userBigrams.getOrPut(lang) { linkedMapOf() }
-                val nexts = bigramMap.getOrPut(canonicalPrev) { linkedMapOf() }
-                nexts[lastWord] = (nexts[lastWord] ?: 0) + 1
-                trimBigramMapIfNeeded(bigramMap)
+            // In Banglish (BN-EN), always store strictly Romanized English words (never Bengali Unicode script)
+            val effectiveInput = if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(textBeforeCursor)) {
+                BengaliTransliterator.transliterate(textBeforeCursor, capitalizeSentences = false)
+            } else {
+                textBeforeCursor
             }
-            persistUserDictionaryLocked(lang)
+
+            val tokens = effectiveInput
+                .trim()
+                .split(Regex("[\\s.,!?।;:\\n]+"))
+                .map { it.trim() }
+                .filter { it.length >= 2 && it.length <= 28 }
+
+            if (tokens.isEmpty()) return
+            val lastWord = tokens.last()
+            val prevWord = if (tokens.size >= 2) tokens[tokens.size - 2] else null
+            if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(lastWord)) return
+
+            synchronized(this) {
+                val wordsMap = userWordFreqs.getOrPut(lang) { linkedMapOf() }
+                val isLatinLang = lang == "en" || lang == "bn_en"
+                val canonicalLast = if (isLatinLang) lastWord.lowercase() else lastWord
+                wordsMap[canonicalLast] = (wordsMap[canonicalLast] ?: 0) + 1
+                trimWordMapIfNeeded(wordsMap)
+
+                if (!prevWord.isNullOrBlank() && !(lang == "bn_en" && BengaliTransliterator.containsBengaliScript(prevWord))) {
+                    val canonicalPrev = if (isLatinLang) prevWord.lowercase() else prevWord
+                    val bigramMap = userBigrams.getOrPut(lang) { linkedMapOf() }
+                    val nexts = bigramMap.getOrPut(canonicalPrev) { linkedMapOf() }
+                    nexts[lastWord] = (nexts[lastWord] ?: 0) + 1
+                    trimBigramMapIfNeeded(bigramMap)
+                }
+                persistUserDictionaryLocked(lang)
+            }
         }
     }
 
@@ -96,82 +100,90 @@ object SmartWordPredictor {
         languageId: String,
         context: Context? = null
     ): PredictionResult {
-        if (context != null) init(context)
-        val lang = normalizeLang(languageId)
-        ensureLoaded(lang)
+        return runCatching {
+            if (context != null) init(context)
+            val lang = normalizeLang(languageId)
+            ensureLoaded(lang)
 
-        val stickerPhrase = extractStickerPhrase(textBeforeCursor)
-        val endedWithSpace = textBeforeCursor.isNotEmpty() && textBeforeCursor.last().isWhitespace()
-        val emojiHints = suggestContextualEmojis(textBeforeCursor)
+            val stickerPhrase = extractStickerPhrase(textBeforeCursor)
+            val endedWithSpace = textBeforeCursor.isNotEmpty() && textBeforeCursor.last().isWhitespace()
+            val emojiHints = suggestContextualEmojis(textBeforeCursor)
 
-        // In Banglish (BN-EN) mode, detect any Bengali Unicode text before cursor for 1-tap বাংলা -> বাংলিশ conversion
-        val banglaSource = if (lang == "bn_en") {
-            BengaliTransliterator.extractConvertibleBengaliSegment(textBeforeCursor)
-        } else {
-            ""
-        }
-        val banglaPreview = if (banglaSource.isNotEmpty()) {
-            BengaliTransliterator.transliterate(banglaSource, capitalizeSentences = true)
-        } else {
-            ""
-        }
+            // In Banglish (BN-EN) mode, detect any Bengali Unicode text before cursor for 1-tap বাংলা -> বাংলিশ conversion
+            val banglaSource = if (lang == "bn_en") {
+                BengaliTransliterator.extractConvertibleBengaliSegment(textBeforeCursor)
+            } else {
+                ""
+            }
+            val banglaPreview = if (banglaSource.isNotEmpty()) {
+                BengaliTransliterator.transliterate(banglaSource, capitalizeSentences = true)
+            } else {
+                ""
+            }
 
-        if (textBeforeCursor.isBlank()) {
-            return PredictionResult(
-                suggestions = mergedStarters(lang),
-                currentTokenLength = 0,
-                stickerPhrase = "",
-                banglaConvertSource = banglaSource,
-                banglaConvertPreview = banglaPreview,
-                suggestedEmojis = emptyList()
-            )
-        }
+            if (textBeforeCursor.isBlank()) {
+                return@runCatching PredictionResult(
+                    suggestions = mergedStarters(lang),
+                    currentTokenLength = 0,
+                    stickerPhrase = "",
+                    banglaConvertSource = banglaSource,
+                    banglaConvertPreview = banglaPreview,
+                    suggestedEmojis = emptyList()
+                )
+            }
 
-        if (endedWithSpace) {
-            val prevWord = extractLastCompletedWord(textBeforeCursor)
-            val nextWords = nextWordPredictions(prevWord, lang)
-            return PredictionResult(
-                suggestions = nextWords.ifEmpty { mergedStarters(lang) },
-                currentTokenLength = 0,
-                stickerPhrase = stickerPhrase,
-                banglaConvertSource = banglaSource,
-                banglaConvertPreview = banglaPreview,
-                suggestedEmojis = emojiHints
-            )
-        }
+            if (endedWithSpace) {
+                val prevWord = extractLastCompletedWord(textBeforeCursor)
+                val nextWords = nextWordPredictions(prevWord, lang)
+                return@runCatching PredictionResult(
+                    suggestions = nextWords.ifEmpty { mergedStarters(lang) },
+                    currentTokenLength = 0,
+                    stickerPhrase = stickerPhrase,
+                    banglaConvertSource = banglaSource,
+                    banglaConvertPreview = banglaPreview,
+                    suggestedEmojis = emojiHints
+                )
+            }
 
-        val currentWord = extractCurrentTypingWord(textBeforeCursor)
-        if (currentWord.isEmpty()) {
-            return PredictionResult(
-                suggestions = mergedStarters(lang),
-                currentTokenLength = 0,
-                stickerPhrase = stickerPhrase,
-                banglaConvertSource = banglaSource,
-                banglaConvertPreview = banglaPreview,
-                suggestedEmojis = emojiHints
-            )
-        }
+            val currentWord = extractCurrentTypingWord(textBeforeCursor)
+            if (currentWord.isEmpty()) {
+                return@runCatching PredictionResult(
+                    suggestions = mergedStarters(lang),
+                    currentTokenLength = 0,
+                    stickerPhrase = stickerPhrase,
+                    banglaConvertSource = banglaSource,
+                    banglaConvertPreview = banglaPreview,
+                    suggestedEmojis = emojiHints
+                )
+            }
 
-        val prefixMatches = prefixPredictions(currentWord, lang).let { matches ->
-            if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(currentWord)) {
-                val beforeToken = textBeforeCursor.dropLast(currentWord.length)
-                if (BengaliTransliterator.isSentenceStartContext(beforeToken)) {
-                    matches.map { w -> w.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it } }
+            val prefixMatches = prefixPredictions(currentWord, lang).let { matches ->
+                if (lang == "bn_en" && BengaliTransliterator.containsBengaliScript(currentWord)) {
+                    val beforeToken = textBeforeCursor.dropLast(currentWord.length)
+                    if (BengaliTransliterator.isSentenceStartContext(beforeToken)) {
+                        matches.map { w -> w.replaceFirstChar { if (it.isLowerCase()) it.uppercaseChar() else it } }
+                    } else {
+                        matches
+                    }
                 } else {
                     matches
                 }
-            } else {
-                matches
             }
+            PredictionResult(
+                suggestions = prefixMatches.ifEmpty { mergedStarters(lang).take(4) },
+                currentTokenLength = currentWord.length,
+                stickerPhrase = stickerPhrase,
+                banglaConvertSource = banglaSource,
+                banglaConvertPreview = banglaPreview,
+                suggestedEmojis = emojiHints
+            )
+        }.getOrElse {
+            PredictionResult(
+                suggestions = emptyList(),
+                currentTokenLength = 0,
+                stickerPhrase = ""
+            )
         }
-        return PredictionResult(
-            suggestions = prefixMatches.ifEmpty { mergedStarters(lang).take(4) },
-            currentTokenLength = currentWord.length,
-            stickerPhrase = stickerPhrase,
-            banglaConvertSource = banglaSource,
-            banglaConvertPreview = banglaPreview,
-            suggestedEmojis = emojiHints
-        )
     }
 
     /**
@@ -388,61 +400,68 @@ object SmartWordPredictor {
             if (lang in loadedLangs) return
             loadedLangs.add(lang)
 
-            val wordsRaw = prefs.getString("words_$lang", "").orEmpty()
-            val wordsMap = linkedMapOf<String, Int>()
-            if (wordsRaw.isNotBlank()) {
-                wordsRaw.split('|').forEach { entry ->
-                    val idx = entry.lastIndexOf(':')
-                    if (idx > 0) {
-                        val word = entry.substring(0, idx)
-                        val count = entry.substring(idx + 1).toIntOrNull() ?: 1
-                        if (word.isNotBlank()) wordsMap[word] = count
-                    }
-                }
-            }
-            userWordFreqs[lang] = wordsMap
-
-            val bigramsRaw = prefs.getString("bigrams_$lang", "").orEmpty()
-            val bigramMap = linkedMapOf<String, MutableMap<String, Int>>()
-            if (bigramsRaw.isNotBlank()) {
-                bigramsRaw.split('|').forEach { entry ->
-                    val arrow = entry.indexOf("->")
-                    val colon = entry.lastIndexOf(':')
-                    if (arrow > 0 && colon > arrow + 2) {
-                        val prev = entry.substring(0, arrow)
-                        val next = entry.substring(arrow + 2, colon)
-                        val count = entry.substring(colon + 1).toIntOrNull() ?: 1
-                        if (prev.isNotBlank() && next.isNotBlank()) {
-                            bigramMap.getOrPut(prev) { linkedMapOf() }[next] = count
+            runCatching {
+                val wordsRaw = prefs.getString("words_$lang", "").orEmpty()
+                val wordsMap = linkedMapOf<String, Int>()
+                if (wordsRaw.isNotBlank()) {
+                    wordsRaw.split('|').forEach { entry ->
+                        val idx = entry.lastIndexOf(':')
+                        if (idx > 0) {
+                            val word = entry.substring(0, idx)
+                            val count = entry.substring(idx + 1).toIntOrNull() ?: 1
+                            if (word.isNotBlank()) wordsMap[word] = count
                         }
                     }
                 }
+                userWordFreqs[lang] = wordsMap
+
+                val bigramsRaw = prefs.getString("bigrams_$lang", "").orEmpty()
+                val bigramMap = linkedMapOf<String, MutableMap<String, Int>>()
+                if (bigramsRaw.isNotBlank()) {
+                    bigramsRaw.split('|').forEach { entry ->
+                        val arrow = entry.indexOf("->")
+                        val colon = entry.lastIndexOf(':')
+                        if (arrow > 0 && colon > arrow + 2) {
+                            val prev = entry.substring(0, arrow)
+                            val next = entry.substring(arrow + 2, colon)
+                            val count = entry.substring(colon + 1).toIntOrNull() ?: 1
+                            if (prev.isNotBlank() && next.isNotBlank()) {
+                                bigramMap.getOrPut(prev) { linkedMapOf() }[next] = count
+                            }
+                        }
+                    }
+                }
+                userBigrams[lang] = bigramMap
+            }.onFailure {
+                userWordFreqs.putIfAbsent(lang, linkedMapOf())
+                userBigrams.putIfAbsent(lang, linkedMapOf())
             }
-            userBigrams[lang] = bigramMap
         }
     }
 
     private fun persistUserDictionaryLocked(lang: String) {
         val prefs = appPrefs ?: return
-        val wordsSerialized = userWordFreqs[lang].orEmpty()
-            .entries
-            .sortedByDescending { it.value }
-            .take(MAX_USER_WORDS_PER_LANG)
-            .joinToString("|") { "${it.key}:${it.value}" }
+        runCatching {
+            val wordsSerialized = userWordFreqs[lang].orEmpty()
+                .entries
+                .sortedByDescending { it.value }
+                .take(MAX_USER_WORDS_PER_LANG)
+                .joinToString("|") { "${it.key}:${it.value}" }
 
-        val bigramsSerialized = userBigrams[lang].orEmpty()
-            .entries
-            .flatMap { (prev, nexts) ->
-                nexts.entries.map { (next, count) -> Triple(prev, next, count) }
-            }
-            .sortedByDescending { it.third }
-            .take(MAX_USER_BIGRAMS_PER_LANG)
-            .joinToString("|") { "${it.first}->${it.second}:${it.third}" }
+            val bigramsSerialized = userBigrams[lang].orEmpty()
+                .entries
+                .flatMap { (prev, nexts) ->
+                    nexts.entries.map { (next, count) -> Triple(prev, next, count) }
+                }
+                .sortedByDescending { it.third }
+                .take(MAX_USER_BIGRAMS_PER_LANG)
+                .joinToString("|") { "${it.first}->${it.second}:${it.third}" }
 
-        prefs.edit()
-            .putString("words_$lang", wordsSerialized)
-            .putString("bigrams_$lang", bigramsSerialized)
-            .apply()
+            prefs.edit()
+                .putString("words_$lang", wordsSerialized)
+                .putString("bigrams_$lang", bigramsSerialized)
+                .apply()
+        }
     }
 
     private fun trimWordMapIfNeeded(map: MutableMap<String, Int>) {

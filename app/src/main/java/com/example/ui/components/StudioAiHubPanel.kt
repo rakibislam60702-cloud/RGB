@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -43,10 +44,12 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.engine.FontLanguageMode
 import com.example.engine.GeneratedShayariResult
+import com.example.engine.KeyboardFontOption
 import com.example.engine.ShayariCategory
 import com.example.engine.ShayariVault
-import com.example.engine.StylishFontStyle
+import com.example.engine.StylishFontEngine
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonMagenta
@@ -402,12 +405,32 @@ fun StudioAiHubPanel(
 
 @Composable
 fun StudioStylishFontPanel(
-    activeStyle: StylishFontStyle,
+    activeLanguageId: String,
+    activeEnglishFontId: String,
+    activeBengaliFontId: String,
     height: Dp,
-    onSelectStyle: (StylishFontStyle) -> Unit,
+    onSelectFont: (KeyboardFontOption) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    var selectedTabLang by remember(activeLanguageId) {
+        mutableStateOf(
+            if (activeLanguageId == "bn") FontLanguageMode.BENGALI else FontLanguageMode.ENGLISH
+        )
+    }
+    val visibleFonts = remember(selectedTabLang) {
+        if (selectedTabLang == FontLanguageMode.BENGALI) {
+            StylishFontEngine.BENGALI_FONTS
+        } else {
+            StylishFontEngine.ENGLISH_FONTS
+        }
+    }
+    val activeSelectedId = if (selectedTabLang == FontLanguageMode.BENGALI) {
+        activeBengaliFontId
+    } else {
+        activeEnglishFontId
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
@@ -423,12 +446,55 @@ fun StudioStylishFontPanel(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Text(
-                text = stringResource(R.string.stylish_fonts_title),
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = NeonCyan
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Text(
+                    text = if (selectedTabLang == FontLanguageMode.BENGALI) "বাংলা ফন্ট (${visibleFonts.size})"
+                    else "English Fonts (${visibleFonts.size})",
+                    fontFamily = if (selectedTabLang == FontLanguageMode.BENGALI) NotoSansBengaliFamily else androidx.compose.ui.text.font.FontFamily.Default,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = NeonCyan
+                )
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(Color(0xFF171B2A))
+                        .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                        .padding(2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    val enSelected = selectedTabLang == FontLanguageMode.ENGLISH
+                    Text(
+                        text = "EN (${StylishFontEngine.ENGLISH_FONTS.size})",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (enSelected) Color(0xFF061018) else TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (enSelected) NeonCyan else Color.Transparent)
+                            .clickable { selectedTabLang = FontLanguageMode.ENGLISH }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("studio_fonts_tab_en")
+                    )
+                    val bnSelected = selectedTabLang == FontLanguageMode.BENGALI
+                    Text(
+                        text = "বাংলা (${StylishFontEngine.BENGALI_FONTS.size})",
+                        fontFamily = NotoSansBengaliFamily,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (bnSelected) Color(0xFF061018) else TextSecondary,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (bnSelected) NeonCyan else Color.Transparent)
+                            .clickable { selectedTabLang = FontLanguageMode.BENGALI }
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .testTag("studio_fonts_tab_bn")
+                    )
+                }
+            }
             Text(
                 text = "⌨",
                 fontSize = 14.sp,
@@ -448,17 +514,27 @@ fun StudioStylishFontPanel(
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(7.dp)
         ) {
-            items(StylishFontStyle.entries.chunked(2)) { pair ->
+            items(visibleFonts.chunked(2)) { pair ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)
                 ) {
-                    pair.forEach { style ->
-                        val selected = style == activeStyle
-                        Box(
+                    pair.forEach { option ->
+                        val selected = option.id == activeSelectedId
+                        val fontFamily = remember(option.id) {
+                            StylishFontEngine.resolveComposeFontFamily(option)
+                        }
+                        val styledSample = remember(option.id) {
+                            if (option.prefix.isNotEmpty() || option.suffix.isNotEmpty()) {
+                                "${option.prefix}${option.previewSample}${option.suffix}"
+                            } else {
+                                option.previewSample
+                            }
+                        }
+                        Column(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 42.dp)
+                                .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(if (selected) NeonCyan.copy(alpha = 0.16f) else Color(0xFF1A1E2B))
                                 .border(
@@ -466,16 +542,42 @@ fun StudioStylishFontPanel(
                                     color = if (selected) NeonCyan else ObsidianBorder,
                                     shape = RoundedCornerShape(10.dp)
                                 )
-                                .clickable { onSelectStyle(style) }
-                                .padding(horizontal = 10.dp, vertical = 8.dp)
-                                .testTag("studio_font_${style.id}"),
-                            contentAlignment = Alignment.Center
+                                .clickable { onSelectFont(option) }
+                                .padding(horizontal = 9.dp, vertical = 7.dp)
+                                .testTag("studio_font_${option.id}"),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = option.label,
+                                    fontFamily = if (option.languageMode == FontLanguageMode.BENGALI) NotoSansBengaliFamily else androidx.compose.ui.text.font.FontFamily.Default,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) NeonCyan else TextSecondary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = option.categoryBadge,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (selected) NeonCyan else TextMuted,
+                                    maxLines = 1
+                                )
+                            }
                             Text(
-                                text = style.label,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (selected) NeonCyan else TextPrimary,
+                                text = styledSample,
+                                fontFamily = fontFamily,
+                                fontWeight = if (option.isBoldWeight) FontWeight.Bold else FontWeight.Normal,
+                                fontStyle = if (option.skewX < -0.08f) FontStyle.Italic else FontStyle.Normal,
+                                letterSpacing = if (option.letterSpacingEm > 0f) (option.letterSpacingEm * 13f).sp else 0.sp,
+                                fontSize = 13.sp,
+                                color = if (selected) Color.White else TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

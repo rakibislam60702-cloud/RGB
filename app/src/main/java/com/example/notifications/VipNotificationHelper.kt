@@ -45,10 +45,11 @@ object VipNotificationHelper {
         state: LicenseUiState,
         nowMs: Long = System.currentTimeMillis()
     ) {
-        if (!hasNotificationPermission(context)) return
-        if (!state.isServerVerified || state.isDeviceBlocked) return
+        runCatching {
+            if (!hasNotificationPermission(context)) return
+            if (!state.isServerVerified || state.isDeviceBlocked) return
 
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         val firstObserved = prefs.getLong(KEY_FIRST_OBSERVED_MS, 0L).let { existing ->
             if (existing > 0L) existing else nowMs.also {
                 prefs.edit().putLong(KEY_FIRST_OBSERVED_MS, it).apply()
@@ -69,6 +70,7 @@ object VipNotificationHelper {
         if (shouldSendOfferNotification(state, nowMs, lastOfferMs, firstObserved, intervalDays)) {
             prefs.edit().putLong(KEY_LAST_OFFER_NOTIFY_MS, nowMs).apply()
             showOfferNotification(context, state)
+        }
         }
     }
 
@@ -133,7 +135,7 @@ object VipNotificationHelper {
             customBn.isNotEmpty() && customEn.isNotEmpty() -> "$customBn\n$customEn"
             customBn.isNotEmpty() -> customBn
             customEn.isNotEmpty() -> customEn
-            else -> "সব VIP থিম, 106+ Touch FX ও Banglish আনলক করুন মাত্র ₹${cfg.vipPrice}-এ! " +
+            else -> "সব VIP থিম, 200+ Touch FX ও Banglish আনলক করুন মাত্র ₹${cfg.vipPrice}-এ! " +
                 "Unlock all VIP themes & Touch FX from just ₹${cfg.vipPrice}."
         }
 
@@ -171,8 +173,19 @@ object VipNotificationHelper {
             .setAutoCancel(true)
             .build()
 
-        runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+
+        try {
             NotificationManagerCompat.from(context).notify(notificationId, notification)
+        } catch (_: SecurityException) {
+            // Permission may have been revoked concurrently
         }
     }
 

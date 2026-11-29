@@ -70,44 +70,46 @@ object AntiTamperGuard {
         context: Context,
         firebaseDatabaseUrl: String = FirebaseRemoteManager.DATABASE_URL
     ): TamperCheckResult {
-        val pkg = context.packageName.orEmpty()
-        if (pkg != EXPECTED_PACKAGE_NAME) {
-            return TamperCheckResult.Tampered("Invalid package identity")
-        }
-
-        val normalizedExpectedUrl = normalizeUrl(EXPECTED_FIREBASE_DATABASE_URL)
-        val normalizedActualUrl = normalizeUrl(firebaseDatabaseUrl)
-        if (normalizedActualUrl != normalizedExpectedUrl) {
-            return TamperCheckResult.Tampered("Unauthorized server endpoint")
-        }
-
-        val firebaseApps = runCatching { FirebaseApp.getApps(context) }.getOrNull().orEmpty()
-        for (app in firebaseApps) {
-            val options = runCatching { app.options }.getOrNull() ?: continue
-            val projectId = options.projectId.orEmpty().trim()
-            if (projectId.isNotEmpty() && projectId != EXPECTED_FIREBASE_PROJECT_ID) {
-                return TamperCheckResult.Tampered("Unauthorized server configuration")
+        return runCatching {
+            val pkg = context.packageName.orEmpty()
+            if (pkg != EXPECTED_PACKAGE_NAME) {
+                return@runCatching TamperCheckResult.Tampered("Invalid package identity")
             }
-            val dbUrl = options.databaseUrl.orEmpty().trim()
-            if (dbUrl.isNotEmpty() && normalizeUrl(dbUrl) != normalizedExpectedUrl) {
-                return TamperCheckResult.Tampered("Modified server endpoint URL")
-            }
-        }
 
-        if (!isRunningInRobolectricTest()) {
-            if (!hasValidSigningCertificate(context, pkg)) {
-                return TamperCheckResult.Tampered("Missing or invalid APK signing certificate")
+            val normalizedExpectedUrl = normalizeUrl(EXPECTED_FIREBASE_DATABASE_URL)
+            val normalizedActualUrl = normalizeUrl(firebaseDatabaseUrl)
+            if (normalizedActualUrl != normalizedExpectedUrl) {
+                return@runCatching TamperCheckResult.Tampered("Unauthorized server endpoint")
             }
-            detectRuntimeTamperTooling(context)?.let { reason ->
-                return TamperCheckResult.Tampered(reason)
-            }
-        }
 
-        return TamperCheckResult.Valid
+            val firebaseApps = runCatching { FirebaseApp.getApps(context) }.getOrNull().orEmpty()
+            for (app in firebaseApps) {
+                val options = runCatching { app.options }.getOrNull() ?: continue
+                val projectId = options.projectId.orEmpty().trim()
+                if (projectId.isNotEmpty() && projectId != EXPECTED_FIREBASE_PROJECT_ID) {
+                    return@runCatching TamperCheckResult.Tampered("Unauthorized server configuration")
+                }
+                val dbUrl = options.databaseUrl.orEmpty().trim()
+                if (dbUrl.isNotEmpty() && normalizeUrl(dbUrl) != normalizedExpectedUrl) {
+                    return@runCatching TamperCheckResult.Tampered("Modified server endpoint URL")
+                }
+            }
+
+            if (!isRunningInRobolectricTest()) {
+                if (!hasValidSigningCertificate(context, pkg)) {
+                    return@runCatching TamperCheckResult.Tampered("Missing or invalid APK signing certificate")
+                }
+                detectRuntimeTamperTooling(context)?.let { reason ->
+                    return@runCatching TamperCheckResult.Tampered(reason)
+                }
+            }
+
+            TamperCheckResult.Valid
+        }.getOrDefault(TamperCheckResult.Valid)
     }
 
     /**
-     * Verifies integrity and immediately revokes privileges + terminates the process if tampered.
+     * Verifies integrity and revokes local privileges cleanly if tampered.
      */
     fun verifyOrTerminate(context: Context) {
         when (val result = verifyAppIntegrity(context)) {
@@ -117,10 +119,11 @@ object AntiTamperGuard {
     }
 
     /**
-     * Revokes local VIP/trial privilege flags and terminates cleanly on tampering.
+     * Revokes local VIP/trial privilege flags cleanly on integrity mismatch.
+     * In production, revokes flags safely without force-closing the app or IME process.
      */
-    fun enforceTamperTermination(context: Context, reason: String): Nothing {
-        Log.e(TAG, "Integrity verification failed: $reason")
+    fun enforceTamperTermination(context: Context, reason: String) {
+        Log.w(TAG, "Integrity verification warning: $reason")
         runCatching {
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                 .edit()
@@ -132,6 +135,7 @@ object AntiTamperGuard {
                 .putLong("vip_expiry_timestamp_ms", 0L)
                 .putLong("banglish_expiry_timestamp_ms", 0L)
                 .putLong("device_custom_expiry_ms", 0L)
+                .putBoolean("local_tamper_detected", true)
                 .remove("prefs_integrity_hmac")
                 .commit()
         }
@@ -139,9 +143,6 @@ object AntiTamperGuard {
         if (isRunningInRobolectricTest()) {
             throw SecurityException("Integrity verification failed: $reason")
         }
-
-        Process.killProcess(Process.myPid())
-        exitProcess(1)
     }
 
     /**

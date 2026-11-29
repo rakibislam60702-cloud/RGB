@@ -26,17 +26,21 @@ import kotlin.random.Random
  */
 class MechanicalFeedbackEngine(context: Context) {
 
-    private val appContext = context.applicationContext
-    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-    private val vibrator: Vibrator? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-        val manager = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
-        manager?.defaultVibrator
-    } else {
-        @Suppress("DEPRECATION")
-        appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
-    }
+    private val appContext = context.applicationContext ?: context
+    private val audioManager = runCatching {
+        appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    }.getOrNull()
+    private val vibrator: Vibrator? = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val manager = appContext.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+            manager?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            appContext.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+        }
+    }.getOrNull()
 
-    private val audioExecutor = Executors.newSingleThreadExecutor()
+    private val audioExecutor = runCatching { Executors.newSingleThreadExecutor() }.getOrNull()
     private val pcmCache = ConcurrentHashMap<SwitchSoundProfile, ShortArray>()
 
     @Volatile
@@ -88,7 +92,8 @@ class MechanicalFeedbackEngine(context: Context) {
         lastSoundDispatchMs = now
 
         runCatching {
-            audioExecutor.execute {
+            val executor = audioExecutor ?: return
+            executor.execute {
                 val pcm = pcmCache.getOrPut(profile) { synthesizeProfile(profile) }
                 if (pcm.isEmpty()) return@execute
                 val played = runCatching {
@@ -256,6 +261,6 @@ class MechanicalFeedbackEngine(context: Context) {
     }
 
     fun release() {
-        runCatching { audioExecutor.shutdownNow() }
+        runCatching { audioExecutor?.shutdownNow() }
     }
 }

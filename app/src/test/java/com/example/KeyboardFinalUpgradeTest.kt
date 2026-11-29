@@ -15,7 +15,10 @@ import com.example.data.KeyboardPreferencesRepository
 import com.example.data.PromoBannerConfig
 import com.example.data.TrialLicenseManager
 import com.example.data.UpiVerificationResult
+import com.example.engine.FontLanguageMode
 import com.example.engine.SmartWordPredictor
+import com.example.engine.StylishFontEngine
+import com.example.engine.StylishFontStyle
 import com.example.model.AppUiLanguage
 import com.example.model.EmojiCatalog
 import com.example.model.appStringsFor
@@ -25,6 +28,7 @@ import com.example.model.RgbPalette
 import com.example.model.SwitchSoundProfile
 import com.example.model.TouchTypingEffect
 import com.example.security.AntiTamperGuard
+import com.example.viewmodel.StudioViewModel
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1007,6 +1011,57 @@ class KeyboardFinalUpgradeTest {
                 isServerVerified = true
             )
         )
+    }
+
+    @Test
+    fun `stylish font engine provides 30+ distinct English and 30+ unique Bengali language-aware fonts`() {
+        val english = StylishFontEngine.ENGLISH_FONTS
+        val bengali = StylishFontEngine.BENGALI_FONTS
+
+        assertTrue("Expected >= 30 English fonts, got ${english.size}", english.size >= 30)
+        assertTrue("Expected >= 30 Bengali fonts, got ${bengali.size}", bengali.size >= 30)
+
+        assertEquals(english.size, english.map { it.id }.toSet().size)
+        assertEquals(bengali.size, bengali.map { it.id }.toSet().size)
+        assertTrue(english.all { it.languageMode == FontLanguageMode.ENGLISH && it.label.isNotBlank() })
+        assertTrue(bengali.all { it.languageMode == FontLanguageMode.BENGALI && it.label.isNotBlank() })
+
+        assertEquals(bengali, StylishFontEngine.fontsForLanguage("bn"))
+        assertEquals(english, StylishFontEngine.fontsForLanguage("en"))
+        assertEquals(english, StylishFontEngine.fontsForLanguage("bn_en"))
+
+        val bengaliPhrase = "আমি বাংলা ভালোবাসি"
+        bengali.forEach { option ->
+            assertEquals(bengaliPhrase, StylishFontEngine.transformKeyOutput(bengaliPhrase, option.id))
+        }
+        StylishFontStyle.entries.forEach { style ->
+            assertEquals(bengaliPhrase, StylishFontEngine.transform(bengaliPhrase, style))
+        }
+        assertNotEquals("Hello", StylishFontEngine.transformKeyOutput("Hello", "en_unicode_bold"))
+    }
+
+    @Test
+    fun `startup components and word predictor recover safely from corrupted prefs without force close`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val app = context as android.app.Application
+
+        context.getSharedPreferences("ai_keyboard_user_dictionary", Context.MODE_PRIVATE)
+            .edit()
+            .putString("words_en", ":::corrupt|||bad:abc|ok:5")
+            .putString("bigrams_bn", "broken->->:nan|আমি->ভালো:2")
+            .commit()
+
+        SmartWordPredictor.init(context)
+        val pred = SmartWordPredictor.predict("আমি ", "bn", context)
+        assertNotNull(pred)
+        SmartWordPredictor.learnFromCompletedInput(context, "Hello world", "en")
+
+        val vm = StudioViewModel(app)
+        assertNotNull(vm.licenseState.value)
+        assertNotNull(vm.settings.value)
+
+        val service = org.robolectric.Robolectric.setupService(RgbKeyboardService::class.java)
+        assertNotNull(service)
     }
 }
 

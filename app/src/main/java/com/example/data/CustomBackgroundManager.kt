@@ -410,9 +410,15 @@ data class CustomPhotoTheme(
 class CustomBackgroundManager private constructor(
     private val context: Context
 ) {
-    private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    private val themesDir: File = File(context.filesDir, THEMES_DIR_NAME).apply {
-        if (!exists()) mkdirs()
+    private val prefs: SharedPreferences? = runCatching {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    }.getOrNull()
+    private val themesDir: File = runCatching {
+        File(context.filesDir, THEMES_DIR_NAME).apply {
+            if (!exists()) mkdirs()
+        }
+    }.getOrElse {
+        runCatching { File(context.cacheDir, THEMES_DIR_NAME) }.getOrElse { File(THEMES_DIR_NAME) }
     }
 
     private val _theme = MutableStateFlow(readCurrentState())
@@ -422,58 +428,69 @@ class CustomBackgroundManager private constructor(
     val downloadedThemeIds: StateFlow<Set<String>> = _downloadedThemeIds.asStateFlow()
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
-        _theme.value = readCurrentState()
+        runCatching {
+            _theme.value = readCurrentState()
+        }
     }
 
     init {
-        prefs.registerOnSharedPreferenceChangeListener(prefListener)
+        runCatching {
+            prefs?.registerOnSharedPreferenceChangeListener(prefListener)
+        }
     }
 
     private fun scanDownloadedThemeIds(): Set<String> {
-        if (!themesDir.exists()) return emptySet()
-        return themesDir.listFiles()
-            ?.filter { it.isFile && it.length() > 0L && it.name.endsWith(".jpg") }
-            ?.map { it.name.removeSuffix(".jpg") }
-            ?.toSet()
-            .orEmpty()
+        return runCatching {
+            if (!themesDir.exists()) return@runCatching emptySet()
+            themesDir.listFiles()
+                ?.filter { it.isFile && it.length() > 0L && it.name.endsWith(".jpg") }
+                ?.map { it.name.removeSuffix(".jpg") }
+                ?.toSet()
+                .orEmpty()
+        }.getOrDefault(emptySet())
     }
 
     fun getDownloadedThemeFile(comboId: String): File {
         val safeId = comboId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
-        if (!themesDir.exists()) themesDir.mkdirs()
+        runCatching { if (!themesDir.exists()) themesDir.mkdirs() }
         return File(themesDir, "$safeId.jpg")
     }
 
     fun isComboDownloaded(comboId: String): Boolean {
-        val f = getDownloadedThemeFile(comboId)
-        return f.exists() && f.length() > 0L
+        return runCatching {
+            val f = getDownloadedThemeFile(comboId)
+            f.exists() && f.length() > 0L
+        }.getOrDefault(false)
     }
 
     private fun readCurrentState(): CustomPhotoTheme {
-        val savedDownloadedId = prefs.getString(KEY_DOWNLOADED_THEME_ID, null)?.takeIf { it.isNotBlank() }
-        val savedPreset = prefs.getString(KEY_PRESET_ID, null)
-            ?.takeIf { BannerPresetCatalog.findById(it) != null }
-        val savedPath = prefs.getString(KEY_BG_PATH, null)
-        val validPath = savedPath?.takeIf { it.isNotBlank() && File(it).exists() }
-        val dim = prefs.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-        val updatedAt = prefs.getLong(KEY_BG_UPDATED_AT, 0L)
-        return if (savedDownloadedId != null && validPath != null) {
-            CustomPhotoTheme(
-                photoPath = validPath,
-                presetId = null,
-                downloadedThemeId = savedDownloadedId,
-                dimAlpha = dim,
-                updatedAtMs = updatedAt
-            )
-        } else {
-            CustomPhotoTheme(
-                photoPath = if (savedPreset != null) null else validPath,
-                presetId = savedPreset,
-                downloadedThemeId = null,
-                dimAlpha = dim,
-                updatedAtMs = updatedAt
-            )
-        }
+        return runCatching {
+            val p = prefs ?: return@runCatching CustomPhotoTheme()
+            val savedDownloadedId = p.getString(KEY_DOWNLOADED_THEME_ID, null)?.takeIf { it.isNotBlank() }
+            val savedPreset = p.getString(KEY_PRESET_ID, null)
+                ?.takeIf { BannerPresetCatalog.findById(it) != null }
+            val savedPath = p.getString(KEY_BG_PATH, null)
+            val validPath = savedPath?.takeIf { it.isNotBlank() && File(it).exists() }
+            val dim = p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+            val updatedAt = p.getLong(KEY_BG_UPDATED_AT, 0L)
+            if (savedDownloadedId != null && validPath != null) {
+                CustomPhotoTheme(
+                    photoPath = validPath,
+                    presetId = null,
+                    downloadedThemeId = savedDownloadedId,
+                    dimAlpha = dim,
+                    updatedAtMs = updatedAt
+                )
+            } else {
+                CustomPhotoTheme(
+                    photoPath = if (savedPreset != null) null else validPath,
+                    presetId = savedPreset,
+                    downloadedThemeId = null,
+                    dimAlpha = dim,
+                    updatedAtMs = updatedAt
+                )
+            }
+        }.getOrDefault(CustomPhotoTheme())
     }
 
     fun getCurrentTheme(): CustomPhotoTheme = readCurrentState()
@@ -487,9 +504,10 @@ class CustomBackgroundManager private constructor(
 
     fun selectPreset(presetId: String) {
         if (BannerPresetCatalog.findById(presetId) == null) return
+        val p = prefs ?: return
         val now = System.currentTimeMillis()
-        val currentDim = prefs.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-        prefs.edit()
+        val currentDim = p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+        p.edit()
             .remove(KEY_DOWNLOADED_THEME_ID)
             .putString(KEY_PRESET_ID, presetId)
             .putFloat(KEY_BG_DIM, currentDim)
@@ -501,9 +519,10 @@ class CustomBackgroundManager private constructor(
 
     fun selectPresetWithDim(presetId: String, dimAlpha: Float) {
         if (BannerPresetCatalog.findById(presetId) == null) return
+        val p = prefs ?: return
         val now = System.currentTimeMillis()
         val clampedDim = dimAlpha.coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-        prefs.edit()
+        p.edit()
             .remove(KEY_DOWNLOADED_THEME_ID)
             .putString(KEY_PRESET_ID, presetId)
             .putFloat(KEY_BG_DIM, clampedDim)
@@ -516,9 +535,10 @@ class CustomBackgroundManager private constructor(
     fun selectDownloadedCombo(comboId: String): Boolean {
         val file = getDownloadedThemeFile(comboId)
         if (!file.exists() || file.length() <= 0L) return false
+        val p = prefs ?: return false
         val now = System.currentTimeMillis()
-        val currentDim = prefs.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-        prefs.edit()
+        val currentDim = p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+        p.edit()
             .remove(KEY_PRESET_ID)
             .putString(KEY_DOWNLOADED_THEME_ID, comboId)
             .putString(KEY_BG_PATH, file.absolutePath)
@@ -534,14 +554,15 @@ class CustomBackgroundManager private constructor(
      * Activates Cute Cartoon Sky on initial new-device VIP trial once if user hasn't picked a backdrop yet.
      */
     fun seedTrialDefaultPresetIfUnset(presetId: String = BannerPresetCatalog.PRESET_CUTE_CARTOON) {
-        if (prefs.getBoolean(KEY_TRIAL_PRESET_SEEDED_V1, false)) return
+        val p = prefs ?: return
+        if (p.getBoolean(KEY_TRIAL_PRESET_SEEDED_V1, false)) return
         val current = readCurrentState()
         if (current.hasPhoto) {
-            prefs.edit().putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true).apply()
+            p.edit().putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true).apply()
             return
         }
         if (BannerPresetCatalog.findById(presetId) == null) return
-        prefs.edit()
+        p.edit()
             .remove(KEY_DOWNLOADED_THEME_ID)
             .putString(KEY_PRESET_ID, presetId)
             .putFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA)
@@ -552,8 +573,9 @@ class CustomBackgroundManager private constructor(
     }
 
     fun resetPostTrialVisualRevertFlag() {
-        if (prefs.getBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false)) {
-            prefs.edit().putBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false).apply()
+        val p = prefs ?: return
+        if (p.getBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false)) {
+            p.edit().putBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false).apply()
         }
     }
 
@@ -562,13 +584,14 @@ class CustomBackgroundManager private constructor(
      * while preserving the user's own Custom Gallery Photo (`hasCustomGalleryPhoto`) permanently free.
      */
     fun revertPaidVisualsOnTrialExpiryPreservingGalleryPhoto() {
-        if (prefs.getBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false)) return
+        val p = prefs ?: return
+        if (p.getBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, false)) return
         val current = readCurrentState()
         if (current.hasCustomGalleryPhoto) {
-            prefs.edit().putBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, true).apply()
+            p.edit().putBoolean(KEY_POST_TRIAL_VISUAL_REVERTED_V1, true).apply()
             return
         }
-        prefs.edit()
+        p.edit()
             .remove(KEY_BG_PATH)
             .remove(KEY_PRESET_ID)
             .remove(KEY_DOWNLOADED_THEME_ID)
@@ -586,12 +609,12 @@ class CustomBackgroundManager private constructor(
         val current = readCurrentState()
         if (current.hasCustomGalleryPhoto) return
         if (!current.hasPreset && !current.hasDownloadedCombo && current.photoPath.isNullOrBlank()) return
-        prefs.edit()
-            .remove(KEY_BG_PATH)
-            .remove(KEY_PRESET_ID)
-            .remove(KEY_DOWNLOADED_THEME_ID)
-            .putLong(KEY_BG_UPDATED_AT, System.currentTimeMillis())
-            .apply()
+        prefs?.edit()
+            ?.remove(KEY_BG_PATH)
+            ?.remove(KEY_PRESET_ID)
+            ?.remove(KEY_DOWNLOADED_THEME_ID)
+            ?.putLong(KEY_BG_UPDATED_AT, System.currentTimeMillis())
+            ?.apply()
         _theme.value = readCurrentState()
     }
 
@@ -879,15 +902,16 @@ class CustomBackgroundManager private constructor(
             }
 
             val now = System.currentTimeMillis()
-            val currentDim = prefs.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-            prefs.edit()
-                .remove(KEY_PRESET_ID)
-                .remove(KEY_DOWNLOADED_THEME_ID)
-                .putString(KEY_BG_PATH, targetFile.absolutePath)
-                .putFloat(KEY_BG_DIM, currentDim)
-                .putLong(KEY_BG_UPDATED_AT, now)
-                .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
-                .apply()
+            val currentDim = (prefs?.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA) ?: DEFAULT_DIM_ALPHA)
+                .coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+            prefs?.edit()
+                ?.remove(KEY_PRESET_ID)
+                ?.remove(KEY_DOWNLOADED_THEME_ID)
+                ?.putString(KEY_BG_PATH, targetFile.absolutePath)
+                ?.putFloat(KEY_BG_DIM, currentDim)
+                ?.putLong(KEY_BG_UPDATED_AT, now)
+                ?.putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+                ?.apply()
 
             val updated = CustomPhotoTheme(
                 photoPath = targetFile.absolutePath,
@@ -917,14 +941,14 @@ class CustomBackgroundManager private constructor(
 
             val now = System.currentTimeMillis()
             val clampedDim = dimAlpha.coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-            prefs.edit()
-                .remove(KEY_PRESET_ID)
-                .remove(KEY_DOWNLOADED_THEME_ID)
-                .putString(KEY_BG_PATH, targetFile.absolutePath)
-                .putFloat(KEY_BG_DIM, clampedDim)
-                .putLong(KEY_BG_UPDATED_AT, now)
-                .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
-                .apply()
+            prefs?.edit()
+                ?.remove(KEY_PRESET_ID)
+                ?.remove(KEY_DOWNLOADED_THEME_ID)
+                ?.putString(KEY_BG_PATH, targetFile.absolutePath)
+                ?.putFloat(KEY_BG_DIM, clampedDim)
+                ?.putLong(KEY_BG_UPDATED_AT, now)
+                ?.putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+                ?.apply()
 
             val updated = CustomPhotoTheme(
                 photoPath = targetFile.absolutePath,
@@ -962,23 +986,30 @@ class CustomBackgroundManager private constructor(
 
     fun setDimAlpha(dimAlpha: Float) {
         val clamped = dimAlpha.coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
-        prefs.edit()
-            .putFloat(KEY_BG_DIM, clamped)
-            .apply()
+        prefs?.edit()
+            ?.putFloat(KEY_BG_DIM, clamped)
+            ?.apply()
         _theme.value = readCurrentState()
     }
 
     fun clearCustomPhoto() {
-        val file = File(context.filesDir, BG_FILE_NAME)
-        if (file.exists()) file.delete()
-        prefs.edit()
-            .remove(KEY_BG_PATH)
-            .remove(KEY_PRESET_ID)
-            .remove(KEY_DOWNLOADED_THEME_ID)
-            .putLong(KEY_BG_UPDATED_AT, System.currentTimeMillis())
-            .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
-            .apply()
+        runCatching {
+            val file = File(context.filesDir, BG_FILE_NAME)
+            if (file.exists()) file.delete()
+        }
+        prefs?.edit()
+            ?.remove(KEY_BG_PATH)
+            ?.remove(KEY_PRESET_ID)
+            ?.remove(KEY_DOWNLOADED_THEME_ID)
+            ?.putLong(KEY_BG_UPDATED_AT, System.currentTimeMillis())
+            ?.putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+            ?.apply()
         _theme.value = readCurrentState()
+    }
+
+    fun isSharedCachedBitmap(bitmap: Bitmap?): Boolean {
+        if (bitmap == null) return false
+        return proceduralBitmapCache.values.any { it === bitmap }
     }
 
     fun decodeCachedBitmap(theme: CustomPhotoTheme): Bitmap? {
@@ -990,7 +1021,7 @@ class CustomBackgroundManager private constructor(
                     BitmapFactory.decodeResource(context.resources, preset.drawableRes, opts)
                 }.getOrNull()
             } else {
-                renderProceduralPresetBitmap(preset.id)
+                runCatching { renderProceduralPresetBitmap(preset.id) }.getOrNull()
             }
         }
 
@@ -1568,8 +1599,9 @@ class CustomBackgroundManager private constructor(
         private var instance: CustomBackgroundManager? = null
 
         fun getInstance(context: Context): CustomBackgroundManager {
+            val safeContext = context.applicationContext ?: context
             return instance ?: synchronized(this) {
-                instance ?: CustomBackgroundManager(context.applicationContext).also { instance = it }
+                instance ?: CustomBackgroundManager(safeContext).also { instance = it }
             }
         }
     }
