@@ -24,12 +24,5 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: |
-          ./gradlew assembleDebug --stacktrace > build.log 2>&1
-          EXIT_CODE=$?
-          if [ $EXIT_CODE -ne 0 ]; then
-            echo "=== LAST 40 LINES OF BUILD LOG ==="
-            tail -n 40 build.log
-            exit $EXIT_CODE
-          fi
-          
+        run: ./gradlew assembleDebug
+        
