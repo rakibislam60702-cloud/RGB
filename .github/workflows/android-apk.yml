@@ -24,5 +24,6 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug --stacktrace --info
-        
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug --stacktrace | grep -E "e:|error:|FAILURE:|Execution failed|AAPT:|Unresolved reference|cannot find symbol" -C 1 || ./gradlew assembleDebug --stacktrace
