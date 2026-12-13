@@ -24,5 +24,9 @@ jobs:
         run: chmod +x gradlew
 
       - name: Build Debug APK
-        run: ./gradlew assembleDebug
-        
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            sed -i '/foojay-resolver-convention/d' settings.gradle.kts
+          fi
+          ./gradlew assembleDebug
+          
