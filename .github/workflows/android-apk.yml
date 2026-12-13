@@ -42,4 +42,54 @@ jobs:
           done
 
           ./gradlew assembleDebug
+          name: Build Debug APK
+
+on:
+  push:
+    branches: [ "main" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          java-version: "21"
+          distribution: "temurin"
+          cache: "gradle"
+
+      - name: Grant execute permission for gradlew
+        run: chmod +x gradlew
+
+      - name: Build Debug APK
+        run: |
+          if [ -f settings.gradle.kts ]; then
+            sed -i '/foojay-resolver-convention/d' settings.gradle.kts
+          fi
+
+          for ks_path in "debug.keystore" "app/debug.keystore" "RGB/debug.keystore" "RGB/app/debug.keystore"; do
+            mkdir -p "$(dirname "$ks_path")"
+            if [ ! -f "$ks_path" ]; then
+              keytool -genkeypair -v -keystore "$ks_path" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          done
+
+          for res_dir in "app/src/main/res/values" "RGB/app/src/main/res/values"; do
+            mkdir -p "$res_dir"
+            printf '<resources>\n  <string name="default_web_client_id" translatable="false">000000000000-placeholder.apps.googleusercontent.com</string>\n</resources>\n' > "$res_dir/fallback_strings.xml"
+          done
+
+          ./gradlew assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Keyboard-Debug-APK
+          path: "**/build/outputs/apk/debug/*.apk"
           
