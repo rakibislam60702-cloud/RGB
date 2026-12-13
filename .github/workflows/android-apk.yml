@@ -29,13 +29,17 @@ jobs:
             sed -i '/foojay-resolver-convention/d' settings.gradle.kts
           fi
 
-          mkdir -p app
-          if [ ! -f app/debug.keystore ]; then
-            keytool -genkeypair -v -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
-          fi
+          for ks_dir in "app" "RGB/app"; do
+            mkdir -p "$ks_dir"
+            if [ ! -f "$ks_dir/debug.keystore" ]; then
+              keytool -genkeypair -v -keystore "$ks_dir/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+            fi
+          done
 
-          mkdir -p app/src/main/res/values
-          printf '<resources>\n  <string name="default_web_client_id" translatable="false">000000000000-placeholder.apps.googleusercontent.com</string>\n</resources>\n' > app/src/main/res/values/fallback_strings.xml
+          for res_dir in "app/src/main/res/values" "RGB/app/src/main/res/values"; do
+            mkdir -p "$res_dir"
+            printf '<resources>\n  <string name="default_web_client_id" translatable="false">000000000000-placeholder.apps.googleusercontent.com</string>\n</resources>\n' > "$res_dir/fallback_strings.xml"
+          done
 
           ./gradlew assembleDebug
           
