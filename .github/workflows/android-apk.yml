@@ -29,10 +29,10 @@ jobs:
             sed -i '/foojay-resolver-convention/d' settings.gradle.kts
           fi
 
-          for ks_dir in "app" "RGB/app"; do
-            mkdir -p "$ks_dir"
-            if [ ! -f "$ks_dir/debug.keystore" ]; then
-              keytool -genkeypair -v -keystore "$ks_dir/debug.keystore" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          for ks_path in "debug.keystore" "app/debug.keystore" "RGB/debug.keystore" "RGB/app/debug.keystore"; do
+            mkdir -p "$(dirname "$ks_path")"
+            if [ ! -f "$ks_path" ]; then
+              keytool -genkeypair -v -keystore "$ks_path" -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
             fi
           done
 
