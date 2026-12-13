@@ -28,5 +28,19 @@ jobs:
           if [ -f settings.gradle.kts ]; then
             sed -i '/foojay-resolver-convention/d' settings.gradle.kts
           fi
+
+          mkdir -p app
+          if [ ! -f app/debug.keystore ]; then
+            keytool -genkeypair -v -keystore app/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
+          fi
+
+          mkdir -p app/src/main/res/values
+          cat << 'EOF' > app/src/main/res/values/fallback_strings.xml
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="default_web_client_id" translatable="false">000000000000-placeholder.apps.googleusercontent.com</string>
+</resources>
+EOF
+
           ./gradlew assembleDebug
           
