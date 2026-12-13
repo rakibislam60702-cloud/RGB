@@ -26,4 +26,10 @@ jobs:
       - name: Build Debug APK
         run: |
           set -o pipefail
-          ./gradlew assembleDebug --stacktrace | grep -E "e:|error:|FAILURE:|Execution failed|AAPT:|Unresolved reference|cannot find symbol" -C 1 || ./gradlew assembleDebug --stacktrace
+          ./gradlew assembleDebug --stacktrace | tee build.log
+          EXIT_CODE=$?
+          if [ $EXIT_CODE -ne 0 ]; then
+            echo "=== ACTUAL ERRORS ==="
+            grep -E "e: file|error:|FAILURE:|Unresolved reference|cannot find symbol|AAPT:" build.log | tail -n 25
+            exit $EXIT_CODE
+          fi
