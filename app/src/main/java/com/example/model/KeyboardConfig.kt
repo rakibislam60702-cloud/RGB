@@ -2678,14 +2678,21 @@ enum class SwitchSoundProfile(
     val category: SoundCategory
 ) {
     SILENT(
-        displayName = "Silent (OFF)",
-        actuationLabel = "0 dB · Default OFF",
+        displayName = "Mute / Off",
+        actuationLabel = "0 dB · Sound Off",
         description = "Keypress sound disabled for silent typing",
         accentHex = 0xFF8B95B5,
         category = SoundCategory.ALL
     ),
 
-    // Mechanical & Enthusiast Switches (12)
+    // Mechanical & Enthusiast Switches (13)
+    COMPUTER_MECHANICAL(
+        displayName = "Computer Mechanical",
+        actuationLabel = "58g · PC Desktop Switch",
+        description = "Crisp desktop computer mechanical keycap click & return thock",
+        accentHex = 0xFF38BDF8,
+        category = SoundCategory.MECHANICAL
+    ),
     SAMSUNG_SOFT(
         displayName = "Soft Modern",
         actuationLabel = "35g · Subtle Tap",
@@ -3116,6 +3123,27 @@ enum class KeyboardLanguage(
     }
 }
 
+enum class EmojiSkinTone(
+    val id: String,
+    val label: String,
+    val modifier: String,
+    val sampleHand: String
+) {
+    DEFAULT("default", "Default", "", "\uD83D\uDC4B"),
+    LIGHT("light", "Light", "\uD83C\uDFFB", "\uD83D\uDC4B\uD83C\uDFFB"),
+    MEDIUM_LIGHT("medium_light", "Med-Light", "\uD83C\uDFFC", "\uD83D\uDC4B\uD83C\uDFFC"),
+    MEDIUM("medium", "Medium", "\uD83C\uDFFD", "\uD83D\uDC4B\uD83C\uDFFD"),
+    MEDIUM_DARK("medium_dark", "Med-Dark", "\uD83C\uDFFE", "\uD83D\uDC4B\uD83C\uDFFE"),
+    DARK("dark", "Dark", "\uD83C\uDFFF", "\uD83D\uDC4B\uD83C\uDFFF");
+
+    companion object {
+        fun fromSavedName(raw: String?): EmojiSkinTone {
+            if (raw.isNullOrBlank()) return DEFAULT
+            return entries.firstOrNull { it.name == raw || it.id == raw } ?: DEFAULT
+        }
+    }
+}
+
 @Immutable
 data class KeyboardSettings(
     val language: KeyboardLanguage = KeyboardLanguage.ENGLISH,
@@ -3125,7 +3153,9 @@ data class KeyboardSettings(
     val touchEffect: TouchTypingEffect = TouchTypingEffect.TOUCH_SHOCKWAVE_RING,
     val palette: RgbPalette = RgbPalette.VICE_CITY_NEON,
     val keycapStyle: KeycapStyle = KeycapStyle.PUDDING,
-    val switchSound: SwitchSoundProfile = SwitchSoundProfile.SILENT,
+    val switchSound: SwitchSoundProfile = SwitchSoundProfile.COMPUTER_MECHANICAL,
+    val soundVolumePercent: Float = 75f,
+    val muteSoundOnDelete: Boolean = true,
     val animationSpeed: Float = 1.0f,
     val glowIntensity: Float = 0.90f,
     val keyCornerRadiusDp: Float = 6f,
@@ -3141,7 +3171,12 @@ data class KeyboardSettings(
     val doubleSpacePeriod: Boolean = true,
     val smartSuggestionsEnabled: Boolean = true,
     val englishFontId: String = "en_normal",
-    val bengaliFontId: String = "bn_normal"
+    val bengaliFontId: String = "bn_normal",
+    val emojiSkinTone: EmojiSkinTone = EmojiSkinTone.DEFAULT,
+    val showEmojiRecents: Boolean = true,
+    val showEmojiFrequent: Boolean = true,
+    val voiceAutoPunctuation: Boolean = true,
+    val voiceContinuousLockEnabled: Boolean = true
 )
 
 @Immutable

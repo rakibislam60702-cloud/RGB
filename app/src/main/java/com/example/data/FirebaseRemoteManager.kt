@@ -220,7 +220,7 @@ data class RemoteAdminConfig(
     companion object {
         const val DEFAULT_FREE_TRIAL_DAYS = 7
         const val DEFAULT_OFFER_INTERVAL_DAYS = 5
-        const val DEFAULT_VIP_PRICE = 20
+        const val DEFAULT_VIP_PRICE = 199
         const val DEFAULT_VIP_DURATION_DAYS = 0 // 0 = Lifetime
         const val DEFAULT_BANGLISH_PRICE = 20
         const val DEFAULT_BANGLISH_DURATION_DAYS = 30

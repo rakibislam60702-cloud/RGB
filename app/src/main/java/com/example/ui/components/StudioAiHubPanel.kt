@@ -18,10 +18,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -36,6 +38,7 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -44,17 +47,34 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.engine.BanglaRomanShayariCatalog
+import com.example.engine.DualShayariEntry
 import com.example.engine.FontLanguageMode
 import com.example.engine.GeneratedShayariResult
 import com.example.engine.KeyboardFontOption
 import com.example.engine.ShayariCategory
+import com.example.engine.ShayariVariation
 import com.example.engine.ShayariVault
 import com.example.engine.StylishFontEngine
-import com.example.ui.theme.NeonAmber
+import com.example.model.LanguageCatalog
+import com.example.ui.theme.ActionTextSoftWhite
+import com.example.ui.theme.FlagshipVioletCyanBrush
+import com.example.ui.theme.FlagshipVioletPinkBrush
+import com.example.ui.theme.GlassBorder
+import com.example.ui.theme.GlassCardInner
+import com.example.ui.theme.GlassCardSelected
+import com.example.ui.theme.GlassCardSurface
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonVioletContainer
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.ObsidianBorder
+import com.example.ui.theme.OnNeonCyan
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.RoyalIndigoActionButton
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -62,30 +82,43 @@ import com.example.ui.theme.TextSecondary
 @Composable
 fun StudioAiHubPanel(
     height: Dp,
+    activeLanguageId: String = "en",
     onInsertText: (String) -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var selectedCategory by remember { mutableStateOf(ShayariCategory.ROMANTIC) }
+    var useRomanized by remember(activeLanguageId) {
+        mutableStateOf(activeLanguageId == LanguageCatalog.BANGLISH_ID)
+    }
+    var selectedSectionId by remember {
+        mutableStateOf(BanglaRomanShayariCatalog.sections.first().id)
+    }
+    var useQuickReplyTab by remember { mutableStateOf(false) }
     var topicInput by remember { mutableStateOf("") }
     var generationCounter by remember { mutableIntStateOf(0) }
     var generatedResult by remember { mutableStateOf<GeneratedShayariResult?>(null) }
     var expandedCardKey by remember { mutableStateOf<String?>(null) }
 
-    val activeLines = remember(selectedCategory, generatedResult) {
-        generatedResult?.lines ?: ShayariVault.linesForCategory(selectedCategory)
+    val listState = rememberLazyListState()
+    LaunchedEffect(selectedSectionId, useQuickReplyTab, generatedResult) {
+        listState.scrollToItem(0)
+    }
+
+    val activeSection = remember(selectedSectionId) {
+        BanglaRomanShayariCatalog.sections.firstOrNull { it.id == selectedSectionId }
+            ?: BanglaRomanShayariCatalog.sections.first()
     }
 
     Column(
         modifier = modifier
             .fillMaxWidth()
             .height(height.coerceAtLeast(264.dp))
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF0B0716))
+            .clip(RoundedCornerShape(18.dp))
+            .background(GlassCardSurface)
             .border(
                 width = 1.dp,
-                brush = Brush.horizontalGradient(listOf(NeonMagenta.copy(alpha = 0.55f), NeonCyan.copy(alpha = 0.55f))),
-                shape = RoundedCornerShape(14.dp)
+                brush = FlagshipVioletCyanBrush,
+                shape = RoundedCornerShape(18.dp)
             )
             .padding(8.dp)
             .testTag("studio_ai_hub_panel"),
@@ -102,8 +135,8 @@ fun StudioAiHubPanel(
                     .weight(1f)
                     .height(34.dp)
                     .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF161028))
-                    .border(1.dp, Color(0xFF33265A), RoundedCornerShape(10.dp))
+                    .background(GlassCardInner)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
                     .padding(horizontal = 10.dp),
                 contentAlignment = Alignment.CenterStart
             ) {
@@ -133,80 +166,118 @@ fun StudioAiHubPanel(
                 )
             }
 
-            Box(
+            RoyalIndigoActionButton(
+                onClick = {
+                    generationCounter += 1
+                    generatedResult = ShayariVault.generatePoeticShayaris(topicInput, generationCounter)
+                    expandedCardKey = null
+                },
+                emphasized = true,
+                shape = RoundedCornerShape(10.dp),
+                horizontalPadding = 10.dp,
+                verticalPadding = 6.dp,
                 modifier = Modifier
                     .height(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Brush.horizontalGradient(listOf(NeonMagenta, NeonAmber)))
-                    .clickable {
-                        generationCounter += 1
-                        generatedResult = ShayariVault.generatePoeticShayaris(topicInput, generationCounter)
-                        expandedCardKey = null
-                    }
-                    .padding(horizontal = 10.dp)
-                    .testTag("studio_ai_generate_btn"),
-                contentAlignment = Alignment.Center
+                    .testTag("studio_ai_generate_btn")
             ) {
                 Text(
                     text = stringResource(R.string.ai_hub_generate_btn),
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = PillIceBlueText,
                     maxLines = 1,
                     softWrap = false
                 )
             }
 
-            Box(
+            RoyalIndigoActionButton(
+                onClick = onClose,
+                shape = RoundedCornerShape(10.dp),
+                horizontalPadding = 9.dp,
+                verticalPadding = 6.dp,
                 modifier = Modifier
                     .height(34.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF1E2235))
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 9.dp)
-                    .testTag("studio_ai_hub_close"),
-                contentAlignment = Alignment.Center
+                    .testTag("studio_ai_hub_close")
             ) {
                 Text(
                     text = "⌨",
                     fontSize = 14.sp,
-                    color = TextPrimary
+                    color = ActionTextSoftWhite
                 )
             }
         }
 
-        // Row 2: 5 Category Tabs (Romantic, Emotional, Motivation, Attitude, Quick Replies)
+        // Row 2: 7 Dual Bangla/Roman Shayari Sections + Quick Reply Tab
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(end = 4.dp)
         ) {
-            items(ShayariCategory.entries, key = { it.id }) { category ->
-                val isSelected = generatedResult == null && category == selectedCategory
-                val accent = Color(category.accentHex)
+            items(BanglaRomanShayariCatalog.sections, key = { it.id }) { section ->
+                val isSelected = generatedResult == null && !useQuickReplyTab && section.id == selectedSectionId
+                val accent = Color(BanglaRomanShayariCatalog.sectionAccentHex(section.id))
+                val emoji = BanglaRomanShayariCatalog.sectionEmoji(section.id)
                 Box(
                     modifier = Modifier
                         .height(30.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(
-                            if (isSelected) accent.copy(alpha = 0.22f) else Color(0xFF151026)
+                            if (isSelected) accent.copy(alpha = 0.16f) else GlassCardInner
                         )
                         .border(
                             width = if (isSelected) 1.25.dp else 1.dp,
-                            color = if (isSelected) accent else Color(0xFF2B2248),
+                            color = if (isSelected) accent else GlassBorder,
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable {
-                            selectedCategory = category
+                            selectedSectionId = section.id
+                            useQuickReplyTab = false
                             generatedResult = null
                             expandedCardKey = null
                         }
                         .padding(horizontal = 10.dp)
-                        .testTag("studio_ai_tab_${category.id}"),
+                        .testTag("studio_ai_tab_${section.id}"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = "${category.emoji} ${category.tabTitle}",
+                        text = "$emoji ${section.title} (${section.items.size})",
+                        fontFamily = NotoSansBengaliFamily,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) accent else TextSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            item(key = ShayariCategory.QUICK_REPLY.id) {
+                val quickCat = ShayariCategory.QUICK_REPLY
+                val isSelected = generatedResult == null && useQuickReplyTab
+                val accent = Color(quickCat.accentHex)
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isSelected) accent.copy(alpha = 0.16f) else GlassCardInner
+                        )
+                        .border(
+                            width = if (isSelected) 1.25.dp else 1.dp,
+                            color = if (isSelected) accent else GlassBorder,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable {
+                            useQuickReplyTab = true
+                            generatedResult = null
+                            expandedCardKey = null
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("studio_ai_tab_${quickCat.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${quickCat.emoji} ${quickCat.tabTitle}",
                         fontFamily = NotoSansBengaliFamily,
                         fontSize = 11.sp,
                         fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
@@ -218,14 +289,14 @@ fun StudioAiHubPanel(
             }
         }
 
-        // Quick topic pills OR active generated theme banner
+        // Row 3: Dual Script Toggle (বাংলা / Romanized) + Quick Topic Pills OR Active Generated Banner
         val activeGen = generatedResult
         if (activeGen != null) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1A1132))
+                    .background(NeonCyanContainer)
                     .padding(horizontal = 10.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -261,15 +332,77 @@ fun StudioAiHubPanel(
         } else {
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                if (!useQuickReplyTab) {
+                    item(key = "script_mode_switcher") {
+                        Row(
+                            modifier = Modifier
+                                .height(25.dp)
+                                .clip(RoundedCornerShape(999.dp))
+                                .background(GlassCardInner)
+                                .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                                .padding(2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val bnSelected = !useRomanized
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (bnSelected) NeonCyan else Color.Transparent)
+                                    .clickable {
+                                        useRomanized = false
+                                        expandedCardKey = null
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .testTag("studio_ai_mode_bangla"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "বাংলা",
+                                    fontFamily = NotoSansBengaliFamily,
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (bnSelected) OnNeonCyan else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            val rmSelected = useRomanized
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(if (rmSelected) NeonCyan else Color.Transparent)
+                                    .clickable {
+                                        useRomanized = true
+                                        expandedCardKey = null
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    .testTag("studio_ai_mode_roman"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "Roman",
+                                    fontSize = 10.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (rmSelected) OnNeonCyan else TextSecondary,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
+                    }
+                }
+
                 items(ShayariVault.quickTopicSuggestions, key = { it }) { topic ->
                     Box(
                         modifier = Modifier
                             .height(25.dp)
                             .clip(RoundedCornerShape(999.dp))
-                            .background(Color(0xFF14192E))
-                            .border(1.dp, Color(0xFF273A5C), RoundedCornerShape(999.dp))
+                            .background(PillIceBlueBg)
+                            .border(1.dp, PillIceBlueBorder, RoundedCornerShape(999.dp))
                             .clickable {
                                 topicInput = topic
                                 generationCounter += 1
@@ -284,7 +417,8 @@ fun StudioAiHubPanel(
                             text = "✨ $topic",
                             fontFamily = NotoSansBengaliFamily,
                             fontSize = 10.5.sp,
-                            color = Color(0xFF9AE6FF),
+                            fontWeight = FontWeight.SemiBold,
+                            color = PillIceBlueText,
                             maxLines = 1,
                             softWrap = false
                         )
@@ -293,108 +427,233 @@ fun StudioAiHubPanel(
             }
         }
 
-        // Scrollable Curated / Generated Shayari Cards with clean 2x2 Variation Chips on Tap
+        // Scrollable Shayari Cards (Generated, Quick Reply, or 1000-entry Dual Catalog)
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            itemsIndexed(
-                items = activeLines,
-                key = { idx, line -> "${generatedResult?.resolvedTopic ?: selectedCategory.id}_${idx}_${line.hashCode()}" }
-            ) { idx, line ->
-                val cardKey = "${generatedResult?.resolvedTopic ?: selectedCategory.id}_$idx"
-                val isExpanded = expandedCardKey == cardKey
-                val effectiveCategory = if (generatedResult != null) ShayariCategory.ROMANTIC else selectedCategory
-                val accentColor = Color(effectiveCategory.accentHex)
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(if (isExpanded) Color(0xFF1B1333) else Color(0xFF140F24))
-                        .border(
-                            width = if (isExpanded) 1.25.dp else 1.dp,
-                            color = if (isExpanded) accentColor.copy(alpha = 0.8f) else Color(0xFF281F44),
-                            shape = RoundedCornerShape(11.dp)
-                        )
-                        .clickable {
+            if (activeGen != null) {
+                itemsIndexed(
+                    items = activeGen.lines,
+                    key = { idx, line -> "gen_${activeGen.resolvedTopic}_${idx}_${line.hashCode()}" }
+                ) { idx, line ->
+                    val cardKey = "gen_${activeGen.resolvedTopic}_$idx"
+                    val isExpanded = expandedCardKey == cardKey
+                    val variations = remember(line) {
+                        ShayariVault.buildVariations(line, ShayariCategory.ROMANTIC)
+                    }
+                    StudioShayariCard(
+                        primaryText = line,
+                        secondaryHint = null,
+                        accentColor = Color(ShayariCategory.ROMANTIC.accentHex),
+                        isExpanded = isExpanded,
+                        variations = variations,
+                        cardTestTag = "studio_ai_card_$idx",
+                        tagPrefix = "studio_ai_variation_${idx}",
+                        onToggleExpand = {
                             expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onSelectVariation = { out ->
+                            onInsertText(out)
+                            expandedCardKey = null
                         }
-                        .padding(horizontal = 11.dp, vertical = 8.dp)
-                        .testTag("studio_ai_card_$idx"),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = line,
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = TextPrimary
                     )
-
-                    AnimatedVisibility(visible = isExpanded) {
-                        val variations = remember(line, effectiveCategory) {
-                            ShayariVault.buildVariations(line, effectiveCategory)
+                }
+            } else if (useQuickReplyTab) {
+                val quickLines = ShayariVault.linesForCategory(ShayariCategory.QUICK_REPLY)
+                itemsIndexed(
+                    items = quickLines,
+                    key = { idx, line -> "qr_${idx}_${line.hashCode()}" }
+                ) { idx, line ->
+                    val cardKey = "qr_$idx"
+                    val isExpanded = expandedCardKey == cardKey
+                    val variations = remember(line) {
+                        ShayariVault.buildVariations(line, ShayariCategory.QUICK_REPLY)
+                    }
+                    StudioShayariCard(
+                        primaryText = line,
+                        secondaryHint = null,
+                        accentColor = Color(ShayariCategory.QUICK_REPLY.accentHex),
+                        isExpanded = isExpanded,
+                        variations = variations,
+                        cardTestTag = "studio_ai_card_$idx",
+                        tagPrefix = "studio_ai_variation_${idx}",
+                        onToggleExpand = {
+                            expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onSelectVariation = { out ->
+                            onInsertText(out)
+                            expandedCardKey = null
                         }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 2.dp),
-                            verticalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            variations.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    pair.forEachIndexed { colIdx, variation ->
-                                        val isDirectSend = variation.chipLabel == "সরাসরি পাঠান"
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 32.dp)
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(
-                                                    if (isDirectSend) {
-                                                        Brush.horizontalGradient(listOf(NeonMagenta, NeonAmber))
-                                                    } else {
-                                                        Brush.horizontalGradient(
-                                                            listOf(Color(0xFF231842), Color(0xFF182A3D))
-                                                        )
-                                                    }
-                                                )
-                                                .border(
-                                                    width = 1.dp,
-                                                    color = if (isDirectSend) Color.Transparent else NeonCyan.copy(alpha = 0.45f),
-                                                    shape = RoundedCornerShape(8.dp)
-                                                )
-                                                .clickable {
-                                                    onInsertText(variation.text)
-                                                    expandedCardKey = null
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                                .testTag("studio_ai_variation_${idx}_${colIdx}_${variation.chipLabel}"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = variation.chipLabel,
-                                                fontFamily = NotoSansBengaliFamily,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = if (isDirectSend) Color.White else NeonCyan,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                textAlign = TextAlign.Center
+                    )
+                }
+            } else {
+                val accentColor = Color(BanglaRomanShayariCatalog.sectionAccentHex(activeSection.id))
+                val mappedCategory = BanglaRomanShayariCatalog.toShayariCategory(activeSection.id)
+                itemsIndexed(
+                    items = activeSection.items,
+                    key = { _, entry -> "dual_${entry.id}" }
+                ) { idx, entry ->
+                    val cardKey = "dual_${entry.id}"
+                    val isExpanded = expandedCardKey == cardKey
+                    val primaryLine = remember(entry.id, useRomanized) {
+                        entry.getTextByMode(useRomanized)
+                    }
+                    val alternateLine = remember(entry.id, useRomanized) {
+                        entry.getTextByMode(!useRomanized)
+                    }
+                    val variations = remember(entry.id, useRomanized) {
+                        buildDualVariations(
+                            entry = entry,
+                            useRomanized = useRomanized,
+                            mappedCategory = mappedCategory
+                        )
+                    }
+                    StudioShayariCard(
+                        primaryText = primaryLine,
+                        secondaryHint = alternateLine,
+                        accentColor = accentColor,
+                        isExpanded = isExpanded,
+                        variations = variations,
+                        cardTestTag = "studio_ai_card_$idx",
+                        tagPrefix = "studio_ai_variation_${idx}",
+                        onToggleExpand = {
+                            expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onSelectVariation = { out ->
+                            onInsertText(out)
+                            expandedCardKey = null
+                        }
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun buildDualVariations(
+    entry: DualShayariEntry,
+    useRomanized: Boolean,
+    mappedCategory: ShayariCategory
+): List<ShayariVariation> {
+    val activeText = entry.getTextByMode(useRomanized)
+    val alternateText = entry.getTextByMode(!useRomanized)
+    val baseVariations = ShayariVault.buildVariations(activeText, mappedCategory)
+    val shortChip = baseVariations.firstOrNull { it.chipLabel == "সংক্ষিপ্ত রূপ" }
+        ?: ShayariVariation("সংক্ষিপ্ত রূপ", activeText)
+    val emojiChip = baseVariations.firstOrNull { it.chipLabel == "ইমোজি স্টাইল" }
+        ?: ShayariVariation("ইমোজি স্টাইল", activeText)
+    val crossScriptLabel = if (useRomanized) "বাংলায় পাঠান" else "Roman পাঠান"
+    return listOf(
+        shortChip,
+        emojiChip,
+        ShayariVariation(crossScriptLabel, alternateText),
+        ShayariVariation("সরাসরি পাঠান", activeText)
+    )
+}
+
+@Composable
+private fun StudioShayariCard(
+    primaryText: String,
+    secondaryHint: String?,
+    accentColor: Color,
+    isExpanded: Boolean,
+    variations: List<ShayariVariation>,
+    cardTestTag: String,
+    tagPrefix: String,
+    onToggleExpand: () -> Unit,
+    onSelectVariation: (String) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (isExpanded) GlassCardSelected else GlassCardInner)
+            .border(
+                width = if (isExpanded) 1.25.dp else 1.dp,
+                color = if (isExpanded) accentColor.copy(alpha = 0.75f) else GlassBorder,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onToggleExpand)
+            .padding(horizontal = 11.dp, vertical = 8.dp)
+            .testTag(cardTestTag),
+        verticalArrangement = Arrangement.spacedBy(5.dp)
+    ) {
+        Text(
+            text = primaryText,
+            fontFamily = NotoSansBengaliFamily,
+            fontSize = 12.5.sp,
+            lineHeight = 18.sp,
+            color = TextPrimary
+        )
+
+        if (!secondaryHint.isNullOrBlank()) {
+            Text(
+                text = secondaryHint,
+                fontFamily = NotoSansBengaliFamily,
+                fontSize = 10.5.sp,
+                lineHeight = 14.sp,
+                color = TextMuted,
+                maxLines = if (isExpanded) 3 else 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        AnimatedVisibility(visible = isExpanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 2.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                variations.chunked(2).forEach { pair ->
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        pair.forEachIndexed { colIdx, variation ->
+                            val isDirectSend = variation.chipLabel == "সরাসরি পাঠান"
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 32.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(
+                                        if (isDirectSend) {
+                                            FlagshipVioletPinkBrush
+                                        } else {
+                                            Brush.horizontalGradient(
+                                                listOf(NeonCyanContainer, NeonVioletContainer)
                                             )
                                         }
-                                    }
-                                    if (pair.size == 1) {
-                                        Spacer(modifier = Modifier.weight(1f))
-                                    }
-                                }
+                                    )
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isDirectSend) Color.Transparent else NeonCyan.copy(alpha = 0.40f),
+                                        shape = RoundedCornerShape(8.dp)
+                                    )
+                                    .clickable { onSelectVariation(variation.text) }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .testTag("${tagPrefix}_${colIdx}_${variation.chipLabel}"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = variation.chipLabel,
+                                    fontFamily = NotoSansBengaliFamily,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (isDirectSend) Color.White else NeonCyan,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    textAlign = TextAlign.Center
+                                )
                             }
+                        }
+                        if (pair.size == 1) {
+                            Spacer(modifier = Modifier.weight(1f))
                         }
                     }
                 }
@@ -435,8 +694,9 @@ fun StudioStylishFontPanel(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0D0F17))
+            .clip(RoundedCornerShape(16.dp))
+            .background(GlassCardSurface)
+            .border(1.dp, GlassBorder, RoundedCornerShape(16.dp))
             .padding(10.dp)
             .testTag("studio_fonts_panel"),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -453,7 +713,7 @@ fun StudioStylishFontPanel(
                 Text(
                     text = if (selectedTabLang == FontLanguageMode.BENGALI) "বাংলা ফন্ট (${visibleFonts.size})"
                     else "English Fonts (${visibleFonts.size})",
-                    fontFamily = if (selectedTabLang == FontLanguageMode.BENGALI) NotoSansBengaliFamily else androidx.compose.ui.text.font.FontFamily.Default,
+                    fontFamily = if (selectedTabLang == FontLanguageMode.BENGALI) NotoSansBengaliFamily else FontFamily.Default,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = NeonCyan
@@ -461,7 +721,7 @@ fun StudioStylishFontPanel(
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0xFF171B2A))
+                        .background(GlassCardInner)
                         .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
                         .padding(2.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
@@ -471,7 +731,7 @@ fun StudioStylishFontPanel(
                         text = "EN (${StylishFontEngine.ENGLISH_FONTS.size})",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (enSelected) Color(0xFF061018) else TextSecondary,
+                        color = if (enSelected) OnNeonCyan else TextSecondary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (enSelected) NeonCyan else Color.Transparent)
@@ -485,7 +745,7 @@ fun StudioStylishFontPanel(
                         fontFamily = NotoSansBengaliFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (bnSelected) Color(0xFF061018) else TextSecondary,
+                        color = if (bnSelected) OnNeonCyan else TextSecondary,
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(if (bnSelected) NeonCyan else Color.Transparent)
@@ -501,7 +761,8 @@ fun StudioStylishFontPanel(
                 color = TextPrimary,
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1D2030))
+                    .background(GlassCardInner)
+                    .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
                     .clickable(onClick = onClose)
                     .padding(horizontal = 10.dp, vertical = 4.dp)
                     .testTag("studio_fonts_close")
@@ -536,7 +797,7 @@ fun StudioStylishFontPanel(
                                 .weight(1f)
                                 .heightIn(min = 52.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(if (selected) NeonCyan.copy(alpha = 0.16f) else Color(0xFF1A1E2B))
+                                .background(if (selected) GlassCardSelected else GlassCardInner)
                                 .border(
                                     width = if (selected) 1.3.dp else 1.dp,
                                     color = if (selected) NeonCyan else ObsidianBorder,
@@ -554,7 +815,7 @@ fun StudioStylishFontPanel(
                             ) {
                                 Text(
                                     text = option.label,
-                                    fontFamily = if (option.languageMode == FontLanguageMode.BENGALI) NotoSansBengaliFamily else androidx.compose.ui.text.font.FontFamily.Default,
+                                    fontFamily = if (option.languageMode == FontLanguageMode.BENGALI) NotoSansBengaliFamily else FontFamily.Default,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = if (selected) NeonCyan else TextSecondary,
@@ -577,7 +838,7 @@ fun StudioStylishFontPanel(
                                 fontStyle = if (option.skewX < -0.08f) FontStyle.Italic else FontStyle.Normal,
                                 letterSpacing = if (option.letterSpacingEm > 0f) (option.letterSpacingEm * 13f).sp else 0.sp,
                                 fontSize = 13.sp,
-                                color = if (selected) Color.White else TextPrimary,
+                                color = if (selected) NeonCyan else TextPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )

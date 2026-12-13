@@ -68,9 +68,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ImeStatus
+import com.example.ui.theme.GlassDialogSurface
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
+import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonMagentaContainer
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -393,15 +397,16 @@ fun SilentFeatureTourOverlay(
             (arrowTopPx + arrowSizePx + with(density) { 6.dp.toPx() }).coerceAtMost(screenHeightPx - estimatedCardHeightPx - with(density) { 16.dp.toPx() })
         }
 
+        val cardAccentColor = if (step.arrowColor == NeonTourGreen) NeonEmerald else NeonMagenta
         Column(
             modifier = Modifier
                 .offset { IntOffset(cardLeftPx.roundToInt(), cardTopPx.roundToInt()) }
                 .width(cardMaxW)
                 .clip(RoundedCornerShape(16.dp))
-                .background(Color(0xF0120B24))
+                .background(GlassDialogSurface.copy(alpha = 0.97f))
                 .border(
                     width = 1.5.dp,
-                    color = step.arrowColor.copy(alpha = 0.92f),
+                    color = cardAccentColor.copy(alpha = 0.85f),
                     shape = RoundedCornerShape(16.dp)
                 )
                 .clickable(onClick = advanceStep)
@@ -419,14 +424,14 @@ fun SilentFeatureTourOverlay(
                     fontFamily = NotoSansBengaliFamily,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = step.arrowColor,
+                    color = cardAccentColor,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(step.arrowColor.copy(alpha = 0.16f))
-                        .border(1.dp, step.arrowColor.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .background(cardAccentColor.copy(alpha = 0.14f))
+                        .border(1.dp, cardAccentColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
                         .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
@@ -434,7 +439,7 @@ fun SilentFeatureTourOverlay(
                         fontFamily = NotoSansBengaliFamily,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = step.arrowColor
+                        color = cardAccentColor
                     )
                 }
             }
@@ -462,7 +467,7 @@ fun SilentFeatureTourOverlay(
                 .padding(top = 12.dp, end = 16.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
-                .background(Color(0xE618102D))
+                .background(GlassDialogSurface.copy(alpha = 0.96f))
                 .border(
                     width = 1.25.dp,
                     brush = Brush.horizontalGradient(listOf(NeonMagenta, NeonCyan)),
@@ -477,7 +482,7 @@ fun SilentFeatureTourOverlay(
                 text = stringResource(R.string.tour_skip_button),
                 fontSize = 13.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+                color = TextPrimary,
                 maxLines = 1,
                 softWrap = false
             )
@@ -578,9 +583,9 @@ fun FinalLifetimeVipAutoBanner(
                     .background(
                         Brush.linearGradient(
                             listOf(
-                                Color(0xF5190A2E),
-                                Color(0xF5120822),
-                                Color(0xF5101F30)
+                                GlassDialogSurface,
+                                NeonCyanContainer,
+                                NeonMagentaContainer
                             )
                         )
                     )
@@ -599,7 +604,7 @@ fun FinalLifetimeVipAutoBanner(
                     fontSize = 15.sp,
                     lineHeight = 22.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White,
+                    color = TextPrimary,
                     textAlign = TextAlign.Center
                 )
             }

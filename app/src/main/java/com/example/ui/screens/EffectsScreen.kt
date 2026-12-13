@@ -7,6 +7,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -43,6 +44,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.rounded.WorkspacePremium
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -67,6 +69,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -90,7 +93,11 @@ import com.example.data.ComboThemeCatalog
 import com.example.data.ComboThemePreset
 import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
+import com.example.data.FirebaseAppRules
+import com.example.data.ItemClaimState
 import com.example.data.LicenseUiState
+import com.example.data.MonetizationKeys
+import com.example.data.SectionCategory
 import com.example.engine.RgbLightingEngine
 import com.example.model.AppUiLanguage
 import com.example.model.KeyboardSettings
@@ -100,18 +107,26 @@ import com.example.model.RgbEffect
 import com.example.model.RgbPalette
 import com.example.model.TouchEffectCategory
 import com.example.model.TouchTypingEffect
+import com.example.ui.components.AdClaimableItemCard
 import com.example.ui.components.BackdropBrightnessEditorDialog
 import com.example.ui.components.BackdropEditTarget
 import com.example.ui.components.CustomizerTarget
 import com.example.ui.components.FullMiniKeyboardPreview
-import com.example.ui.components.LuxuryStudioCategoryGrid
 import com.example.ui.components.MiniKeyboardEffectPreview
 import com.example.ui.components.StudioEffectsCategory
 import com.example.ui.components.ThemeCustomizerModal
+import com.example.ui.components.ThreeDayFreeTrialBanner
+import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.defaultItemClaimState
+import com.example.ui.components.isWithinInitialThreeDayTrial
+import com.example.ui.theme.FlagshipCyanIndigoBrush
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipGlassRimGoldSubtle
 import com.example.ui.theme.FlagshipGlassRimSubtle
+import com.example.ui.theme.FlagshipGoldAmberBrush
 import com.example.ui.theme.FlagshipGoldCyanBrush
+import com.example.ui.theme.FlagshipVioletPinkBrush
+import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassBorderStrong
 import com.example.ui.theme.GlassCardInner
 import com.example.ui.theme.GlassCardSelected
@@ -119,20 +134,87 @@ import com.example.ui.theme.GlassCardSurface
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.KeyCapSurface
 import com.example.ui.theme.KeyChassisDark
+import com.example.ui.theme.KeyboardThemeItem
+import com.example.ui.theme.KeyboardThemesCatalog
+import com.example.ui.theme.LuxuryCyanStroke
+import com.example.ui.theme.ElectricBlue
 import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonAmberContainer
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonEmeraldContainer
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonMagentaContainer
+import com.example.ui.theme.NeonPink
+import com.example.ui.theme.NeonViolet
+import com.example.ui.theme.OnNeonCyan
+import com.example.ui.theme.OnNeonMagenta
 import com.example.ui.theme.OrbitronFamily
 import com.example.ui.theme.PlusJakartaSansFamily
-import com.example.ui.theme.RoyalBlueDeep
+import com.example.ui.theme.ActionTextSoftWhite
+import com.example.ui.theme.FlagshipHeroTitleBrush
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.PillMutedGoldBg
+import com.example.ui.theme.PillMutedGoldBorder
+import com.example.ui.theme.PillMutedGoldText
+import com.example.ui.theme.PillVioletText
 import com.example.ui.theme.RoyalGold
+import com.example.ui.theme.RoyalIndigoActionButton
 import com.example.ui.theme.SpaceGroteskFamily
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VipSatinPrimaryButton
 import com.example.ui.theme.luminousGlassCard
 import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+
+private val LegendaryNeonGlassBorder = Brush.linearGradient(
+    listOf(
+        Color(0xFF00E5FF),
+        Color(0xFF1D63FF),
+        Color(0xFF7C3AED),
+        Color(0xFFF41E9C)
+    )
+)
+
+private val LegendarySatinGoldBorder = Brush.horizontalGradient(
+    listOf(Color(0xFFF5C84C), Color(0xFFB87914))
+)
+
+private fun Modifier.legendaryNeonCard(
+    selected: Boolean = false,
+    glowA: Color = Color(0xFF00E5FF),
+    glowB: Color = Color(0xFFF41E9C),
+    shape: RoundedCornerShape = RoundedCornerShape(18.dp)
+): Modifier = this
+    .shadow(
+        elevation = if (selected) 16.dp else 12.dp,
+        shape = shape,
+        ambientColor = glowA.copy(alpha = 0.42f),
+        spotColor = glowB.copy(alpha = 0.40f)
+    )
+    .clip(shape)
+    .background(
+        Brush.verticalGradient(
+            listOf(
+                if (selected) Color(0xFF17255C) else Color(0xFF0F183E),
+                if (selected) Color(0xFF090F29) else Color(0xFF06091A)
+            )
+        )
+    )
+    .border(
+        BorderStroke(
+            width = if (selected) 1.8.dp else 1.6.dp,
+            brush = LegendaryNeonGlassBorder
+        ),
+        shape
+    )
 
 @Composable
 fun EffectsScreen(
@@ -145,6 +227,8 @@ fun EffectsScreen(
     categoryJumpTrigger: Int,
     onSelectCategory: (StudioEffectsCategory) -> Unit,
     onApplyVipToKeyboard: () -> Unit,
+    onShowVipRequiredPrompt: () -> Unit = onApplyVipToKeyboard,
+    onApplyKeyboardTheme: (KeyboardThemeItem) -> Unit = {},
     onApplyComboTheme: (ComboThemePreset) -> Unit,
     onDownloadComboTheme: (ComboThemePreset) -> Unit,
     onApplyDefaultBlackPreservingTouch: () -> Unit,
@@ -174,8 +258,17 @@ fun EffectsScreen(
     onShowKeyBordersChange: (Boolean) -> Unit,
     onIlluminatedLegendsChange: (Boolean) -> Unit,
     onChassisAuraChange: (Boolean) -> Unit,
+    isEffectiveVip: Boolean = false,
+    appRules: FirebaseAppRules = FirebaseAppRules(),
+    claimRefreshTick: Int = 0,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
+        defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
+    },
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
+    onPreloadRewardedAd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
     var timeSec by remember { mutableFloatStateOf(0f) }
     val listState = rememberLazyListState()
     val coroutineScope = rememberCoroutineScope()
@@ -184,6 +277,8 @@ fun EffectsScreen(
     val selectedTouchCategory = remember(selectedTouchCatName) {
         TouchEffectCategory.entries.firstOrNull { it.name == selectedTouchCatName } ?: TouchEffectCategory.ALL
     }
+
+    var selectedStudioThemeCat by rememberSaveable { mutableStateOf("All") }
 
     var selectedComboCatName by rememberSaveable { mutableStateOf(ComboCategory.ALL.name) }
     val selectedComboCategory = remember(selectedComboCatName) {
@@ -195,6 +290,9 @@ fun EffectsScreen(
     var showAdvancedStudio by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val isThreeDayTrialVisible = remember(claimRefreshTick, resolvedVip) {
+        !resolvedVip && isWithinInitialThreeDayTrial(context)
+    }
 
     val unifiedEngineCategories = remember {
         listOf(
@@ -238,6 +336,7 @@ fun EffectsScreen(
     }
 
     LaunchedEffect(Unit) {
+        onPreloadRewardedAd()
         val startNanos = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
@@ -246,14 +345,14 @@ fun EffectsScreen(
         }
     }
 
-    // Smoothly scroll to the Live Keyboard Preview + Selected Section when triggered from Home or category card tap
+    // Smoothly scroll to the top tabs + compact preview when triggered from Home
     LaunchedEffect(categoryJumpTrigger) {
         if (categoryJumpTrigger > 0) {
-            listState.animateScrollToItem(2)
+            listState.animateScrollToItem(0)
         }
     }
 
-    val themesLocked = !licenseState.isRgbThemesUnlocked
+    val themesLocked = false
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -264,44 +363,58 @@ fun EffectsScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(18.dp)
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Bold Luxury Studio Header + Quick Customizer Trigger
+            // 1. Compact Studio Header + Quick Customizer Trigger
             item(key = "studio_header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             text = "Luxury Studio",
-                            fontFamily = OrbitronFamily,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = OrbitronFamily,
+                                fontSize = 21.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                brush = FlagshipHeroTitleBrush
+                            )
                         )
                         Text(
-                            text = "Curate HD photos, banners, live RGB motion & ${TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size} touch engines",
+                            text = "Themes, live RGB motion, photos & ${TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size} touch FX",
                             fontFamily = PlusJakartaSansFamily,
-                            fontSize = 13.sp,
-                            lineHeight = 18.sp,
-                            color = Color.White.copy(alpha = 0.84f)
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            color = TextSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.width(10.dp))
-                    OutlinedButton(
+                    RoyalIndigoActionButton(
                         onClick = {
+                            val activeEffectCat = if (settings.effect == RgbEffect.NORMAL_DEFAULT) {
+                                SectionCategory.CUSTOM_BACKGROUND
+                            } else {
+                                SectionCategory.RGB_EFFECT
+                            }
+                            val activeUnlocked = resolvedVip || onGetItemClaimState(
+                                MonetizationKeys.rgbEffectKey(settings.effect),
+                                activeEffectCat,
+                                true
+                            ).isUnlocked
                             customizerTarget = CustomizerTarget(
                                 title = "Active Keyboard Theme",
-                                subtitle = "Live full Gboard preview · Toggle Key borders & test keys",
+                                subtitle = "Live full preview · Toggle Key borders & test keys",
                                 badge = "CUSTOMIZE",
                                 bannerPresetId = customPhotoTheme.presetId,
                                 effect = settings.effect,
                                 touchEffect = settings.touchEffect,
                                 palette = settings.palette,
-                                isLocked = !licenseState.isThemeItemUnlocked(settings.effect.id, !settings.effect.isVipEffect)
+                                isLocked = !activeUnlocked
                             )
                         },
                         shape = RoundedCornerShape(14.dp),
@@ -312,7 +425,7 @@ fun EffectsScreen(
                         Icon(
                             imageVector = Icons.Filled.Tune,
                             contentDescription = stringResource(R.string.effects_header),
-                            tint = NeonCyan,
+                            tint = PillIceBlueText,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
@@ -321,65 +434,128 @@ fun EffectsScreen(
                             fontFamily = SpaceGroteskFamily,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = ActionTextSoftWhite
                         )
                     }
                 }
             }
 
-            // 2. Five Large Luxury Category Cards with Direct Tap Navigation & Clear Badges
-            item(key = "category_grid") {
-                val adminBannersCount = listOf(
-                    licenseState.adminConfig.banners.resolvedBanner1Image,
-                    licenseState.adminConfig.banners.resolvedBanner2Image
-                ).count { it.isNotBlank() }
-
-                LuxuryStudioCategoryGrid(
-                    selectedCategory = selectedCategory,
-                    photosBadge = "Gallery + ${BannerPresetCatalog.staticBannerPresets.size} HD",
-                    bannersBadge = "${BannerPresetCatalog.staticBannerPresets.size + adminBannersCount} Featured",
-                    animationsBadge = "${RgbEffect.ambientPhysicsEffects.size} Live RGB",
-                    touchResponsesBadge = "${TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size} AI FX",
-                    themesBadge = "${allCombos.size} Packs",
-                    onSelectCategory = { category ->
-                        onSelectCategory(category)
-                        coroutineScope.launch {
-                            listState.animateScrollToItem(2)
-                        }
-                    }
+            item(key = "effects_vip_banner") {
+                VipOfferOrActiveBanner(
+                    isVip = resolvedVip,
+                    rules = appRules,
+                    onUpgradeClick = onApplyVipToKeyboard
                 )
             }
 
-            // 3. Live Interactive Full-Width Gboard Preview Anchor
+            if (isThreeDayTrialVisible) {
+                item(key = "effects_three_day_trial_banner") {
+                    ThreeDayFreeTrialBanner(isVisible = true)
+                }
+            }
+
+            // 2. Top Category Tabs kept intact near the top (Touch FX | Themes | RGB Design | Photos)
+            item(key = "unified_section_bar") {
+                val unifiedLabels = listOf(
+                    "Touch FX",
+                    "Themes",
+                    "RGB Design",
+                    "Photos"
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    unifiedLabels.forEachIndexed { idx, label ->
+                        val isActiveTab = selectedCategory == unifiedEngineCategories[idx]
+                        val pillShape = RoundedCornerShape(12.dp)
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .shadow(
+                                    elevation = if (isActiveTab) 10.dp else 4.dp,
+                                    shape = pillShape,
+                                    ambientColor = Color(0xFF00E5FF).copy(alpha = 0.30f),
+                                    spotColor = Color(0xFFF41E9C).copy(alpha = 0.25f)
+                                )
+                                .clip(pillShape)
+                                .background(
+                                    if (isActiveTab) {
+                                        Brush.horizontalGradient(listOf(Color(0xFF182766), Color(0xFF0C1436)))
+                                    } else {
+                                        Brush.horizontalGradient(listOf(Color(0xFF0C122B), Color(0xFF070B1C)))
+                                    }
+                                )
+                                .border(
+                                    BorderStroke(
+                                        width = if (isActiveTab) 1.6.dp else 1.dp,
+                                        brush = if (isActiveTab) {
+                                            LegendaryNeonGlassBorder
+                                        } else {
+                                            Brush.horizontalGradient(listOf(Color(0xFF273870), Color(0xFF182245)))
+                                        }
+                                    ),
+                                    pillShape
+                                )
+                                .clickable {
+                                    onSelectCategory(unifiedEngineCategories[idx])
+                                }
+                                .padding(horizontal = 4.dp, vertical = 7.dp)
+                                .testTag("effects_unified_bar_$idx"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = label,
+                                fontFamily = SpaceGroteskFamily,
+                                fontSize = 11.sp,
+                                fontWeight = if (isActiveTab) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = if (isActiveTab) Color.White else Color(0xFFA7B7DC),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+            }
+
+            // 3. Compact Live Interactive Keyboard Preview
             item(key = "live_preview") {
                 Column(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                 FullMiniKeyboardPreview(
                     settings = settings,
                     timeSec = timeSec,
                     customPhotoTheme = customPhotoTheme,
+                    overrideTouchEffect = if (selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES) {
+                        settings.touchEffect
+                    } else {
+                        TouchTypingEffect.NONE
+                    },
                     isInteractive = true,
-                    compact = false
+                    compact = true
                 )
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .luminousGlassCard(
-                            shape = RoundedCornerShape(16.dp),
+                            shape = RoundedCornerShape(14.dp),
                             borderBrush = FlagshipGlassRimSubtle,
                             borderWidth = 1.dp,
                             glowColor = NeonCyan,
-                            glowElevation = 6.dp
+                            glowElevation = 5.dp
                         )
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 12.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
                         val backdropLabel = when {
+                            customPhotoTheme.resolvedKeyboardTheme != null -> customPhotoTheme.resolvedKeyboardTheme!!.name
                             customPhotoTheme.hasCustomGalleryPhoto -> "Custom Photo"
                             !customPhotoTheme.presetId.isNullOrBlank() ->
                                 BannerPresetCatalog.findById(customPhotoTheme.presetId)?.title ?: "HD Photo"
@@ -397,7 +573,7 @@ fun EffectsScreen(
                         Text(
                             text = "$backdropLabel  •  $engineLabel",
                             fontFamily = SpaceGroteskFamily,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
                             color = NeonCyan,
                             maxLines = 1,
@@ -406,8 +582,8 @@ fun EffectsScreen(
                         Text(
                             text = "Tap any key above to test live feel & lighting",
                             fontFamily = PlusJakartaSansFamily,
-                            fontSize = 11.5.sp,
-                            color = Color.White.copy(alpha = 0.78f)
+                            fontSize = 11.sp,
+                            color = TextSecondary
                         )
                     }
 
@@ -424,17 +600,17 @@ fun EffectsScreen(
                         Text(
                             text = "Key borders",
                             fontFamily = SpaceGroteskFamily,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = TextPrimary
                         )
                         Switch(
                             checked = settings.showKeyBorders,
                             onCheckedChange = onShowKeyBordersChange,
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = RoyalBlueDeep,
+                                checkedThumbColor = Color.White,
                                 checkedTrackColor = NeonCyan,
-                                uncheckedThumbColor = Color.White,
+                                uncheckedThumbColor = TextSecondary,
                                 uncheckedTrackColor = GlassCardInner,
                                 uncheckedBorderColor = GlassBorderStrong
                             )
@@ -446,12 +622,12 @@ fun EffectsScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(16.dp))
+                            .clip(RoundedCornerShape(14.dp))
                             .background(GlassCardInner)
-                            .border(1.dp, FlagshipGlassRimSubtle, RoundedCornerShape(16.dp))
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
+                            .border(1.dp, FlagshipGlassRimSubtle, RoundedCornerShape(14.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             val brightnessFraction = CustomBackgroundManager.dimAlphaToBrightness(customPhotoTheme.dimAlpha)
@@ -466,10 +642,11 @@ fun EffectsScreen(
                                 testTag = "slider_top_photo_dim"
                             )
                         }
-                        OutlinedButton(
+                        RoyalIndigoActionButton(
                             onClick = onRemoveCustomPhoto,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp),
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 10.dp,
                             modifier = Modifier
                                 .heightIn(min = 48.dp)
                                 .testTag("btn_remove_custom_photo")
@@ -477,7 +654,7 @@ fun EffectsScreen(
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = stringResource(R.string.action_remove_photo),
-                                tint = NeonMagenta,
+                                tint = PillVioletText,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -493,30 +670,27 @@ fun EffectsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .luminousGlassCard(
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 borderBrush = FlagshipGoldCyanBrush,
-                                borderWidth = 1.5.dp,
+                                borderWidth = 1.2.dp,
                                 glowColor = RoyalGold,
-                                glowElevation = 14.dp
+                                glowElevation = 8.dp,
+                                surfaceColor = PillMutedGoldBg
                             )
-                            .padding(16.dp)
+                            .padding(12.dp)
                             .testTag("effects_live_demo_banner"),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Text(
                             text = "VIP Themes & Touch FX Preview — Unlock to save to your live system keyboard",
                             fontFamily = SpaceGroteskFamily,
-                            fontSize = 14.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = TextPrimary
                         )
-                        Button(
+                        VipSatinPrimaryButton(
                             onClick = onApplyVipToKeyboard,
-                            shape = RoundedCornerShape(14.dp),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = NeonMagenta,
-                                contentColor = Color.White
-                            ),
+                            shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
@@ -525,60 +699,8 @@ fun EffectsScreen(
                             Text(
                                 text = stringResource(R.string.bn_btn_apply_to_real_keyboard),
                                 fontFamily = SpaceGroteskFamily,
-                                fontSize = 14.sp,
+                                fontSize = 13.5.sp,
                                 fontWeight = FontWeight.ExtraBold
-                            )
-                        }
-                    }
-                }
-            }
-
-            // 4. Unified 4-Way Section Selector Bar (Touch FX | Themes | RGB Design | Photos)
-            item(key = "unified_section_bar") {
-                val unifiedLabels = listOf(
-                    "Touch FX",
-                    "Themes",
-                    "RGB Design",
-                    "Photos"
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(GlassCardInner)
-                        .border(1.dp, GlassBorderStrong, RoundedCornerShape(16.dp))
-                        .padding(4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    unifiedLabels.forEachIndexed { idx, label ->
-                        val isActiveTab = selectedCategory == unifiedEngineCategories[idx]
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 46.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isActiveTab) GlassCardSelected else Color.Transparent)
-                                .border(
-                                    width = if (isActiveTab) 1.3.dp else 0.dp,
-                                    brush = if (isActiveTab) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    onSelectCategory(unifiedEngineCategories[idx])
-                                }
-                                .padding(horizontal = 4.dp, vertical = 8.dp)
-                                .testTag("effects_unified_bar_$idx"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = label,
-                                fontFamily = SpaceGroteskFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isActiveTab) NeonCyan else Color.White.copy(alpha = 0.80f),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -589,18 +711,36 @@ fun EffectsScreen(
                 StudioEffectsCategory.TOUCH_RESPONSES -> {
                     touchResponsesLuxuryItems(
                         settings = settings,
-                        licenseState = licenseState,
+                        resolvedVip = resolvedVip,
+                        claimRefreshTick = claimRefreshTick,
+                        onGetItemClaimState = onGetItemClaimState,
                         timeProvider = { timeSec },
                         selectedCategory = selectedTouchCategory,
                         filteredEffects = filteredTouchEffects,
                         onSelectCategory = { selectedTouchCatName = it.name },
                         onTurnOffTouch = onClearAnimationsPreservingBackdrop,
                         onQuickApplyTouchEffect = { fx ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
-                            if (isLocked) onApplyVipToKeyboard() else onSelectTouchEffect(fx)
+                            if (fx == TouchTypingEffect.NONE) {
+                                onSelectTouchEffect(fx)
+                            } else {
+                                val cat = MonetizationKeys.touchEffectCategory(fx)
+                                val key = MonetizationKeys.touchEffectKey(fx)
+                                val claimState = onGetItemClaimState(key, cat, settings.touchEffect == fx)
+                                if (claimState.isUnlocked || resolvedVip) {
+                                    onSelectTouchEffect(fx)
+                                } else {
+                                    onClaimAndApply(key, cat) { onSelectTouchEffect(fx) }
+                                }
+                            }
                         },
                         onOpenTouchCustomizer = { fx ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
+                            val cat = if (fx == TouchTypingEffect.NONE) {
+                                SectionCategory.CUSTOM_BACKGROUND
+                            } else {
+                                MonetizationKeys.touchEffectCategory(fx)
+                            }
+                            val unlocked = fx == TouchTypingEffect.NONE || resolvedVip ||
+                                onGetItemClaimState(MonetizationKeys.touchEffectKey(fx), cat, settings.touchEffect == fx).isUnlocked
                             customizerTarget = CustomizerTarget(
                                 title = fx.displayName,
                                 subtitle = fx.description,
@@ -611,7 +751,7 @@ fun EffectsScreen(
                                 palette = settings.palette,
                                 allowBackdropSwitch = true,
                                 forceDefaultBlackBackdrop = !customPhotoTheme.hasPhoto,
-                                isLocked = isLocked
+                                isLocked = !unlocked
                             )
                         }
                     )
@@ -621,15 +761,30 @@ fun EffectsScreen(
                     themesLuxuryItems(
                         settings = settings,
                         customPhotoTheme = customPhotoTheme,
-                        licenseState = licenseState,
+                        resolvedVip = resolvedVip,
+                        claimRefreshTick = claimRefreshTick,
+                        onGetItemClaimState = onGetItemClaimState,
                         downloadedThemeIds = downloadedThemeIds,
                         downloadingThemeIds = downloadingThemeIds,
                         timeProvider = { timeSec },
+                        selectedStudioThemeCat = selectedStudioThemeCat,
+                        onSelectStudioThemeCat = { selectedStudioThemeCat = it },
+                        onQuickApplyKeyboardTheme = { kbTheme ->
+                            val key = MonetizationKeys.studioThemeKey(kbTheme.id)
+                            val claimState = onGetItemClaimState(key, SectionCategory.THEME, false)
+                            if (claimState.isUnlocked || resolvedVip) {
+                                onApplyKeyboardTheme(kbTheme)
+                            } else {
+                                onClaimAndApply(key, SectionCategory.THEME) { onApplyKeyboardTheme(kbTheme) }
+                            }
+                        },
                         selectedCategory = selectedComboCategory,
                         filteredCombos = filteredCombos,
                         onSelectCategory = { selectedComboCatName = it.name },
                         onOpenComboCustomizer = { combo ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(combo.id, isPermanentlyFree = combo.isCloudFree)
+                            val key = MonetizationKeys.comboThemeKey(combo.id)
+                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
+                            val unlocked = resolvedVip || onGetItemClaimState(key, cat, false).isUnlocked
                             customizerTarget = CustomizerTarget(
                                 title = combo.title,
                                 subtitle = combo.subtitle,
@@ -641,15 +796,17 @@ fun EffectsScreen(
                                 palette = combo.palette,
                                 previewColors = combo.previewColors,
                                 remoteImageUrl = combo.remoteImageUrl,
-                                isLocked = isLocked
+                                isLocked = !unlocked
                             )
                         },
                         onQuickApplyCombo = { combo ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(combo.id, isPermanentlyFree = combo.isCloudFree)
-                            if (isLocked) {
-                                onApplyVipToKeyboard()
-                            } else {
+                            val key = MonetizationKeys.comboThemeKey(combo.id)
+                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
+                            val claimState = onGetItemClaimState(key, cat, false)
+                            if (claimState.isUnlocked || resolvedVip) {
                                 onApplyComboTheme(combo)
+                            } else {
+                                onClaimAndApply(key, cat) { onApplyComboTheme(combo) }
                             }
                         }
                     )
@@ -659,19 +816,33 @@ fun EffectsScreen(
                     animationsLuxuryItems(
                         settings = settings,
                         licenseState = licenseState,
+                        resolvedVip = resolvedVip,
+                        claimRefreshTick = claimRefreshTick,
+                        onGetItemClaimState = onGetItemClaimState,
                         timeProvider = { timeSec },
                         onSelectStaticClean = { onSelectEffect(RgbEffect.NORMAL_DEFAULT) },
                         onSelectAmbientEffect = { fx ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
-                            if (isLocked) {
-                                onApplyVipToKeyboard()
-                            } else {
+                            if (fx == RgbEffect.NORMAL_DEFAULT) {
                                 onSelectEffect(fx)
+                            } else {
+                                val key = MonetizationKeys.rgbEffectKey(fx)
+                                val claimState = onGetItemClaimState(key, SectionCategory.RGB_EFFECT, settings.effect == fx)
+                                if (claimState.isUnlocked || resolvedVip) {
+                                    onSelectEffect(fx)
+                                } else {
+                                    onClaimAndApply(key, SectionCategory.RGB_EFFECT) { onSelectEffect(fx) }
+                                }
                             }
                         },
                         onApplyCloudAnimation = { anim ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(anim.id, isPermanentlyFree = anim.isFree)
-                            if (isLocked) onApplyVipToKeyboard() else onApplyCloudAnimation(anim)
+                            val cat = if (anim.isFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.RGB_EFFECT
+                            val key = MonetizationKeys.cloudAnimKey(anim.id)
+                            val claimState = onGetItemClaimState(key, cat, false)
+                            if (claimState.isUnlocked || resolvedVip) {
+                                onApplyCloudAnimation(anim)
+                            } else {
+                                onClaimAndApply(key, cat) { onApplyCloudAnimation(anim) }
+                            }
                         }
                     )
                 }
@@ -680,25 +851,26 @@ fun EffectsScreen(
                     photosLuxuryItems(
                         settings = settings,
                         customPhotoTheme = customPhotoTheme,
-                        licenseState = licenseState,
+                        resolvedVip = resolvedVip,
+                        claimRefreshTick = claimRefreshTick,
+                        onGetItemClaimState = onGetItemClaimState,
                         onSelectDefaultBlack = onApplyDefaultBlackPreservingTouch,
                         onPickPhotoClick = {
-                            val photoLocked = !licenseState.isThemeItemUnlocked("custom_gallery_photo", isPermanentlyFree = true)
-                            if (photoLocked) {
-                                onApplyVipToKeyboard()
-                            } else {
-                                photoPickerLauncher.launch(
-                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                                )
-                            }
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
                         },
                         onRemoveCustomPhoto = onRemoveCustomPhoto,
                         onSelectHdPhoto = { preset ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
-                            if (isLocked) {
-                                onApplyVipToKeyboard()
-                            } else {
+                            val key = MonetizationKeys.bannerPresetKey(preset.id)
+                            val cat = MonetizationKeys.bannerPresetCategory(preset.id)
+                            val claimState = onGetItemClaimState(key, cat, customPhotoTheme.presetId == preset.id)
+                            if (claimState.isUnlocked || resolvedVip) {
                                 backdropEditTarget = BackdropEditTarget.BannerPreset(preset)
+                            } else {
+                                onClaimAndApply(key, cat) {
+                                    backdropEditTarget = BackdropEditTarget.BannerPreset(preset)
+                                }
                             }
                         }
                     )
@@ -730,14 +902,14 @@ fun EffectsScreen(
                         onQuickApplyBanner = { preset ->
                             val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
                             if (isLocked) {
-                                onApplyVipToKeyboard()
+                                onShowVipRequiredPrompt()
                             } else {
                                 onApplyBannerPhotoPreservingTouch(preset.id)
                             }
                         },
                         onOpenRemoteBannerCustomizer = { title, subtitle, url ->
                             if (themesLocked) {
-                                onApplyVipToKeyboard()
+                                onShowVipRequiredPrompt()
                             } else {
                                 backdropEditTarget = BackdropEditTarget.RemoteBanner(
                                     title = title,
@@ -791,20 +963,20 @@ fun EffectsScreen(
                                 fontFamily = SpaceGroteskFamily,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = TextPrimary
                             )
                             Text(
                                 text = "Customize RGB palettes, keycap shapes, corner radius & glow",
                                 fontFamily = PlusJakartaSansFamily,
                                 fontSize = 11.5.sp,
-                                color = Color.White.copy(alpha = 0.72f)
+                                color = TextSecondary
                             )
                         }
                     }
                     Icon(
                         imageVector = if (showAdvancedStudio) Icons.Filled.ExpandLess else Icons.Filled.ExpandMore,
                         contentDescription = null,
-                        tint = Color.White
+                        tint = TextPrimary
                     )
                 }
 
@@ -840,7 +1012,7 @@ fun EffectsScreen(
                                         fontFamily = SpaceGroteskFamily,
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White,
+                                        color = TextPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -877,7 +1049,7 @@ fun EffectsScreen(
                                             KeycapStyle.PUDDING -> {
                                                 drawRoundRect(color = accentColor.copy(alpha = 0.85f), cornerRadius = cr)
                                                 drawRoundRect(
-                                                    color = Color(0xFF11141E),
+                                                    color = Color(0xFF11152B),
                                                     topLeft = Offset(3.dp.toPx(), 2.dp.toPx()),
                                                     size = Size(size.width - 6.dp.toPx(), size.height - 7.dp.toPx()),
                                                     cornerRadius = CornerRadius(5.dp.toPx(), 5.dp.toPx())
@@ -892,7 +1064,7 @@ fun EffectsScreen(
                                                 drawRoundRect(color = accentColor, cornerRadius = cr, style = Stroke(1.8.dp.toPx()))
                                             }
                                             KeycapStyle.SOLID_MECH -> {
-                                                drawRoundRect(color = Color(0xFF1D2233), cornerRadius = cr)
+                                                drawRoundRect(color = Color(0xFF1C2140), cornerRadius = cr)
                                                 drawRoundRect(
                                                     color = accentColor,
                                                     topLeft = Offset(size.width * 0.25f, size.height - 5.dp.toPx()),
@@ -915,13 +1087,13 @@ fun EffectsScreen(
                                         fontFamily = SpaceGroteskFamily,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color.White
+                                        color = TextPrimary
                                     )
                                     Text(
                                         text = style.description,
                                         fontFamily = PlusJakartaSansFamily,
                                         fontSize = 12.sp,
-                                        color = Color.White.copy(alpha = 0.82f),
+                                        color = TextSecondary,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -1050,56 +1222,19 @@ fun EffectsScreen(
     }
 }
 
-@Composable
-private fun LuxurySectionHeader(
-    title: String,
-    subtitle: String,
-    countBadge: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Text(
-                text = title,
-                fontFamily = OrbitronFamily,
-                fontSize = 18.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White
-            )
-            Text(
-                text = subtitle,
-                fontFamily = PlusJakartaSansFamily,
-                fontSize = 12.5.sp,
-                color = Color.White.copy(alpha = 0.80f)
-            )
-        }
-        Spacer(modifier = Modifier.width(8.dp))
-        FreeCornerPill(text = countBadge)
-    }
-}
-
 private fun LazyListScope.photosLuxuryItems(
     settings: KeyboardSettings,
     customPhotoTheme: CustomPhotoTheme,
-    licenseState: LicenseUiState,
+    resolvedVip: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
     onSelectDefaultBlack: () -> Unit,
     onPickPhotoClick: () -> Unit,
     onRemoveCustomPhoto: () -> Unit,
     onSelectHdPhoto: (BannerThemePreset) -> Unit
 ) {
-    val photoLocked = !licenseState.isThemeItemUnlocked("custom_gallery_photo", isPermanentlyFree = true)
+    val photoLocked = false
     val isDefaultBlackActive = !customPhotoTheme.hasPhoto && settings.effect == RgbEffect.NORMAL_DEFAULT
-
-    item(key = "photos_header") {
-        LuxurySectionHeader(
-            title = "Photos",
-            subtitle = "Gallery & HD Photo Backgrounds (preserves active touch response)",
-            countBadge = "Gallery + ${BannerPresetCatalog.staticBannerPresets.size} HD"
-        )
-    }
 
     item(key = "photos_gallery_hero") {
         val customBitmap = remember(customPhotoTheme.cacheKey) {
@@ -1116,13 +1251,12 @@ private fun LazyListScope.photosLuxuryItems(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 136.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    borderBrush = if (customPhotoTheme.hasCustomGalleryPhoto) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                    borderWidth = if (customPhotoTheme.hasCustomGalleryPhoto) 1.6.dp else 1.1.dp,
-                    glowColor = NeonCyan,
-                    glowElevation = 10.dp
+                .heightIn(min = 132.dp)
+                .legendaryNeonCard(
+                    selected = customPhotoTheme.hasCustomGalleryPhoto,
+                    glowA = NeonCyan,
+                    glowB = NeonPink,
+                    shape = RoundedCornerShape(20.dp)
                 )
                 .padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -1133,7 +1267,7 @@ private fun LazyListScope.photosLuxuryItems(
                     .width(124.dp)
                     .height(92.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(Color(0xFF121622))
+                    .background(if (customBitmap != null) GlassCardSelected else GlassCardInner)
                     .border(1.dp, GlassBorderStrong, RoundedCornerShape(14.dp)),
                 contentAlignment = Alignment.Center
             ) {
@@ -1175,7 +1309,7 @@ private fun LazyListScope.photosLuxuryItems(
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
+                        color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -1187,18 +1321,15 @@ private fun LazyListScope.photosLuxuryItems(
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 12.sp,
                     lineHeight = 16.sp,
-                    color = Color.White.copy(alpha = 0.80f),
+                    color = TextSecondary,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(
+                    RoyalIndigoActionButton(
                         onClick = onPickPhotoClick,
+                        emphasized = true,
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonCyan,
-                            contentColor = Color(0xFF061020)
-                        ),
                         modifier = Modifier
                             .weight(1f)
                             .heightIn(min = 48.dp)
@@ -1208,19 +1339,22 @@ private fun LazyListScope.photosLuxuryItems(
                             text = if (customPhotoTheme.hasCustomGalleryPhoto) "Change Photo" else "Pick Photo",
                             fontFamily = SpaceGroteskFamily,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.ExtraBold
+                            fontWeight = FontWeight.ExtraBold,
+                            color = PillIceBlueText
                         )
                     }
                     if (customPhotoTheme.hasPhoto) {
-                        OutlinedButton(
+                        RoyalIndigoActionButton(
                             onClick = onRemoveCustomPhoto,
                             shape = RoundedCornerShape(12.dp),
+                            horizontalPadding = 12.dp,
+                            verticalPadding = 10.dp,
                             modifier = Modifier.heightIn(min = 48.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = stringResource(R.string.action_remove_photo),
-                                tint = Color.White,
+                                tint = PillVioletText,
                                 modifier = Modifier.size(18.dp)
                             )
                         }
@@ -1235,14 +1369,12 @@ private fun LazyListScope.photosLuxuryItems(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 96.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    borderBrush = if (isDefaultBlackActive) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                    borderWidth = if (isDefaultBlackActive) 1.6.dp else 1.dp,
-                    glowColor = NeonCyan,
-                    glowElevation = 8.dp,
-                    surfaceColor = if (isDefaultBlackActive) GlassCardSelected else GlassCardSurface
+                .heightIn(min = 90.dp)
+                .legendaryNeonCard(
+                    selected = isDefaultBlackActive,
+                    glowA = NeonCyan,
+                    glowB = ElectricBlue,
+                    shape = RoundedCornerShape(18.dp)
                 )
                 .clickable(onClick = onSelectDefaultBlack)
                 .padding(14.dp)
@@ -1264,13 +1396,13 @@ private fun LazyListScope.photosLuxuryItems(
                     fontFamily = SpaceGroteskFamily,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
+                    color = TextPrimary
                 )
                 Text(
                     text = "Sleek Gboard dark charcoal chassis — permanently FREE",
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.80f)
+                    color = TextSecondary
                 )
             }
             FreeCornerPill(text = if (isDefaultBlackActive) "ACTIVE ✓" else "FREE")
@@ -1288,25 +1420,19 @@ private fun LazyListScope.photosLuxuryItems(
         ) {
             rowPresets.forEach { preset ->
                 val selected = customPhotoTheme.presetId == preset.id
-                val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
-                Column(
+                val key = MonetizationKeys.bannerPresetKey(preset.id)
+                val claimState = remember(claimRefreshTick, selected, resolvedVip, preset.id) {
+                    onGetItemClaimState(key, MonetizationKeys.bannerPresetCategory(preset.id), selected)
+                }
+                AdClaimableItemCard(
+                    title = preset.title,
+                    subtitle = preset.subtitle.ifBlank { "HD Wallpaper" },
+                    claimState = claimState,
+                    onWatchAdOrApply = { onSelectHdPhoto(preset) },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 188.dp)
-                        .luminousGlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                            borderWidth = if (selected) 1.7.dp else 1.dp,
-                            glowColor = NeonCyan,
-                            glowElevation = if (selected) 14.dp else 6.dp,
-                            surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                        )
-                        .clickable { onSelectHdPhoto(preset) }
-                        .padding(12.dp)
                         .testTag("banner_card_${preset.id}"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    previewSlot = {
                         MiniKeyboardEffectPreview(
                             bannerPresetId = preset.id,
                             gradientColors = preset.previewColors,
@@ -1314,39 +1440,10 @@ private fun LazyListScope.photosLuxuryItems(
                             showTopStrip = false,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(98.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            when {
-                                isLocked -> VipCornerPill(text = "VIP")
-                                selected -> FreeCornerPill(text = "ACTIVE ✓")
-                            }
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = preset.title,
-                            fontFamily = SpaceGroteskFamily,
-                            fontSize = 14.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = preset.subtitle.ifBlank { "HD Wallpaper" },
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 11.5.sp,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                                .height(88.dp)
                         )
                     }
-                }
+                )
             }
             if (rowPresets.size == 1) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -1373,14 +1470,6 @@ private fun LazyListScope.bannersLuxuryItems(
         }
     }
 
-    item(key = "banners_header") {
-        LuxurySectionHeader(
-            title = "Banners",
-            subtitle = "Featured Banner Wallpapers — full-bleed widescreen studio art",
-            countBadge = "${BannerPresetCatalog.staticBannerPresets.size + adminBanners.size} Featured"
-        )
-    }
-
     items(
         items = adminBanners.mapIndexed { idx, triple -> idx to triple },
         key = { (idx, _) -> "admin_banner_$idx" }
@@ -1389,12 +1478,11 @@ private fun LazyListScope.bannersLuxuryItems(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    borderBrush = FlagshipGoldCyanBrush,
-                    borderWidth = 1.4.dp,
-                    glowColor = RoyalGold,
-                    glowElevation = 10.dp
+                .legendaryNeonCard(
+                    selected = false,
+                    glowA = NeonCyan,
+                    glowB = NeonPink,
+                    shape = RoundedCornerShape(20.dp)
                 )
                 .clickable { onOpenRemoteBannerCustomizer(title, subtitle, imageUrl) }
                 .padding(14.dp)
@@ -1408,7 +1496,7 @@ private fun LazyListScope.bannersLuxuryItems(
             ) {
                 MiniKeyboardEffectPreview(
                     remoteImageUrl = imageUrl,
-                    gradientColors = listOf(0xFF141826, 0xFF28193A),
+                    gradientColors = listOf(0xFF060713, 0xFF161B36),
                     showKeyBorders = settings.showKeyBorders,
                     showTopStrip = true,
                     modifier = Modifier.fillMaxSize()
@@ -1422,7 +1510,7 @@ private fun LazyListScope.bannersLuxuryItems(
                 fontFamily = SpaceGroteskFamily,
                 fontSize = 16.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1430,7 +1518,7 @@ private fun LazyListScope.bannersLuxuryItems(
                 text = subtitle,
                 fontFamily = PlusJakartaSansFamily,
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.80f),
+                color = TextSecondary,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -1447,13 +1535,11 @@ private fun LazyListScope.bannersLuxuryItems(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = 184.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(20.dp),
-                    borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimGoldSubtle,
-                    borderWidth = if (selected) 1.7.dp else 1.1.dp,
-                    glowColor = if (selected) NeonCyan else RoyalGold,
-                    glowElevation = if (selected) 14.dp else 8.dp,
-                    surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
+                .legendaryNeonCard(
+                    selected = selected,
+                    glowA = NeonCyan,
+                    glowB = NeonPink,
+                    shape = RoundedCornerShape(20.dp)
                 )
                 .clickable { onOpenBannerCustomizer(preset) }
                 .padding(14.dp)
@@ -1494,7 +1580,7 @@ private fun LazyListScope.bannersLuxuryItems(
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color.White,
+                        color = TextPrimary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -1502,27 +1588,26 @@ private fun LazyListScope.bannersLuxuryItems(
                         text = preset.subtitle.ifBlank { "Featured Banner Wallpaper" },
                         fontFamily = PlusJakartaSansFamily,
                         fontSize = 12.sp,
-                        color = Color.White.copy(alpha = 0.80f),
+                        color = TextSecondary,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Box(
-                    modifier = Modifier
-                        .heightIn(min = 40.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(if (selected) NeonEmerald else NeonCyan)
-                        .clickable { onQuickApplyBanner(preset) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
-                    contentAlignment = Alignment.Center
+                RoyalIndigoActionButton(
+                    onClick = { onQuickApplyBanner(preset) },
+                    emphasized = selected,
+                    shape = RoundedCornerShape(12.dp),
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 8.dp,
+                    modifier = Modifier.heightIn(min = 40.dp)
                 ) {
                     Text(
                         text = if (selected) "Active ✓" else "Apply",
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF061020)
+                        color = if (selected) PillIceBlueText else ActionTextSoftWhite
                     )
                 }
             }
@@ -1533,6 +1618,9 @@ private fun LazyListScope.bannersLuxuryItems(
 private fun LazyListScope.animationsLuxuryItems(
     settings: KeyboardSettings,
     licenseState: LicenseUiState,
+    resolvedVip: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
     timeProvider: () -> Float,
     onSelectStaticClean: () -> Unit,
     onSelectAmbientEffect: (RgbEffect) -> Unit,
@@ -1540,50 +1628,42 @@ private fun LazyListScope.animationsLuxuryItems(
 ) {
     val staticSelected = settings.effect == RgbEffect.NORMAL_DEFAULT
 
-    item(key = "animations_header") {
-        LuxurySectionHeader(
-            title = "Animations",
-            subtitle = "Live Ambient & Motion Effects — layer seamlessly with any photo",
-            countBadge = "${RgbEffect.ambientPhysicsEffects.size} Live RGB"
-        )
-    }
-
     item(key = "animations_static_clean") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 84.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    borderBrush = if (staticSelected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                    borderWidth = if (staticSelected) 1.5.dp else 1.dp,
-                    glowColor = NeonEmerald,
-                    glowElevation = 8.dp,
-                    surfaceColor = if (staticSelected) GlassCardSelected else GlassCardSurface
-                )
-                .clickable(onClick = onSelectStaticClean)
-                .padding(14.dp)
-                .testTag("ambient_effect_none"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
         ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Static Clean (No Ambient Loop)",
-                    fontFamily = SpaceGroteskFamily,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Keeps keys sleek while letting your active Touch Response shine",
-                    fontFamily = PlusJakartaSansFamily,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
+            item(key = "ambient_none_pill") {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (staticSelected) listOf(Color(0xFF182766), Color(0xFF0C1436))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
+                        .border(
+                            width = if (staticSelected) 1.6.dp else 1.1.dp,
+                            brush = if (staticSelected) LegendaryNeonGlassBorder else FlagshipGlassRimSubtle,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable(onClick = onSelectStaticClean)
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("ambient_effect_none"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = if (staticSelected) "Off (Clean) ✓" else "Off (Clean)",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (staticSelected) Color.White else Color(0xFFA7B7DC)
+                    )
+                }
             }
-            Spacer(modifier = Modifier.width(10.dp))
-            FreeCornerPill(text = if (staticSelected) "ACTIVE ✓" else "FREE")
         }
     }
 
@@ -1595,28 +1675,18 @@ private fun LazyListScope.animationsLuxuryItems(
             items = licenseState.adminConfig.cloudAnimations,
             key = { "cloud_anim_${it.id}" }
         ) { anim ->
-            val isLocked = !licenseState.isThemeItemUnlocked(anim.id, isPermanentlyFree = anim.isFree)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 76.dp)
-                    .luminousGlassCard(
-                        shape = RoundedCornerShape(16.dp),
-                        borderBrush = FlagshipCyanMagentaBrush,
-                        borderWidth = 1.1.dp,
-                        glowColor = NeonCyan,
-                        glowElevation = 8.dp
-                    )
-                    .clickable { onApplyCloudAnimation(anim) }
-                    .padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.weight(1f)
-                ) {
+            val cat = if (anim.isFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.RGB_EFFECT
+            val key = MonetizationKeys.cloudAnimKey(anim.id)
+            val claimState = remember(claimRefreshTick, resolvedVip, anim.id) {
+                onGetItemClaimState(key, cat, false)
+            }
+            AdClaimableItemCard(
+                title = anim.title,
+                subtitle = "Synced Cloud RGB Animation",
+                claimState = claimState,
+                onWatchAdOrApply = { onApplyCloudAnimation(anim) },
+                modifier = Modifier.fillMaxWidth(),
+                previewSlot = {
                     MiniKeyboardEffectPreview(
                         effect = RgbEffect.fromSavedName(anim.baseEffectId),
                         palette = settings.palette,
@@ -1625,26 +1695,12 @@ private fun LazyListScope.animationsLuxuryItems(
                         timeProvider = timeProvider,
                         showKeyBorders = settings.showKeyBorders,
                         showTopStrip = false,
-                        modifier = Modifier.size(width = 88.dp, height = 52.dp)
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(64.dp)
                     )
-                    Column {
-                        Text(
-                            text = anim.title,
-                            fontFamily = SpaceGroteskFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Text(
-                            text = "Synced Cloud RGB Animation",
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 12.sp,
-                            color = Color.White.copy(alpha = 0.75f)
-                        )
-                    }
                 }
-                if (isLocked) VipCornerPill(text = "VIP") else FreeCornerPill(text = "CLOUD")
-            }
+            )
         }
     }
 
@@ -1659,25 +1715,19 @@ private fun LazyListScope.animationsLuxuryItems(
         ) {
             pair.forEach { effect ->
                 val selected = settings.effect == effect
-                val isLocked = !licenseState.isThemeItemUnlocked(effect.id, isPermanentlyFree = !effect.isVipEffect)
-                Column(
+                val key = MonetizationKeys.rgbEffectKey(effect)
+                val claimState = remember(claimRefreshTick, selected, resolvedVip, effect) {
+                    onGetItemClaimState(key, SectionCategory.RGB_EFFECT, selected)
+                }
+                AdClaimableItemCard(
+                    title = effect.shortLabel,
+                    subtitle = effect.description,
+                    claimState = claimState,
+                    onWatchAdOrApply = { onSelectAmbientEffect(effect) },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 192.dp)
-                        .luminousGlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                            borderWidth = if (selected) 1.7.dp else 1.dp,
-                            glowColor = NeonCyan,
-                            glowElevation = if (selected) 14.dp else 8.dp,
-                            surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                        )
-                        .clickable { onSelectAmbientEffect(effect) }
-                        .padding(12.dp)
                         .testTag("ambient_effect_card_${effect.id}"),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
+                    previewSlot = {
                         MiniKeyboardEffectPreview(
                             effect = effect,
                             palette = settings.palette,
@@ -1689,41 +1739,10 @@ private fun LazyListScope.animationsLuxuryItems(
                             showTopStrip = true,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(88.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            when {
-                                isLocked -> VipCornerPill(text = "VIP")
-                                selected -> FreeCornerPill(text = "ACTIVE ✓")
-                            }
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = effect.shortLabel,
-                            fontFamily = SpaceGroteskFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = effect.description,
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                                .height(82.dp)
                         )
                     }
-                }
+                )
             }
             if (pair.size == 1) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -1734,7 +1753,9 @@ private fun LazyListScope.animationsLuxuryItems(
 
 private fun LazyListScope.touchResponsesLuxuryItems(
     settings: KeyboardSettings,
-    licenseState: LicenseUiState,
+    resolvedVip: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
     timeProvider: () -> Float,
     selectedCategory: TouchEffectCategory,
     filteredEffects: List<TouchTypingEffect>,
@@ -1745,68 +1766,56 @@ private fun LazyListScope.touchResponsesLuxuryItems(
 ) {
     val offSelected = settings.touchEffect == TouchTypingEffect.NONE
 
-    item(key = "touch_header") {
-        LuxurySectionHeader(
-            title = "Touch Responses",
-            subtitle = "100+ AI & Physics Key-Tap Effects — tap any card to test live above",
-            countBadge = "${TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size} AI FX"
-        )
-    }
-
-    item(key = "touch_off_card") {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 82.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(18.dp),
-                    borderBrush = if (offSelected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                    borderWidth = if (offSelected) 1.5.dp else 1.dp,
-                    glowColor = NeonEmerald,
-                    glowElevation = 8.dp,
-                    surfaceColor = if (offSelected) GlassCardSelected else GlassCardSurface
-                )
-                .clickable(onClick = onTurnOffTouch)
-                .padding(14.dp)
-                .testTag("touch_effect_none"),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                Text(
-                    text = "Off (Clean Keycaps)",
-                    fontFamily = SpaceGroteskFamily,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = Color.White
-                )
-                Text(
-                    text = "Pure Gboard keycaps with zero key-tap glow — preserves your photo",
-                    fontFamily = PlusJakartaSansFamily,
-                    fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.78f)
-                )
-            }
-            Spacer(modifier = Modifier.width(10.dp))
-            FreeCornerPill(text = if (offSelected) "ACTIVE ✓" else "FREE")
-        }
-    }
-
     item(key = "touch_filter_pills") {
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 2.dp)
         ) {
+            item(key = "touch_off_pill") {
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (offSelected) listOf(Color(0xFF182766), Color(0xFF0C1436))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
+                        .border(
+                            width = if (offSelected) 1.6.dp else 1.1.dp,
+                            brush = if (offSelected) LegendaryNeonGlassBorder else FlagshipGlassRimSubtle,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable(onClick = onTurnOffTouch)
+                        .padding(horizontal = 13.dp, vertical = 8.dp)
+                        .testTag("touch_effect_none"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (offSelected) "Off ✓" else "Off",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (offSelected) Color.White else Color(0xFFA7B7DC)
+                    )
+                }
+            }
             items(TouchEffectCategory.entries) { cat ->
                 val active = cat == selectedCategory
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (active) GlassCardSelected else GlassCardSurface)
+                        .background(
+                            Brush.horizontalGradient(
+                                if (active) listOf(Color(0xFF182766), Color(0xFF0C1436))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
                         .border(
-                            width = if (active) 1.5.dp else 1.dp,
-                            brush = if (active) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
+                            width = if (active) 1.6.dp else 1.1.dp,
+                            brush = if (active) LegendaryNeonGlassBorder else FlagshipGlassRimSubtle,
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable { onSelectCategory(cat) }
@@ -1818,7 +1827,7 @@ private fun LazyListScope.touchResponsesLuxuryItems(
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (active) NeonCyan else Color.White
+                        color = if (active) Color.White else Color(0xFFA7B7DC)
                     )
                 }
             }
@@ -1836,96 +1845,46 @@ private fun LazyListScope.touchResponsesLuxuryItems(
         ) {
             pair.forEach { fx ->
                 val selected = settings.touchEffect == fx
-                val isLocked = !licenseState.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
-                Column(
+                val cat = if (fx == TouchTypingEffect.NONE) {
+                    SectionCategory.CUSTOM_BACKGROUND
+                } else {
+                    MonetizationKeys.touchEffectCategory(fx)
+                }
+                val key = MonetizationKeys.touchEffectKey(fx)
+                val claimState = remember(claimRefreshTick, selected, resolvedVip, fx) {
+                    onGetItemClaimState(key, cat, selected)
+                }
+                AdClaimableItemCard(
+                    title = fx.shortLabel,
+                    subtitle = fx.description,
+                    claimState = claimState,
+                    onWatchAdOrApply = { onQuickApplyTouchEffect(fx) },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 212.dp)
-                        .luminousGlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                            borderWidth = if (selected) 1.7.dp else 1.dp,
-                            glowColor = Color(fx.primaryHex),
-                            glowElevation = if (selected) 14.dp else 8.dp,
-                            surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                        )
-                        .clickable { onQuickApplyTouchEffect(fx) }
-                        .padding(12.dp)
                         .testTag("touch_effect_card_${fx.id}"),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        MiniKeyboardEffectPreview(
-                            touchEffect = fx,
-                            palette = settings.palette,
-                            glowIntensity = settings.glowIntensity,
-                            timeProvider = timeProvider,
-                            showKeyBorders = settings.showKeyBorders,
-                            bannerPresetId = BannerPresetCatalog.defaultBannerForTouchEffect(fx),
-                            dimAlpha = 0.44f,
-                            showTopStrip = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(88.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            if (isLocked) {
-                                VipCornerPill(text = "VIP")
-                            } else if (selected) {
-                                FreeCornerPill(text = "ACTIVE ✓")
-                            }
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = fx.shortLabel,
-                            fontFamily = SpaceGroteskFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = fx.description,
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = fx.badge,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = Color(fx.primaryHex),
-                            maxLines = 1,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    previewSlot = {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            MiniKeyboardEffectPreview(
+                                touchEffect = fx,
+                                palette = settings.palette,
+                                glowIntensity = settings.glowIntensity,
+                                timeProvider = timeProvider,
+                                showKeyBorders = settings.showKeyBorders,
+                                bannerPresetId = BannerPresetCatalog.defaultBannerForTouchEffect(fx),
+                                dimAlpha = CustomBackgroundManager.DEFAULT_DIM_ALPHA,
+                                showTopStrip = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(82.dp)
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF132238))
-                                    .border(0.9.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(NeonCyanContainer)
+                                    .border(0.9.dp, NeonCyan.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
                                     .clickable { onOpenTouchCustomizer(fx) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -1936,26 +1895,9 @@ private fun LazyListScope.touchResponsesLuxuryItems(
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
-                            Box(
-                                modifier = Modifier
-                                    .heightIn(min = 34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) NeonEmerald else NeonCyan)
-                                    .clickable { onQuickApplyTouchEffect(fx) }
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (selected) "Active ✓" else "Apply",
-                                    fontFamily = SpaceGroteskFamily,
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color(0xFF061020)
-                                )
-                            }
                         }
                     }
-                }
+                )
             }
             if (pair.size == 1) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -1967,22 +1909,129 @@ private fun LazyListScope.touchResponsesLuxuryItems(
 private fun LazyListScope.themesLuxuryItems(
     settings: KeyboardSettings,
     customPhotoTheme: CustomPhotoTheme,
-    licenseState: LicenseUiState,
+    resolvedVip: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
     downloadedThemeIds: Set<String>,
     downloadingThemeIds: Set<String>,
     timeProvider: () -> Float,
+    selectedStudioThemeCat: String,
+    onSelectStudioThemeCat: (String) -> Unit,
+    onQuickApplyKeyboardTheme: (KeyboardThemeItem) -> Unit,
     selectedCategory: ComboCategory,
     filteredCombos: List<ComboThemePreset>,
     onSelectCategory: (ComboCategory) -> Unit,
     onOpenComboCustomizer: (ComboThemePreset) -> Unit,
     onQuickApplyCombo: (ComboThemePreset) -> Unit
 ) {
-    item(key = "themes_header") {
-        LuxurySectionHeader(
-            title = "Themes",
-            subtitle = "Complete Luxury Keyboard Themes — paired HD art + ambient RGB",
-            countBadge = "${filteredCombos.size} Packs"
-        )
+    item(key = "studio_51_header") {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            SectionTitle(title = "Studio & Glass Themes (${KeyboardThemesCatalog.allThemes.size})")
+            Text(
+                text = "Glass Effect + Classic & Soft Light/Dark palettes with built-in backdrop art",
+                fontFamily = PlusJakartaSansFamily,
+                fontSize = 11.5.sp,
+                color = TextSecondary
+            )
+        }
+    }
+
+    item(key = "studio_51_filter_pills") {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            items(KeyboardThemesCatalog.categories) { cat ->
+                val selected = cat == selectedStudioThemeCat
+                val count = KeyboardThemesCatalog.byCategory(cat).size
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 40.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (selected) listOf(Color(0xFF182766), Color(0xFF0C1436))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
+                        .border(
+                            width = if (selected) 1.6.dp else 1.1.dp,
+                            brush = if (selected) LegendaryNeonGlassBorder else FlagshipGlassRimSubtle,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable { onSelectStudioThemeCat(cat) }
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("kb_theme_filter_$cat"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "$cat ($count)",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (selected) Color.White else Color(0xFFA7B7DC)
+                    )
+                }
+            }
+        }
+    }
+
+    val studioThemes = KeyboardThemesCatalog.byCategory(selectedStudioThemeCat)
+    items(
+        items = studioThemes.chunked(2),
+        key = { row -> "kb_theme_row_${row.first().id}" }
+    ) { pair ->
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            pair.forEach { kbTheme ->
+                val isActive = customPhotoTheme.keyboardThemeId == kbTheme.id &&
+                    settings.effect == RgbEffect.NORMAL_DEFAULT
+                val key = MonetizationKeys.studioThemeKey(kbTheme.id)
+                val claimState = remember(claimRefreshTick, isActive, resolvedVip, kbTheme.id) {
+                    onGetItemClaimState(key, SectionCategory.THEME, isActive)
+                }
+                AdClaimableItemCard(
+                    title = kbTheme.name,
+                    subtitle = "${kbTheme.category} • #${kbTheme.id}",
+                    claimState = claimState,
+                    onWatchAdOrApply = { onQuickApplyKeyboardTheme(kbTheme) },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("kb_theme_card_${kbTheme.id}"),
+                    previewSlot = {
+                        MiniKeyboardEffectPreview(
+                            keyboardTheme = kbTheme,
+                            showKeyBorders = settings.showKeyBorders,
+                            timeProvider = timeProvider,
+                            showTopStrip = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(82.dp)
+                        )
+                    }
+                )
+            }
+            if (pair.size == 1) {
+                Spacer(modifier = Modifier.weight(1f))
+            }
+        }
+    }
+
+    item(key = "combo_packs_section_header") {
+        Column(
+            modifier = Modifier.padding(top = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            SectionTitle(title = "Animated Combo Packs")
+            Text(
+                text = "HD artwork paired with live RGB waves and optical keycap tuning",
+                fontFamily = PlusJakartaSansFamily,
+                fontSize = 11.5.sp,
+                color = TextSecondary
+            )
+        }
     }
 
     item(key = "themes_filter_pills") {
@@ -1994,12 +2043,17 @@ private fun LazyListScope.themesLuxuryItems(
                 val selected = category == selectedCategory
                 Row(
                     modifier = Modifier
-                        .heightIn(min = 44.dp)
+                        .heightIn(min = 40.dp)
                         .clip(RoundedCornerShape(999.dp))
-                        .background(if (selected) GlassCardSelected else GlassCardSurface)
+                        .background(
+                            Brush.horizontalGradient(
+                                if (selected) listOf(Color(0xFF182766), Color(0xFF0C1436))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
                         .border(
-                            width = if (selected) 1.5.dp else 1.dp,
-                            brush = if (selected) FlagshipGoldCyanBrush else FlagshipGlassRimSubtle,
+                            width = if (selected) 1.6.dp else 1.1.dp,
+                            brush = if (selected) LegendaryNeonGlassBorder else FlagshipGlassRimSubtle,
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable { onSelectCategory(category) }
@@ -2011,7 +2065,7 @@ private fun LazyListScope.themesLuxuryItems(
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (selected) RoyalGold else Color.White
+                        color = if (selected) Color.White else Color(0xFFA7B7DC)
                     )
                 }
             }
@@ -2033,101 +2087,46 @@ private fun LazyListScope.themesLuxuryItems(
                     (!combo.bannerPresetId.isNullOrBlank() && customPhotoTheme.presetId == combo.bannerPresetId)) &&
                     settings.effect == combo.effect &&
                     settings.palette == combo.palette
-                val isLocked = !licenseState.isThemeItemUnlocked(combo.id, isPermanentlyFree = combo.isCloudFree)
-
-                Column(
+                val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
+                val key = MonetizationKeys.comboThemeKey(combo.id)
+                val claimState = remember(claimRefreshTick, isActive, resolvedVip, combo.id) {
+                    val base = onGetItemClaimState(key, cat, isActive)
+                    if (isDownloading) base.copy(actionButtonText = "Applying…") else base
+                }
+                AdClaimableItemCard(
+                    title = combo.title,
+                    subtitle = combo.subtitle,
+                    claimState = claimState,
+                    onWatchAdOrApply = { onQuickApplyCombo(combo) },
                     modifier = Modifier
                         .weight(1f)
-                        .heightIn(min = 216.dp)
-                        .luminousGlassCard(
-                            shape = RoundedCornerShape(18.dp),
-                            borderBrush = if (isActive) FlagshipGoldCyanBrush else FlagshipGlassRimSubtle,
-                            borderWidth = if (isActive) 1.7.dp else 1.dp,
-                            glowColor = RoyalGold,
-                            glowElevation = if (isActive) 14.dp else 8.dp,
-                            surfaceColor = if (isActive) GlassCardSelected else GlassCardSurface
-                        )
-                        .clickable { onQuickApplyCombo(combo) }
-                        .padding(12.dp)
                         .testTag("combo_card_${combo.id}"),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)
-                ) {
-                    Box(modifier = Modifier.fillMaxWidth()) {
-                        MiniKeyboardEffectPreview(
-                            effect = combo.effect,
-                            palette = combo.palette,
-                            keycapStyle = settings.keycapStyle,
-                            glowIntensity = settings.glowIntensity,
-                            animationSpeed = settings.animationSpeed,
-                            timeProvider = timeProvider,
-                            showKeyBorders = settings.showKeyBorders,
-                            bannerPresetId = combo.bannerPresetId,
-                            remoteImageUrl = combo.remoteImageUrl,
-                            gradientColors = combo.previewColors,
-                            showTopStrip = true,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(92.dp)
-                        )
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopEnd)
-                                .padding(6.dp)
-                        ) {
-                            when {
-                                isLocked -> VipCornerPill(text = "VIP")
-                                isActive -> FreeCornerPill(text = "ACTIVE ✓")
-                                combo.isCloudFree -> FreeCornerPill(text = "FREE")
-                            }
-                        }
-                    }
-
-                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = combo.title,
-                            fontFamily = SpaceGroteskFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color.White,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = combo.subtitle,
-                            fontFamily = PlusJakartaSansFamily,
-                            fontSize = 11.5.sp,
-                            lineHeight = 15.sp,
-                            color = Color.White.copy(alpha = 0.78f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = combo.effect.shortLabel,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 9.5.sp,
-                            color = NeonCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f)
-                        )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                    previewSlot = {
+                        Box(modifier = Modifier.fillMaxWidth()) {
+                            MiniKeyboardEffectPreview(
+                                effect = combo.effect,
+                                palette = combo.palette,
+                                keycapStyle = settings.keycapStyle,
+                                glowIntensity = settings.glowIntensity,
+                                animationSpeed = settings.animationSpeed,
+                                timeProvider = timeProvider,
+                                showKeyBorders = settings.showKeyBorders,
+                                bannerPresetId = combo.bannerPresetId,
+                                remoteImageUrl = combo.remoteImageUrl,
+                                gradientColors = combo.previewColors,
+                                showTopStrip = true,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(84.dp)
+                            )
                             Box(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color(0xFF132238))
-                                    .border(0.9.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                                    .align(Alignment.TopEnd)
+                                    .padding(4.dp)
+                                    .size(32.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(NeonCyanContainer)
+                                    .border(0.9.dp, NeonCyan.copy(alpha = 0.65f), RoundedCornerShape(9.dp))
                                     .clickable { onOpenComboCustomizer(combo) },
                                 contentAlignment = Alignment.Center
                             ) {
@@ -2138,23 +2137,9 @@ private fun LazyListScope.themesLuxuryItems(
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
-                            if (isDownloading) {
-                                CircularProgressIndicator(
-                                    color = NeonCyan,
-                                    strokeWidth = 2.dp,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            } else if (isActive) {
-                                Icon(
-                                    imageVector = Icons.Filled.CheckCircle,
-                                    contentDescription = "Active",
-                                    tint = NeonEmerald,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                            }
                         }
                     }
-                }
+                )
             }
             if (pair.size == 1) {
                 Spacer(modifier = Modifier.weight(1f))
@@ -2168,18 +2153,30 @@ private fun VipCornerPill(
     text: String,
     modifier: Modifier = Modifier
 ) {
-    Text(
-        text = text,
-        fontFamily = JetBrainsMonoFamily,
-        fontSize = 9.5.sp,
-        fontWeight = FontWeight.Bold,
-        color = Color.White,
+    val pillShape = RoundedCornerShape(8.dp)
+    Row(
         modifier = modifier
-            .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xD9330B28))
-            .border(0.9.dp, NeonAmber, RoundedCornerShape(999.dp))
-            .padding(horizontal = 8.dp, vertical = 3.dp)
-    )
+            .clip(pillShape)
+            .background(Color(0xFF241911).copy(alpha = 0.92f))
+            .border(BorderStroke(1.dp, LegendarySatinGoldBorder), pillShape)
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.WorkspacePremium,
+            contentDescription = null,
+            tint = Color(0xFFFFE58F),
+            modifier = Modifier.size(11.dp)
+        )
+        Text(
+            text = text,
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFFFFE58F)
+        )
+    }
 }
 
 @Composable
@@ -2192,11 +2189,11 @@ private fun FreeCornerPill(
         fontFamily = JetBrainsMonoFamily,
         fontSize = 9.5.sp,
         fontWeight = FontWeight.Bold,
-        color = Color.White,
+        color = PillIceBlueText,
         modifier = modifier
             .clip(RoundedCornerShape(999.dp))
-            .background(Color(0xD9052B1E))
-            .border(0.9.dp, NeonEmerald, RoundedCornerShape(999.dp))
+            .background(PillIceBlueBg)
+            .border(0.9.dp, PillIceBlueBorder, RoundedCornerShape(999.dp))
             .padding(horizontal = 8.dp, vertical = 3.dp)
     )
 }
@@ -2233,7 +2230,7 @@ internal fun TuningSliderRow(
                 fontFamily = SpaceGroteskFamily,
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color.White
+                color = TextPrimary
             )
             Text(
                 text = valueLabel,
@@ -2248,9 +2245,9 @@ internal fun TuningSliderRow(
             onValueChange = onValueChange,
             valueRange = valueRange,
             colors = SliderDefaults.colors(
-                thumbColor = Color.White,
+                thumbColor = NeonCyan,
                 activeTrackColor = NeonCyan,
-                inactiveTrackColor = Color.White.copy(alpha = 0.28f)
+                inactiveTrackColor = GlassBorder
             ),
             modifier = Modifier.testTag(testTag)
         )
@@ -2285,22 +2282,22 @@ internal fun ToggleSettingRow(
                 fontFamily = SpaceGroteskFamily,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = TextPrimary
             )
             Text(
                 text = subtitle,
                 fontFamily = PlusJakartaSansFamily,
                 fontSize = 12.sp,
-                color = Color.White.copy(alpha = 0.82f)
+                color = TextSecondary
             )
         }
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = RoyalBlueDeep,
+                checkedThumbColor = Color.White,
                 checkedTrackColor = NeonCyan,
-                uncheckedThumbColor = Color.White,
+                uncheckedThumbColor = TextSecondary,
                 uncheckedTrackColor = GlassCardInner,
                 uncheckedBorderColor = GlassBorderStrong
             ),

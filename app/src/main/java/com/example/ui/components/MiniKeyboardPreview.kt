@@ -33,12 +33,19 @@ import com.example.model.RgbEffect
 import com.example.model.RgbPalette
 import com.example.model.TouchTypingEffect
 import com.example.engine.RgbLightingEngine
+import com.example.ui.theme.KeyboardThemeItem
+import com.example.ui.theme.ThemeBuiltInPhotoBackdrop
+import com.example.ui.theme.toAccentColor
+import com.example.ui.theme.toBorderColor
+import com.example.ui.theme.toDeckColor
+import com.example.ui.theme.toKeyColor
+import com.example.ui.theme.toSpecialKeyColor
 
 /**
  * Sleek miniature QWERTY keyboard-shaped preview (replaces uniform grid/ludo boxes):
  * - Authentic 4-row staggered mechanical/Gboard keycap proportions (10 / 9 staggered / Shift+7+Del / ?123+Space+Enter)
  * - Optional slim top toolbar strip bar
- * - Optional HD photo / banner / gradient backdrop beneath translucent frosted keycaps
+ * - Optional HD photo / banner / gradient / built-in KeyboardThemeItem backdrop beneath keycaps
  * - 60fps Canvas-only rendering for live Ambient RGB waves & Touch-Reactive ripples with zero layout churn.
  */
 @Composable
@@ -56,17 +63,20 @@ fun MiniKeyboardEffectPreview(
     remoteImageUrl: String? = null,
     gradientColors: List<Long>? = null,
     customBitmap: ImageBitmap? = null,
-    dimAlpha: Float = 0.34f,
+    dimAlpha: Float = CustomBackgroundManager.DEFAULT_DIM_ALPHA,
     forceDefaultBlack: Boolean = false,
-    showTopStrip: Boolean = true
+    showTopStrip: Boolean = true,
+    keyboardTheme: KeyboardThemeItem? = null
 ) {
     val context = LocalContext.current
-    val preset = remember(bannerPresetId, forceDefaultBlack) {
-        if (forceDefaultBlack) null else BannerPresetCatalog.findById(bannerPresetId)
+    val activeKbTheme = if (forceDefaultBlack) null else keyboardTheme
+    val preset = remember(bannerPresetId, forceDefaultBlack, activeKbTheme) {
+        if (forceDefaultBlack || activeKbTheme != null) null else BannerPresetCatalog.findById(bannerPresetId)
     }
 
     val hasBackdropArt = !forceDefaultBlack && (
-        customBitmap != null ||
+        activeKbTheme != null ||
+            customBitmap != null ||
             !remoteImageUrl.isNullOrBlank() ||
             preset != null ||
             !gradientColors.isNullOrEmpty()
@@ -75,7 +85,7 @@ fun MiniKeyboardEffectPreview(
     val gradientBrush = remember(gradientColors, preset) {
         val cols = gradientColors?.takeIf { it.size >= 2 }
             ?: preset?.previewColors?.takeIf { it.size >= 2 }
-            ?: listOf(0xFF141824, 0xFF202638)
+            ?: listOf(0xFF0B0D21, 0xFF161B36)
         Brush.linearGradient(cols.map { Color(it) })
     }
 
@@ -91,25 +101,48 @@ fun MiniKeyboardEffectPreview(
         )
     }
 
-    val containerShape = RoundedCornerShape(12.dp)
+    val containerShape = RoundedCornerShape(14.dp)
 
     Box(
         modifier = modifier
             .clip(containerShape)
-            .background(Color(0xFF111319))
+            .background(activeKbTheme?.toDeckColor() ?: Color(0xFF1F2024))
             .border(
-                width = 0.9.dp,
-                color = when {
-                    touchEffect != TouchTypingEffect.NONE -> Color(touchEffect.primaryHex).copy(alpha = 0.55f)
-                    effect != RgbEffect.NORMAL_DEFAULT -> palette.colors.firstOrNull()?.copy(alpha = 0.55f)
-                        ?: Color.White.copy(alpha = 0.22f)
-                    else -> Color.White.copy(alpha = 0.16f)
+                width = 0.85.dp,
+                brush = when {
+                    activeKbTheme != null -> {
+                        val b = activeKbTheme.toBorderColor()
+                        val col = if (b.alpha > 0.02f) b else activeKbTheme.toAccentColor().copy(alpha = 0.7f)
+                        Brush.horizontalGradient(listOf(col, activeKbTheme.toAccentColor()))
+                    }
+                    touchEffect != TouchTypingEffect.NONE -> Brush.horizontalGradient(
+                        listOf(Color(touchEffect.primaryHex).copy(alpha = 0.72f), Color(touchEffect.secondaryHex).copy(alpha = 0.62f))
+                    )
+                    effect != RgbEffect.NORMAL_DEFAULT -> {
+                        val c0 = palette.colors.firstOrNull()?.copy(alpha = 0.7f) ?: Color(0xFF8B5CF6)
+                        val c1 = palette.colors.lastOrNull()?.copy(alpha = 0.65f) ?: Color(0xFF00E5FF)
+                        Brush.horizontalGradient(listOf(c0, c1))
+                    }
+                    else -> Brush.verticalGradient(
+                        listOf(Color(0xFF2D2E35), Color(0xFF222328))
+                    )
                 },
                 shape = containerShape
             )
     ) {
         if (hasBackdropArt) {
             when {
+                activeKbTheme != null -> {
+                    ThemeBuiltInPhotoBackdrop(
+                        theme = activeKbTheme,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(activeKbTheme.toDeckColor())
+                    )
+                }
                 customBitmap != null -> {
                     Image(
                         bitmap = customBitmap,
@@ -163,11 +196,13 @@ fun MiniKeyboardEffectPreview(
                 }
             }
 
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xFF070A12).copy(alpha = dimAlpha.coerceIn(0.12f, 0.72f)))
-            )
+            if (activeKbTheme == null) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0xFF060713).copy(alpha = dimAlpha.coerceIn(0.12f, 0.72f)))
+                )
+            }
         }
 
         Canvas(modifier = Modifier.fillMaxSize()) {
@@ -181,16 +216,20 @@ fun MiniKeyboardEffectPreview(
             val stripGap = if (showTopStrip) 2.5.dp.toPx() else 0f
 
             if (showTopStrip) {
-                val stripBg = if (hasBackdropArt) Color(0x52101420) else Color(0xFF191D26)
+                val stripBg = when {
+                    activeKbTheme != null -> activeKbTheme.toSpecialKeyColor().copy(alpha = 0.78f)
+                    hasBackdropArt -> Color(0x580B0D21)
+                    else -> Color(0xFF0B0D21)
+                }
                 drawRoundRect(
                     color = stripBg,
                     topLeft = Offset(padX, padY),
                     size = Size(innerW, stripHeight),
                     cornerRadius = CornerRadius(3.dp.toPx(), 3.dp.toPx())
                 )
-                // Mini accent pill inside toolbar strip
-                val accentBar = if (effect != RgbEffect.NORMAL_DEFAULT) {
-                    RgbLightingEngine.computeKeyColor(
+                val accentBar = when {
+                    activeKbTheme != null -> activeKbTheme.toAccentColor()
+                    effect != RgbEffect.NORMAL_DEFAULT -> RgbLightingEngine.computeKeyColor(
                         nx = 0.2f,
                         ny = 0.1f,
                         keyHash = 7,
@@ -200,13 +239,11 @@ fun MiniKeyboardEffectPreview(
                         isPressed = false,
                         keyLabel = ""
                     )
-                } else if (touchEffect != TouchTypingEffect.NONE) {
-                    Color(touchEffect.primaryHex)
-                } else {
-                    Color(0xFF00E5FF)
+                    touchEffect != TouchTypingEffect.NONE -> Color(touchEffect.primaryHex)
+                    else -> Color(0xFF9B5CFF)
                 }
                 drawRoundRect(
-                    color = accentBar.copy(alpha = 0.85f),
+                    color = accentBar.copy(alpha = 0.92f),
                     topLeft = Offset(padX + 4.dp.toPx(), padY + stripHeight * 0.25f),
                     size = Size((innerW * 0.18f).coerceAtLeast(10.dp.toPx()), stripHeight * 0.5f),
                     cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
@@ -219,14 +256,8 @@ fun MiniKeyboardEffectPreview(
             val keyGap = (innerW * 0.015f).coerceIn(1.2.dp.toPx(), 2.6.dp.toPx())
             val rowH = ((deckH - rowGap * 3f) / 4f).coerceAtLeast(2f)
             val keyRadius = CornerRadius(2.8.dp.toPx(), 2.8.dp.toPx())
-            val borderPx = 0.7.dp.toPx()
-            val shadowOffsetPx = 1.1.dp.toPx()
+            val borderPx = 0.8.dp.toPx()
 
-            // Authentic staggered QWERTY key weight rows:
-            // Row 0: 10 letter keys
-            // Row 1: staggered 9 letter keys (0.45f spacer left/right)
-            // Row 2: Shift(1.45) + 7 letters + Del(1.45)
-            // Row 3: ?123(1.35) + comma(0.85) + Spacebar(4.3) + period(0.85) + Enter(1.35)
             val rowSpecs = listOf(
                 listOf(1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f),
                 listOf(-0.45f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, 1f, -0.45f),
@@ -255,7 +286,6 @@ fun MiniKeyboardEffectPreview(
                     val ny = ((rowIdx + 0.5f) / 4f).coerceIn(0f, 1f)
 
                     val isEnterKey = rowIdx == 3 && visibleCol == visibleCount - 1
-                    val isSpaceKey = rowIdx == 3 && rawW >= 3f
                     val isModKey = (rowIdx == 2 && (visibleCol == 0 || visibleCol == visibleCount - 1)) ||
                         (rowIdx == 3 && visibleCol == 0)
 
@@ -290,53 +320,84 @@ fun MiniKeyboardEffectPreview(
                     val isTouchLit = touchCol.alpha > 0.08f
                     val hasAmbient = ambientCol.alpha > 0.06f
 
+                    val isGlassTheme = activeKbTheme?.isGlassEffect == true
+                    val useFrostedGlass = hasBackdropArt && (activeKbTheme == null || isGlassTheme)
+
                     val keyFill = when {
-                        isTouchLit -> touchCol.copy(alpha = (touchCol.alpha * 0.78f).coerceIn(0.32f, 0.94f))
-                        isEnterKey && !hasAmbient -> Color(0xFF4285F4).copy(alpha = if (hasBackdropArt) 0.85f else 0.95f)
-                        hasAmbient && hasBackdropArt -> ambientCol.copy(alpha = 0.34f)
-                        hasAmbient -> ambientCol.copy(alpha = 0.42f)
-                        hasBackdropArt && isSpaceKey -> Color(0x46161B26)
-                        hasBackdropArt && isModKey -> Color(0x52141822)
-                        hasBackdropArt -> Color(0x3D181C26)
-                        isSpaceKey -> Color(0xFF282C34)
-                        isModKey -> Color(0xFF1A1D24)
-                        else -> Color(0xFF232730)
+                        isTouchLit -> touchCol.copy(alpha = (touchCol.alpha * 0.88f).coerceIn(0.44f, 0.96f))
+                        activeKbTheme != null && isEnterKey -> activeKbTheme.toAccentColor()
+                        hasAmbient -> ambientCol.copy(alpha = if (useFrostedGlass) 0.36f else 0.44f)
+                        useFrostedGlass -> Color.Transparent
+                        activeKbTheme != null && isModKey -> activeKbTheme.toSpecialKeyColor()
+                        activeKbTheme != null -> activeKbTheme.toKeyColor()
+                        isEnterKey -> Color(0xFF5B9CF6)
+                        isModKey -> Color(0xFF2B2C30)
+                        else -> Color(0xFF36373B)
                     }
 
                     val keyBorder = when {
+                        !showKeyBorders -> Color.Transparent
                         isTouchLit -> touchCol
-                        hasAmbient -> ambientCol.copy(alpha = 0.92f)
-                        showKeyBorders && hasBackdropArt -> Color.White.copy(alpha = 0.30f)
-                        showKeyBorders -> Color.White.copy(alpha = 0.16f)
+                        useFrostedGlass -> Color(0x78E2E8F0)
+                        activeKbTheme != null -> activeKbTheme.toBorderColor()
+                        hasAmbient -> ambientCol.copy(alpha = 0.94f)
                         else -> Color.Transparent
                     }
 
                     val tl = Offset(cursorX, y)
                     val sz = Size(keyW, rowH)
 
-                    // Subtle Gboard keycap bottom drop shadow
-                    if (showKeyBorders || isTouchLit || hasAmbient || isSpaceKey || isEnterKey) {
+                    if (isEnterKey && !isTouchLit && !hasAmbient && (activeKbTheme == null || isGlassTheme)) {
                         drawRoundRect(
-                            color = Color.Black.copy(alpha = 0.34f),
-                            topLeft = Offset(tl.x, tl.y + shadowOffsetPx),
+                            brush = Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF5B9CF6), Color(0xFF4D90F2)),
+                                startX = tl.x,
+                                endX = tl.x + sz.width
+                            ),
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = CornerRadius(sz.height * 0.5f, sz.height * 0.5f)
+                        )
+                    } else if (useFrostedGlass && !isTouchLit && !hasAmbient && !isEnterKey) {
+                        drawRoundRect(
+                            brush = Brush.verticalGradient(
+                                colors = if (showKeyBorders) {
+                                    listOf(Color(0x471E2235), Color(0x33141826))
+                                } else {
+                                    listOf(Color(0x2B1E2235), Color(0x1C141826))
+                                },
+                                startY = tl.y,
+                                endY = tl.y + sz.height
+                            ),
+                            topLeft = tl,
                             size = sz,
                             cornerRadius = keyRadius
                         )
+                    } else if (keyFill != Color.Transparent) {
+                        val radius = if (isEnterKey) {
+                            CornerRadius(sz.height * 0.5f, sz.height * 0.5f)
+                        } else {
+                            keyRadius
+                        }
+                        drawRoundRect(
+                            color = keyFill,
+                            topLeft = tl,
+                            size = sz,
+                            cornerRadius = radius
+                        )
                     }
 
-                    drawRoundRect(
-                        color = keyFill,
-                        topLeft = tl,
-                        size = sz,
-                        cornerRadius = keyRadius
-                    )
-
-                    if (keyBorder != Color.Transparent) {
+                    if (keyBorder != Color.Transparent && keyBorder.alpha > 0.01f) {
+                        val strokeRadius = if (isEnterKey && !isTouchLit && !hasAmbient) {
+                            CornerRadius(sz.height * 0.5f, sz.height * 0.5f)
+                        } else {
+                            keyRadius
+                        }
                         drawRoundRect(
                             color = keyBorder,
                             topLeft = tl,
                             size = sz,
-                            cornerRadius = keyRadius,
+                            cornerRadius = strokeRadius,
                             style = Stroke(width = if (isTouchLit) borderPx * 1.35f else borderPx)
                         )
                     }
@@ -348,3 +409,4 @@ fun MiniKeyboardEffectPreview(
         }
     }
 }
+

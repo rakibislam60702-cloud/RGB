@@ -1,0 +1,201 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+
+    function isValidUserProfileFields(data, userId) {
+      return data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'email',
+          'photoUrl',
+          'rkId',
+          'deviceName',
+          'appVersion',
+          'totalAdsWatched',
+          'adVerifiedStatus',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid == userId
+        && data.displayName is string && data.displayName.size() <= 120
+        && data.email is string && data.email.size() <= 160
+        && data.photoUrl is string && data.photoUrl.size() <= 512
+        && data.rkId is string && data.rkId.size() >= 1 && data.rkId.size() <= 64
+        && data.deviceName is string && data.deviceName.size() <= 120
+        && data.appVersion is string && data.appVersion.size() >= 1 && data.appVersion.size() <= 32
+        && data.totalAdsWatched is int && data.totalAdsWatched >= 0 && data.totalAdsWatched <= 100000
+        && data.adVerifiedStatus in ['verified', 'active', 'pending'];
+    }
+
+    function isValidUserCreate(data, userId) {
+      return isValidUserProfileFields(data, userId)
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isValidUserUpdate(data, oldData, userId) {
+      return isValidUserProfileFields(data, userId)
+        && data.uid == oldData.uid
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isValidCategoryId(cat) {
+      return cat in [
+        'AI_FEATURE',
+        'ROMANCE_BENGALI',
+        'TOUCH_EFFECT',
+        'MARKED_ANIMATION',
+        'THEME_COMBO',
+        'STATIC_BANNER',
+        'CLOUD_ANIMATION'
+      ];
+    }
+
+    function isValidFeatureUnlockFields(data, userId, categoryId) {
+      return data.keys().hasOnly([
+          'userId',
+          'categoryId',
+          'adsWatched',
+          'adsRequired',
+          'durationDays',
+          'unlockStatus',
+          'unlockedAtMs',
+          'expiresAtMs',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId == userId
+        && data.categoryId == categoryId
+        && isValidCategoryId(data.categoryId)
+        && data.adsWatched is int && data.adsWatched >= 0 && data.adsWatched <= 1000
+        && data.adsRequired is int && data.adsRequired >= 1 && data.adsRequired <= 20
+        && data.durationDays is int && data.durationDays >= 1 && data.durationDays <= 365
+        && data.unlockStatus in ['LOCKED', 'IN_PROGRESS', 'UNLOCKED']
+        && data.unlockedAtMs is int && data.unlockedAtMs >= 0
+        && data.expiresAtMs is int && data.expiresAtMs >= 0;
+    }
+
+    function isValidFeatureUnlockCreate(data, userId, categoryId) {
+      return isValidFeatureUnlockFields(data, userId, categoryId)
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isValidFeatureUnlockUpdate(data, oldData, userId, categoryId) {
+      return isValidFeatureUnlockFields(data, userId, categoryId)
+        && data.userId == oldData.userId
+        && data.categoryId == oldData.categoryId
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isValidPrefFields(data, userId) {
+      return data.keys().hasOnly([
+          'userId',
+          'activeLanguageId',
+          'effectId',
+          'touchEffectId',
+          'paletteId',
+          'showKeyBorders',
+          'soundProfileId',
+          'soundVolumePercent',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId == userId
+        && data.activeLanguageId is string && data.activeLanguageId.size() >= 1 && data.activeLanguageId.size() <= 32
+        && data.effectId is string && data.effectId.size() >= 1 && data.effectId.size() <= 64
+        && data.touchEffectId is string && data.touchEffectId.size() >= 1 && data.touchEffectId.size() <= 64
+        && data.paletteId is string && data.paletteId.size() >= 1 && data.paletteId.size() <= 64
+        && data.showKeyBorders is bool
+        && data.soundProfileId is string && data.soundProfileId.size() >= 1 && data.soundProfileId.size() <= 64
+        && data.soundVolumePercent is int && data.soundVolumePercent >= 0 && data.soundVolumePercent <= 100;
+    }
+
+    function isValidPrefCreate(data, userId) {
+      return isValidPrefFields(data, userId)
+        && data.createdAt is timestamp
+        && data.createdAt <= request.time
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    function isValidPrefUpdate(data, oldData, userId) {
+      return isValidPrefFields(data, userId)
+        && data.userId == oldData.userId
+        && data.createdAt == oldData.createdAt
+        && data.updatedAt is timestamp
+        && data.updatedAt <= request.time;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Read-only global remote config document (never listable or client-writable)
+    match /app_control/{docId} {
+      allow get: if isAuthenticated();
+      allow list: if false;
+      allow write: if false;
+    }
+
+    // User cloud profile + subcollections strictly isolated per authenticated owner
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserCreate(incoming(), userId);
+      allow update: if isOwner(userId) && isValidUserUpdate(incoming(), existing(), userId);
+      allow delete: if false;
+
+      match /feature_unlocks/{categoryId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidFeatureUnlockCreate(incoming(), userId, categoryId);
+        allow update: if isOwner(userId) && isValidFeatureUnlockUpdate(incoming(), existing(), userId, categoryId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /keyboard_preferences/{prefId} {
+        allow get, list: if isOwner(userId);
+        allow create: if isOwner(userId) && isValidPrefCreate(incoming(), userId);
+        allow update: if isOwner(userId) && isValidPrefUpdate(incoming(), existing(), userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    // Default deny fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

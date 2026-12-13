@@ -7,24 +7,29 @@ import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.graphics.LinearGradient
+import android.graphics.Paint
 import android.graphics.PorterDuff
 import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.inputmethodservice.InputMethodService
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
-import android.telecom.TelecomManager
-import android.telephony.PhoneStateListener
-import android.telephony.TelephonyCallback
-import android.telephony.TelephonyManager
 import android.text.InputType
+import android.text.Spannable
+import android.text.SpannableStringBuilder
 import android.text.TextUtils
+import android.text.style.BackgroundColorSpan
+import android.text.style.ForegroundColorSpan
+import android.text.style.StyleSpan
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -32,14 +37,16 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
-import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
 import android.widget.BaseAdapter
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.GridView
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
+import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
@@ -51,24 +58,44 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.example.data.ClipboardHistoryManager
 import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
+import com.example.data.KeyboardMonetizationEngine
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.LanguagePackManager
 import com.example.data.LicenseUiState
+import com.example.data.MonetizationKeys
 import com.example.data.ScreenshotClip
+import com.example.data.SectionCategory
 import com.example.data.TrialLicenseManager
+import com.example.emoji.EmojiCompatHelper
+import com.example.emoji.EmojiUsageManager
+import com.example.engine.AndroidSpellCheckerBridge
+import com.example.engine.BanglaRomanShayariCatalog
 import com.example.engine.BengaliTransliterator
-import com.example.engine.FontLanguageMode
+import com.example.engine.DualShayariEntry
+import com.example.engine.LanguageDetector
+import com.example.engine.MultilingualSuggestionEngine
 import com.example.engine.GeneratedShayariResult
-import com.example.engine.KeyboardFontOption
 import com.example.engine.MechanicalFeedbackEngine
 import com.example.engine.OnlineVoiceTypingController
+import com.example.engine.PremiumStickerCatalog
+import com.example.engine.PremiumStickerCategory
+import com.example.engine.PremiumStickerItem
+import com.example.engine.PremiumStickerPrefs
 import com.example.engine.RgbStickerGenerator
 import com.example.engine.RgbStickerStyle
+import com.example.engine.StickerGalleryFilter
 import com.example.engine.ShayariCategory
+import com.example.engine.ShayariVariation
 import com.example.engine.ShayariVault
+import com.example.engine.SocialStickerCatalog
+import com.example.engine.SmartDeletionTracker
 import com.example.engine.SmartWordPredictor
+import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.StylishFontEngine
+import com.example.ime.ImeKeyboardSettingsController
+import com.example.keyboard.SpacebarPrecisionCursorEngine
 import com.example.model.EmojiCatalog
+import com.example.model.EmojiSkinTone
 import com.example.model.KeyboardHeightPreset
 import com.example.model.KeyboardSettings
 import com.example.model.LanguageCatalog
@@ -76,6 +103,9 @@ import com.example.model.RgbEffect
 import com.example.model.TouchTypingEffect
 import com.example.rgbkeyboard.RgbKeyboardView
 import com.example.security.AntiTamperGuard
+import com.example.ui.components.SmartClipPopupCandidate
+import com.example.ui.components.buildSmartClipPopupCandidate
+import com.example.ui.views.SpacebarZoomLoupeView
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -105,19 +135,75 @@ class RgbKeyboardService : InputMethodService() {
     private lateinit var clipboardManager: ClipboardHistoryManager
     private lateinit var feedbackEngine: MechanicalFeedbackEngine
     private lateinit var voiceController: OnlineVoiceTypingController
+    private val monetizationEngine: KeyboardMonetizationEngine by lazy {
+        KeyboardMonetizationEngine.getInstance(applicationContext)
+    }
 
-    private var callBannerBar: View? = null
-    private var tvCallStatus: TextView? = null
-    private var btnCallReceive: TextView? = null
-    private var btnCallEnd: TextView? = null
-    private var currentCallState: Int = TelephonyManager.CALL_STATE_IDLE
-    private var callOffhookStartMs: Long = 0L
-    private var callListenerRegistered: Boolean = false
-    private var telephonyCallbackObj: Any? = null
-    @Suppress("DEPRECATION")
-    private var legacyPhoneStateListener: PhoneStateListener? = null
+    private fun isServiceEffectiveVip(state: LicenseUiState = currentLicenseState): Boolean {
+        return state.isPaidOrAdminVip || monetizationEngine.isUserVip()
+    }
 
+    private fun isBanglishAllowed(state: LicenseUiState = currentLicenseState): Boolean {
+        val vip = isServiceEffectiveVip(state)
+        return state.isBanglishUnlocked ||
+            vip ||
+            monetizationEngine.isSectionItemUnlocked(
+                uniqueItemId = MonetizationKeys.BANGLISH_ITEM_ID,
+                category = SectionCategory.ROMANCE_BENGALI,
+                isVip = vip
+            )
+    }
+
+    private fun isAiHubAllowed(state: LicenseUiState = currentLicenseState): Boolean {
+        val vip = isServiceEffectiveVip(state)
+        return state.isAiHubUnlocked ||
+            vip ||
+            monetizationEngine.isSectionItemUnlocked(
+                uniqueItemId = MonetizationKeys.AI_HUB_ITEM_ID,
+                category = SectionCategory.AI_FEATURE,
+                isVip = vip
+            )
+    }
+
+    private fun isRgbEffectAllowed(effect: RgbEffect, state: LicenseUiState = currentLicenseState): Boolean {
+        if (effect == RgbEffect.NORMAL_DEFAULT) return true
+        val vip = isServiceEffectiveVip(state)
+        return state.isThemeItemUnlocked(effect.id, isPermanentlyFree = !effect.isVipEffect) ||
+            vip ||
+            monetizationEngine.isSectionItemUnlocked(
+                uniqueItemId = MonetizationKeys.rgbEffectKey(effect),
+                category = SectionCategory.RGB_EFFECT,
+                isVip = vip
+            )
+    }
+
+    private fun isTouchEffectAllowed(fx: TouchTypingEffect, state: LicenseUiState = currentLicenseState): Boolean {
+        if (fx == TouchTypingEffect.NONE) return true
+        val vip = isServiceEffectiveVip(state)
+        return state.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect) ||
+            vip ||
+            monetizationEngine.isSectionItemUnlocked(
+                uniqueItemId = MonetizationKeys.touchEffectKey(fx),
+                category = MonetizationKeys.touchEffectCategory(fx),
+                isVip = vip
+            )
+    }
+
+    private fun isThemeItemAllowed(itemId: String, state: LicenseUiState = currentLicenseState): Boolean {
+        val vip = isServiceEffectiveVip(state)
+        return state.isThemeItemUnlocked(itemId, isPermanentlyFree = false) ||
+            vip ||
+            monetizationEngine.isSectionItemUnlocked(
+                uniqueItemId = itemId,
+                category = MonetizationKeys.bannerPresetCategory(itemId),
+                isVip = vip
+            )
+    }
+
+    private var imeKeyboardContainer: View? = null
+    private var topBarScroll: HorizontalScrollView? = null
     private var topBar: View? = null
+    private var voiceCapsuleOverlay: com.example.ui.views.NeonVoiceCapsuleOverlayView? = null
     private var tvBrandSignature: TextView? = null
     private var voiceBar: View? = null
     private var tvVoiceLangBadge: TextView? = null
@@ -127,17 +213,26 @@ class RgbKeyboardService : InputMethodService() {
     private var tvAiTopicDraft: TextView? = null
     private var btnAiTopicGenerateNow: TextView? = null
     private var btnAiTopicCancel: TextView? = null
+    private var stickerSearchTypingBar: View? = null
+    private var tvStickerSearchDraft: TextView? = null
+    private var btnStickerSearchDone: TextView? = null
+    private var btnStickerSearchCancel: TextView? = null
+    private var emojiSearchTypingBar: View? = null
+    private var tvEmojiSearchDraft: TextView? = null
+    private var btnEmojiSearchDone: TextView? = null
+    private var btnEmojiSearchCancel: TextView? = null
+    private var suggestionRowContainer: View? = null
     private var suggestionBar: HorizontalScrollView? = null
     private var suggestionContainer: LinearLayout? = null
+    private var btnInlineAllClear: View? = null
 
     private var keyboardView: RgbKeyboardView? = null
+    private var floatingAllClearPopup: View? = null
     private var trialLockPanel: View? = null
     private var tvImeLockDeviceId: TextView? = null
     private var clipboardPanel: View? = null
     private var clipboardContainer: LinearLayout? = null
     private var tvClipboardEmpty: TextView? = null
-    private var stylishFontPanel: View? = null
-    private var stylishFontContainer: LinearLayout? = null
     private var aiHubPanel: View? = null
     private var tvAiTopicBox: TextView? = null
     private var btnAiGenerate: TextView? = null
@@ -149,36 +244,86 @@ class RgbKeyboardService : InputMethodService() {
 
     private var stickerPanel: View? = null
     private var tvStickerPhrasePreview: TextView? = null
+    private var stickerSearchTrigger: View? = null
+    private var tvStickerSearchLabel: TextView? = null
+    private var btnStickerSearchClear: TextView? = null
+    private var btnStickerAdd: TextView? = null
+    private var stickerCategoryTabs: LinearLayout? = null
+    private var stickerGridView: GridView? = null
+    private var tvStickerEmpty: TextView? = null
+    private var stickerCustomScroll: View? = null
     private var stickerStyleGridContainer: LinearLayout? = null
+    private var stickerPreviewOverlay: View? = null
+    private var ivStickerPreview: ImageView? = null
+    private var tvStickerPreviewTitle: TextView? = null
+    private var tvStickerPreviewSubtitle: TextView? = null
+    private var btnStickerPreviewFav: TextView? = null
+    private var btnStickerPreviewSend: TextView? = null
+    private var btnStickerPreviewClose: TextView? = null
+    private var stickerGridAdapter: StickerPickerGridAdapter? = null
     private var stickerPulseAnimator: ValueAnimator? = null
     private val stickerCardViews = mutableListOf<View>()
     private var pendingStickerPhrase: String = ""
+    private var activeStickerFilter: StickerGalleryFilter = StickerGalleryFilter.ALL
+    private var stickerSearchQuery: String = ""
+    private var isStickerSearchTypingMode: Boolean = false
+    private var previewingStickerItem: PremiumStickerItem? = null
+    private var selectedStickerStyle: RgbStickerStyle = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
+    private var stickerOpenedFromToolbar: Boolean = false
+    private var stickerPhraseFromEditor: Boolean = false
 
     private var emojiPanel: View? = null
+    private var emojiSearchTrigger: View? = null
+    private var tvEmojiSearchLabel: TextView? = null
+    private var btnEmojiSearchClear: TextView? = null
+    private var btnEmojiSkinTone: TextView? = null
+    private var emojiSkinToneBar: View? = null
+    private var emojiSkinToneContainer: LinearLayout? = null
+    private var emojiCategoryScroll: HorizontalScrollView? = null
     private var emojiCategoryTabs: LinearLayout? = null
-    private var emojiGridView: GridView? = null
+    private var emojiGridScroll: ScrollView? = null
+    private var emojiSectionsContainer: LinearLayout? = null
+    private var tvEmojiEmpty: TextView? = null
     private var tvEmojiCategoryTitle: TextView? = null
     private var btnEmojiClose: Button? = null
     private var btnEmojiBackspace: Button? = null
-    private var emojiGridAdapter: EmojiGridAdapter? = null
-    private var selectedEmojiCategoryIndex: Int = 0
+    private var selectedEmojiTabIndex: Int = 1
+    private var emojiSearchQuery: String = ""
+    private var isEmojiSearchTypingMode: Boolean = false
+    private var isEmojiSkinToneBarExpanded: Boolean = false
+    private val emojiSupportPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 36f }
+    private lateinit var emojiUsageManager: EmojiUsageManager
     private var isEmojiBackspaceRepeating: Boolean = false
 
-    private var btnEmoji: TextView? = null
-    private var btnClipboard: TextView? = null
-    private var btnStylishFonts: TextView? = null
+    private var keyboardSettingsPanel: View? = null
+    private var imeKbSettingsScroll: ScrollView? = null
+    private var imeKbSettingsContainer: LinearLayout? = null
+    private var imeKeyboardSettingsController: ImeKeyboardSettingsController? = null
+
+    private var btnEmoji: ImageButton? = null
+    private var btnSticker: ImageButton? = null
+    private var btnClipboard: ImageButton? = null
     private var btnMic: ImageButton? = null
-    private var btnKeyboardSettings: TextView? = null
+    private var btnKeyboardSettings: ImageButton? = null
     private var btnAiHub: TextView? = null
+    private var smartClipPopup: View? = null
+    private var smartClipThumbContainer: View? = null
+    private var ivSmartClipIcon: ImageView? = null
+    private var tvSmartClipFallbackBadge: TextView? = null
+    private var tvSmartClipLabel: TextView? = null
+    private var cursorZoomLoupe: SpacebarZoomLoupeView? = null
     private var isTypingWindowVisible: Boolean = false
-    private var lastKeyboardCallAcceptMs: Long = 0L
 
     private var currentSettings: KeyboardSettings = KeyboardSettings()
     private var currentPhotoTheme: CustomPhotoTheme = CustomPhotoTheme()
     private var currentLicenseState: LicenseUiState = LicenseUiState()
     private var activeOverlay: OverlayMode = OverlayMode.NONE
-    private var fontPanelLanguageMode: FontLanguageMode? = null
     private var selectedAiCategory: ShayariCategory = ShayariCategory.ROMANTIC
+    private var selectedDualSectionId: String = BanglaRomanShayariCatalog.sections.first().id
+    private var useQuickReplyTab: Boolean = false
+    private var useRomanizedShayari: Boolean = false
+    private var hasManualScriptToggle: Boolean = false
+    private var dualShayariVisibleLimit: Int = 30
     private var generatedAiResult: GeneratedShayariResult? = null
     private var expandedShayariIndex: Int? = null
     private var aiTopicDraft: String = ""
@@ -199,8 +344,8 @@ class RgbKeyboardService : InputMethodService() {
     // Zero-lag typing caches & background jobs
     private var lastVipSyncMs: Long = 0L
     private var suggestionJob: Job? = null
+    private var spellCheckerBridge: AndroidSpellCheckerBridge? = null
     private var lastRenderedSuggestions: List<String> = emptyList()
-    private var lastRenderedStickerPhrase: String = ""
     private var lastRenderedVipState: Boolean? = null
     private var lastRenderedSmartEnabled: Boolean? = null
     private var lastRenderedBanglaChipLabel: String = ""
@@ -209,22 +354,39 @@ class RgbKeyboardService : InputMethodService() {
     private var lastRenderedScreenshotUri: String = ""
     private var lastRenderedFreshPasteClip: String = ""
     private var lastRenderedSuggestedEmojis: List<String> = emptyList()
+    private var lastRenderedUndoText: String = ""
+    private var activeSmartClipCandidate: SmartClipPopupCandidate? = null
+    private val dismissedSmartClipKeys = linkedSetOf<String>()
+    private var screenshotThumbCacheUri: String? = null
+    private var screenshotThumbCacheBitmap: Bitmap? = null
+    private var isSpaceCursorLoupeActive: Boolean = false
+    private var isCursorLoupeShownOrEntering: Boolean = false
+    private var lastSpaceCursorDragOffsetX: Float = 0f
+    private val spaceCursorEngine = SpacebarPrecisionCursorEngine()
+    private var spaceCursorWindowStart: Int = 0
+    private var spaceCursorUsesExtractedSelection: Boolean = false
+    private var spaceCursorLastAppliedWindowOffset: Int = 0
+    private var spaceCursorFallbackLastOffset: Int = 0
 
-    private fun activeFontId(): String {
-        return if (currentLicenseState.isStylishFontsUnlocked) {
-            StylishFontEngine.activeFontId(currentSettings)
-        } else {
-            StylishFontEngine.defaultFontIdForLanguage(currentSettings.activeLanguageId)
-        }
+    private val smartDeletionTracker = SmartDeletionTracker()
+    private val emojiBackspaceTapDetector = BackspaceDoubleTapDetector()
+
+    private val autoHideAllClearRunnable = Runnable {
+        dismissAllClearPopup()
     }
 
-    private enum class OverlayMode { NONE, CLIPBOARD, FONTS, EMOJI, STICKER_SELECTOR, AI_HUB }
+    private fun activeFontId(): String {
+        return StylishFontEngine.defaultFontIdForLanguage(currentSettings.activeLanguageId)
+    }
+
+    private enum class OverlayMode { NONE, CLIPBOARD, EMOJI, STICKER_SELECTOR, AI_HUB, SETTINGS }
 
     private val emojiBackspaceRepeatRunnable = object : Runnable {
         override fun run() {
             if (!isEmojiBackspaceRepeating) return
             val heldMs = SystemClock.uptimeMillis() - emojiBackspaceHoldStartMs
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            emojiBackspaceTapDetector.onBackspaceHoldRepeat()
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
             if (heldMs >= BACKSPACE_WORD_ACCEL_MS) {
                 handleDeletePreviousWord()
                 uiHandler.postDelayed(this, BACKSPACE_WORD_INTERVAL_MS)
@@ -244,21 +406,6 @@ class RgbKeyboardService : InputMethodService() {
         }
     }
 
-    private val callTimerRunnable = object : Runnable {
-        override fun run() {
-            if (currentCallState == TelephonyManager.CALL_STATE_OFFHOOK &&
-                isInputViewShown &&
-                currentLicenseState.isCallBarUnlocked
-            ) {
-                val elapsedSec = ((SystemClock.elapsedRealtime() - callOffhookStartMs) / 1000L).coerceAtLeast(0L)
-                val mins = elapsedSec / 60L
-                val secs = elapsedSec % 60L
-                tvCallStatus?.text = String.format(java.util.Locale.US, "📞 Active Call • %02d:%02d", mins, secs)
-                uiHandler.postDelayed(this, 1000L)
-            }
-        }
-    }
-
     override fun onCreate() {
         super.onCreate()
         runCatching { AntiTamperGuard.verifyOrTerminate(this) }
@@ -269,13 +416,21 @@ class RgbKeyboardService : InputMethodService() {
             trialLicenseManager = TrialLicenseManager.getInstance(applicationContext)
             clipboardManager = ClipboardHistoryManager.getInstance(applicationContext)
             feedbackEngine = MechanicalFeedbackEngine(applicationContext)
+            EmojiCompatHelper.ensureInitialized(applicationContext)
+            emojiUsageManager = EmojiUsageManager.getInstance(applicationContext)
             currentSettings = runCatching { preferencesRepository.getCachedSettingsSnapshot() }.getOrElse { KeyboardSettings() }
             currentPhotoTheme = runCatching { customBackgroundManager.reloadFromPrefs() }.getOrElse { CustomPhotoTheme() }
             currentLicenseState = runCatching { trialLicenseManager.refreshState() }.getOrElse { LicenseUiState() }
+            runCatching { PremiumStickerPrefs.ensureLoaded(applicationContext) }
 
             bengaliTypeface = runCatching {
                 ResourcesCompat.getFont(applicationContext, R.font.noto_sans_bengali)
             }.getOrNull()
+            runCatching {
+                spellCheckerBridge = AndroidSpellCheckerBridge(applicationContext) {
+                    uiHandler.post { refreshSuggestions() }
+                }.apply { attach(java.util.Locale.ENGLISH) }
+            }
         }.onFailure {
             com.example.security.StartupRecoveryTracker.recordRecovery(
                 component = "Keyboard Service",
@@ -325,22 +480,37 @@ class RgbKeyboardService : InputMethodService() {
                     hasActiveVoiceComposing = false
                     clearBanglishBuffer(finishComposing = false)
                     val langId = currentSettings.activeLanguageId
-                    val cleanSpoken = if (langId == LanguageCatalog.BANGLISH_ID &&
+                    val rawSpoken = if (langId == LanguageCatalog.BANGLISH_ID &&
                         BengaliTransliterator.containsBengaliScript(spokenText)
                     ) {
                         BengaliTransliterator.transliterate(spokenText, capitalizeSentences = true)
                     } else {
                         spokenText
+                    }.trim()
+                    val cleanSpoken = if (currentSettings.voiceAutoPunctuation) {
+                        if (rawSpoken.isNotEmpty() && rawSpoken.last() !in charArrayOf('.', '!', '?', '।', ',', ';', ':')) {
+                            val punct = if (langId == "bn" || langId == "hi") "।" else "."
+                            "$rawSpoken$punct"
+                        } else {
+                            rawSpoken
+                        }
+                    } else {
+                        rawSpoken.trimEnd('.', '।', ',', ';', ':')
                     }
-                    serviceScope.launch(Dispatchers.Default) {
-                        SmartWordPredictor.learnFromCompletedInput(
-                            applicationContext,
-                            cleanSpoken,
-                            langId
-                        )
+                    if (cleanSpoken.isNotEmpty()) {
+                        serviceScope.launch(Dispatchers.Default) {
+                            SmartWordPredictor.learnFromCompletedInput(
+                                applicationContext,
+                                cleanSpoken,
+                                langId
+                            )
+                        }
+                        handleCommitText("$cleanSpoken ")
                     }
-                    handleCommitText("$cleanSpoken ")
                 }
+            },
+            onAudioAmplitudeChanged = { amplitude ->
+                voiceCapsuleOverlay?.updateAudioAmplitude(amplitude)
             }
         )
 
@@ -353,6 +523,21 @@ class RgbKeyboardService : InputMethodService() {
                 preferencesRepository.settingsFlow.collect { latest ->
                     currentSettings = latest
                     applySettingsToViews(latest)
+                }
+            }
+        }
+
+        if (::emojiUsageManager.isInitialized) {
+            serviceScope.launch {
+                runCatching {
+                    emojiUsageManager.usageState.collect {
+                        if (activeOverlay == OverlayMode.EMOJI && selectedEmojiTabIndex == 0 && emojiSearchQuery.isBlank()) {
+                            renderEmojiSections(scrollToTop = false)
+                        }
+                        if (activeOverlay == OverlayMode.SETTINGS) {
+                            imeKeyboardSettingsController?.render(currentSettings)
+                        }
+                    }
                 }
             }
         }
@@ -407,29 +592,32 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
         }
-
-        runCatching { registerCallStateListenerIfPermitted() }
     }
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onCreateInputView(): View {
         val root = layoutInflater.inflate(R.layout.keyboard_view, null)
 
-        callBannerBar = root.findViewById(R.id.callBannerBar)
-        tvCallStatus = root.findViewById(R.id.tvCallStatus)
-        btnCallReceive = root.findViewById(R.id.btnCallReceive)
-        btnCallEnd = root.findViewById(R.id.btnCallEnd)
-        styleCallBannerBar()
-        btnCallReceive?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            answerIncomingCall()
-        }
-        btnCallEnd?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            endActiveCall()
-        }
-
+        imeKeyboardContainer = root.findViewById(R.id.imeKeyboardContainer)
+        topBarScroll = root.findViewById(R.id.topBarScroll)
         topBar = root.findViewById(R.id.topBar)
+        topBar?.visibility = View.VISIBLE
+        styleTopToolbar(topBar)
+        topBarScroll?.setOnScrollChangeListener { _, _, _, _, _ ->
+            syncVoiceCapsuleMicAnchor()
+        }
+        voiceCapsuleOverlay = root.findViewById(R.id.voiceCapsuleOverlay)
+        voiceCapsuleOverlay?.onExpansionProgressListener = { progress ->
+            topBar?.alpha = (1f - progress * 1.65f).coerceIn(0f, 1f)
+            topBar?.translationX = 0f
+        }
+        voiceCapsuleOverlay?.onToggleVoiceClick = {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            stopVoiceTyping()
+        }
+        topBar?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            syncVoiceCapsuleMicAnchor()
+        }
         tvBrandSignature = root.findViewById(R.id.tvBrandSignature)
         styleBrandSignatureBadge(tvBrandSignature)
         voiceBar = root.findViewById(R.id.voiceBar)
@@ -440,14 +628,32 @@ class RgbKeyboardService : InputMethodService() {
         tvAiTopicDraft = root.findViewById(R.id.tvAiTopicDraft)
         btnAiTopicGenerateNow = root.findViewById(R.id.btnAiTopicGenerateNow)
         btnAiTopicCancel = root.findViewById(R.id.btnAiTopicCancel)
+        stickerSearchTypingBar = root.findViewById(R.id.stickerSearchTypingBar)
+        tvStickerSearchDraft = root.findViewById(R.id.tvStickerSearchDraft)
+        btnStickerSearchDone = root.findViewById(R.id.btnStickerSearchDone)
+        btnStickerSearchCancel = root.findViewById(R.id.btnStickerSearchCancel)
+        emojiSearchTypingBar = root.findViewById(R.id.emojiSearchTypingBar)
+        tvEmojiSearchDraft = root.findViewById(R.id.tvEmojiSearchDraft)
+        btnEmojiSearchDone = root.findViewById(R.id.btnEmojiSearchDone)
+        btnEmojiSearchCancel = root.findViewById(R.id.btnEmojiSearchCancel)
+        suggestionRowContainer = root.findViewById(R.id.suggestionRowContainer)
         suggestionBar = root.findViewById(R.id.suggestionBar)
         suggestionContainer = root.findViewById(R.id.suggestionContainer)
+        btnInlineAllClear = root.findViewById(R.id.btnInlineAllClear)
+        styleAllClearPill(btnInlineAllClear)
+        btnInlineAllClear?.visibility = View.GONE
+        btnInlineAllClear?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            handleClearAllInputText()
+        }
         styleVoiceStatusBar()
         styleAiTopicTypingBar()
+        styleStickerSearchTypingBar()
+        styleEmojiSearchTypingBar()
 
         btnEmoji = root.findViewById(R.id.btnEmoji)
+        btnSticker = root.findViewById(R.id.btnSticker)
         btnClipboard = root.findViewById(R.id.btnClipboard)
-        btnStylishFonts = root.findViewById(R.id.btnStylishFonts)
         btnMic = root.findViewById(R.id.btnMic)
         btnKeyboardSettings = root.findViewById(R.id.btnKeyboardSettings)
         btnAiHub = root.findViewById(R.id.btnAiHub)
@@ -458,7 +664,10 @@ class RgbKeyboardService : InputMethodService() {
         }
         btnKeyboardSettings?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            handleOpenSettings()
+            isAiTopicTypingMode = false
+            isStickerSearchTypingMode = false
+            isEmojiSearchTypingMode = false
+            setOverlay(if (activeOverlay == OverlayMode.SETTINGS) OverlayMode.NONE else OverlayMode.SETTINGS)
         }
 
         clipboardPanel = root.findViewById(R.id.clipboardPanel)
@@ -466,10 +675,6 @@ class RgbKeyboardService : InputMethodService() {
         tvClipboardEmpty = root.findViewById(R.id.tvClipboardEmpty)
         val btnClipboardClear: Button? = root.findViewById(R.id.btnClipboardClear)
         val btnClipboardClose: Button? = root.findViewById(R.id.btnClipboardClose)
-
-        stylishFontPanel = root.findViewById(R.id.stylishFontPanel)
-        stylishFontContainer = root.findViewById(R.id.stylishFontContainer)
-        val btnFontsClose: Button? = root.findViewById(R.id.btnFontsClose)
 
         aiHubPanel = root.findViewById(R.id.aiHubPanel)
         tvAiTopicBox = root.findViewById(R.id.tvAiTopicBox)
@@ -483,22 +688,172 @@ class RgbKeyboardService : InputMethodService() {
 
         stickerPanel = root.findViewById(R.id.stickerPanel)
         tvStickerPhrasePreview = root.findViewById(R.id.tvStickerPhrasePreview)
+        stickerSearchTrigger = root.findViewById(R.id.stickerSearchTrigger)
+        tvStickerSearchLabel = root.findViewById(R.id.tvStickerSearchLabel)
+        btnStickerSearchClear = root.findViewById(R.id.btnStickerSearchClear)
+        btnStickerAdd = root.findViewById(R.id.btnStickerAdd)
+        stickerCategoryTabs = root.findViewById(R.id.stickerCategoryTabs)
+        stickerGridView = root.findViewById(R.id.stickerGridView)
+        tvStickerEmpty = root.findViewById(R.id.tvStickerEmpty)
+        stickerCustomScroll = root.findViewById(R.id.stickerCustomScroll)
         stickerStyleGridContainer = root.findViewById(R.id.stickerStyleGridContainer)
+        stickerPreviewOverlay = root.findViewById(R.id.stickerPreviewOverlay)
+        ivStickerPreview = root.findViewById(R.id.ivStickerPreview)
+        tvStickerPreviewTitle = root.findViewById(R.id.tvStickerPreviewTitle)
+        tvStickerPreviewSubtitle = root.findViewById(R.id.tvStickerPreviewSubtitle)
+        btnStickerPreviewFav = root.findViewById(R.id.btnStickerPreviewFav)
+        btnStickerPreviewSend = root.findViewById(R.id.btnStickerPreviewSend)
+        btnStickerPreviewClose = root.findViewById(R.id.btnStickerPreviewClose)
+        styleStickerAddButton(btnStickerAdd)
+        styleStickerSearchTrigger()
+        styleStickerPreviewOverlay()
+        stickerSearchTrigger?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            enterStickerSearchTypingMode()
+        }
+        btnStickerSearchClear?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            stickerSearchQuery = ""
+            refreshStickerSearchDraftViews()
+            populateStickerStyleSelector(scrollToTop = true)
+        }
+        btnStickerSearchDone?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isStickerSearchTypingMode = false
+            populateStickerStyleSelector(scrollToTop = true)
+            setOverlay(OverlayMode.STICKER_SELECTOR)
+        }
+        btnStickerSearchCancel?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isStickerSearchTypingMode = false
+            setOverlay(OverlayMode.STICKER_SELECTOR)
+        }
+        btnStickerAdd?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            launchCustomStickerPicker()
+        }
         val btnStickerClose: Button? = root.findViewById(R.id.btnStickerClose)
         btnStickerClose?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            closeStickerPreviewOverlay()
             setOverlay(OverlayMode.NONE)
+        }
+        btnStickerPreviewClose?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            closeStickerPreviewOverlay()
+        }
+        btnStickerPreviewFav?.setOnClickListener {
+            val target = previewingStickerItem ?: return@setOnClickListener
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            togglePremiumStickerFavorite(target)
+            updateStickerPreviewOverlayFavoriteButton(target)
+        }
+        btnStickerPreviewSend?.setOnClickListener {
+            val target = previewingStickerItem ?: return@setOnClickListener
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+            sendPremiumSticker(target)
         }
 
         emojiPanel = root.findViewById(R.id.emojiPanel)
+        emojiSearchTrigger = root.findViewById(R.id.emojiSearchTrigger)
+        tvEmojiSearchLabel = root.findViewById(R.id.tvEmojiSearchLabel)
+        btnEmojiSearchClear = root.findViewById(R.id.btnEmojiSearchClear)
+        btnEmojiSkinTone = root.findViewById(R.id.btnEmojiSkinTone)
+        emojiSkinToneBar = root.findViewById(R.id.emojiSkinToneBar)
+        emojiSkinToneContainer = root.findViewById(R.id.emojiSkinToneContainer)
+        emojiCategoryScroll = root.findViewById(R.id.emojiCategoryScroll)
         emojiCategoryTabs = root.findViewById(R.id.emojiCategoryTabs)
-        emojiGridView = root.findViewById(R.id.emojiGridView)
+        emojiGridScroll = root.findViewById(R.id.emojiGridScroll)
+        emojiSectionsContainer = root.findViewById(R.id.emojiSectionsContainer)
+        tvEmojiEmpty = root.findViewById(R.id.tvEmojiEmpty)
         tvEmojiCategoryTitle = root.findViewById(R.id.tvEmojiCategoryTitle)
         btnEmojiClose = root.findViewById(R.id.btnEmojiClose)
         btnEmojiBackspace = root.findViewById(R.id.btnEmojiBackspace)
+        styleEmojiPanelChrome()
+
+        emojiSearchTrigger?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            enterEmojiSearchTypingMode()
+        }
+        btnEmojiSearchClear?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            emojiSearchQuery = ""
+            refreshEmojiSearchViews()
+            renderEmojiSections(scrollToTop = true)
+        }
+        btnEmojiSearchDone?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isEmojiSearchTypingMode = false
+            setOverlay(OverlayMode.EMOJI)
+        }
+        btnEmojiSearchCancel?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isEmojiSearchTypingMode = false
+            setOverlay(OverlayMode.EMOJI)
+        }
+        btnEmojiSkinTone?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isEmojiSkinToneBarExpanded = !isEmojiSkinToneBarExpanded
+            emojiSkinToneBar?.visibility = if (isEmojiSkinToneBarExpanded) View.VISIBLE else View.GONE
+            if (isEmojiSkinToneBarExpanded) {
+                renderEmojiSkinToneStrip()
+            }
+        }
+
+        keyboardSettingsPanel = root.findViewById(R.id.keyboardSettingsPanel)
+        imeKbSettingsScroll = root.findViewById(R.id.imeKbSettingsScroll)
+        imeKbSettingsContainer = root.findViewById(R.id.imeKbSettingsContainer)
+        val btnImeKbSettingsBack: View? = root.findViewById(R.id.btnImeKbSettingsBack)
+        val btnImeKbSettingsClose: View? = root.findViewById(R.id.btnImeKbSettingsClose)
+        btnImeKbSettingsBack?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            setOverlay(OverlayMode.NONE)
+        }
+        btnImeKbSettingsClose?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            setOverlay(OverlayMode.NONE)
+        }
+        val settingsContainer = imeKbSettingsContainer
+        if (settingsContainer != null && ::emojiUsageManager.isInitialized) {
+            imeKeyboardSettingsController = ImeKeyboardSettingsController(
+                context = this,
+                container = settingsContainer,
+                scope = serviceScope,
+                preferencesRepository = preferencesRepository,
+                emojiUsageManager = emojiUsageManager,
+                clipboardManager = clipboardManager,
+                feedbackEngine = feedbackEngine,
+                onRequestThemeCustomizer = { handleOpenThemeCustomizer() },
+                onRequestLanguagesSetup = { handleOpenSettings() },
+                onRequestMicPermission = { launchAudioPermissionRequest() },
+                onSelectLanguageImmediate = { langId -> selectLanguageFromSettings(langId) },
+                onRefreshEmojiPanel = { setupEmojiPanel() },
+                onClosePanel = { setOverlay(OverlayMode.NONE) }
+            )
+        }
 
         val rgbView = root.findViewById<RgbKeyboardView>(R.id.rgbKeyboardView)
         keyboardView = rgbView
+        rgbView.setTouchResponseBlocked(true)
+        floatingAllClearPopup = root.findViewById(R.id.floatingAllClearPopup)
+        styleAllClearPill(floatingAllClearPopup)
+        floatingAllClearPopup?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            handleClearAllInputText()
+        }
+
+        smartClipPopup = root.findViewById(R.id.smartClipPopup)
+        smartClipThumbContainer = root.findViewById(R.id.smartClipThumbContainer)
+        ivSmartClipIcon = root.findViewById(R.id.ivSmartClipIcon)
+        tvSmartClipFallbackBadge = root.findViewById(R.id.tvSmartClipFallbackBadge)
+        tvSmartClipLabel = root.findViewById(R.id.tvSmartClipLabel)
+        styleSmartClipPopupViews()
+        smartClipPopup?.setOnClickListener {
+            handleSmartClipPopupTap()
+        }
+
+        cursorZoomLoupe = root.findViewById(R.id.cursorZoomLoupe)
+
         trialLockPanel = root.findViewById(R.id.trialLockPanel)
         tvImeLockDeviceId = root.findViewById(R.id.tvImeLockDeviceId)
         val btnImeUnlockNow: Button? = root.findViewById(R.id.btnImeUnlockNow)
@@ -508,10 +863,11 @@ class RgbKeyboardService : InputMethodService() {
         }
 
         rgbView.onKeyAction = { key ->
-            if (isAiTopicTypingMode) {
-                handleAiTopicKeyInput(key)
-            } else {
-                when (key) {
+            when {
+                isAiTopicTypingMode -> handleAiTopicKeyInput(key)
+                isStickerSearchTypingMode -> handleStickerSearchKeyInput(key)
+                isEmojiSearchTypingMode -> handleEmojiSearchKeyInput(key)
+                else -> when (key) {
                     "DEL" -> handleBackspace()
                     "ENTER" -> handleEnter()
                     " " -> handleSpace()
@@ -520,68 +876,110 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         rgbView.onDeleteWordAction = {
-            if (isAiTopicTypingMode) {
-                handleAiTopicKeyInput("DEL")
-            } else {
-                handleDeletePreviousWord()
+            when {
+                isAiTopicTypingMode -> handleAiTopicKeyInput("DEL")
+                isStickerSearchTypingMode -> handleStickerSearchKeyInput("DEL")
+                isEmojiSearchTypingMode -> handleEmojiSearchKeyInput("DEL")
+                else -> handleDeletePreviousWord()
             }
         }
+        rgbView.onBackspaceQuickDoubleTap = {
+            if (!isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode) {
+                showAllClearPopupIfTextExists(fromEmojiPanel = false)
+            }
+        }
+        rgbView.onNonBackspaceKeyDown = {
+            dismissAllClearPopup()
+        }
         rgbView.onCursorMove = { steps ->
-            if (!isAiTopicTypingMode) handleCursorMove(steps)
+            dismissAllClearPopup()
+            if (!isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode) handleCursorMove(steps)
+        }
+        rgbView.onSpaceCursorSessionChanged = { active, touchX, viewWidthPx, density ->
+            if (active) {
+                startSpaceCursorSession(touchX, viewWidthPx, density)
+            } else {
+                finishSpaceCursorSession(touchX, viewWidthPx)
+            }
+        }
+        rgbView.onSpaceCursorDragPosition = { touchX, viewWidthPx, density, uptimeMs ->
+            updateSpaceCursorDrag(touchX, viewWidthPx, density, uptimeMs)
+        }
+        rgbView.onSpaceCursorDragChanged = { dragging, offsetX ->
+            lastSpaceCursorDragOffsetX = offsetX
+            if (!dragging && !spaceCursorEngine.isActive) {
+                updateCursorZoomLoupe(false, 0f)
+            }
         }
         rgbView.onKeyFeedback = { isModifier ->
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier)
+        }
+        rgbView.onDeleteKeyFeedback = {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
         }
         rgbView.onLanguageToggleRequested = {
             handleToggleLanguage()
         }
         rgbView.onEmojiOpenRequested = {
             isAiTopicTypingMode = false
+            isStickerSearchTypingMode = false
+            isEmojiSearchTypingMode = false
             setOverlay(OverlayMode.EMOJI)
         }
+        rgbView.onNumberPadChanged = {
+            updateToolbarTints()
+        }
 
-        // 1. Emoji (😊) -> Unlimited Categorized Emoji Panel
+        // 1. Emoji (😊) -> Complete Modern 9-Category Unicode Emoji Library
         btnEmoji?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             isAiTopicTypingMode = false
-            setOverlay(if (activeOverlay == OverlayMode.EMOJI) OverlayMode.NONE else OverlayMode.EMOJI)
+            isStickerSearchTypingMode = false
+            if (isEmojiSearchTypingMode) {
+                isEmojiSearchTypingMode = false
+                setOverlay(OverlayMode.EMOJI)
+            } else {
+                setOverlay(if (activeOverlay == OverlayMode.EMOJI) OverlayMode.NONE else OverlayMode.EMOJI)
+            }
+        }
+
+        // 1.5 Social Stickers -> Pick & Send Stickers to WhatsApp / Messenger / Telegram
+        btnSticker?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            isAiTopicTypingMode = false
+            isEmojiSearchTypingMode = false
+            if (isStickerSearchTypingMode) {
+                isStickerSearchTypingMode = false
+                populateStickerStyleSelector(scrollToTop = true)
+                setOverlay(OverlayMode.STICKER_SELECTOR)
+            } else if (activeOverlay == OverlayMode.STICKER_SELECTOR) {
+                setOverlay(OverlayMode.NONE)
+            } else {
+                openStickerPickerFromToolbar()
+            }
         }
 
         // 2. Clipboard (📋) -> Clipboard History Manager
         btnClipboard?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             isAiTopicTypingMode = false
+            isStickerSearchTypingMode = false
+            isEmojiSearchTypingMode = false
             clipboardManager.captureCurrentPrimaryClip()
             setOverlay(if (activeOverlay == OverlayMode.CLIPBOARD) OverlayMode.NONE else OverlayMode.CLIPBOARD)
         }
 
-        // 3. Stylish Fonts (Aa) -> Language-aware 30+ EN / 30+ BN Font Picker (VIP-gated after trial)
-        btnStylishFonts?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            val latestLicense = runCatching { trialLicenseManager.refreshState() }.getOrElse { currentLicenseState }
-            currentLicenseState = latestLicense
-            if (!latestLicense.isStylishFontsUnlocked) {
-                handleOpenUnlockScreen()
-                return@setOnClickListener
-            }
-            isAiTopicTypingMode = false
-            fontPanelLanguageMode = if (currentSettings.activeLanguageId == "bn") {
-                FontLanguageMode.BENGALI
-            } else {
-                FontLanguageMode.ENGLISH
-            }
-            setOverlay(if (activeOverlay == OverlayMode.FONTS) OverlayMode.NONE else OverlayMode.FONTS)
-        }
-
-        // 4. Voice Mic -> Tap (< 600ms) for single-sentence voice typing, Hold (>= 600ms) for Hands-Free Continuous Lock
+        // 3. Voice Mic -> Tap (< 600ms) for single-sentence voice typing, Hold (>= 600ms) for Hands-Free Continuous Lock
         btnMic?.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     isAiTopicTypingMode = false
+                    isStickerSearchTypingMode = false
+                    isEmojiSearchTypingMode = false
                     micLockTriggeredDuringPress = false
                     micWasListeningOnDown = voiceController.isCurrentlyListening()
                     uiHandler.removeCallbacks(micHoldLockRunnable)
-                    if (!micWasListeningOnDown) {
+                    if (!micWasListeningOnDown && currentSettings.voiceContinuousLockEnabled) {
                         uiHandler.postDelayed(micHoldLockRunnable, VOICE_LOCK_HOLD_MS)
                     }
                     true
@@ -611,10 +1009,12 @@ class RgbKeyboardService : InputMethodService() {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             val latestLicense = trialLicenseManager.refreshState()
             currentLicenseState = latestLicense
-            if (!latestLicense.isAiHubUnlocked) {
+            if (!isAiHubAllowed(latestLicense)) {
                 handleOpenUnlockScreen()
                 return@setOnClickListener
             }
+            isStickerSearchTypingMode = false
+            isEmojiSearchTypingMode = false
             if (isAiTopicTypingMode) {
                 isAiTopicTypingMode = false
                 setOverlay(OverlayMode.AI_HUB)
@@ -673,10 +1073,6 @@ class RgbKeyboardService : InputMethodService() {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             setOverlay(OverlayMode.NONE)
         }
-        btnFontsClose?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            setOverlay(OverlayMode.NONE)
-        }
 
         btnEmojiClose?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
@@ -686,12 +1082,17 @@ class RgbKeyboardService : InputMethodService() {
         btnEmojiBackspace?.setOnTouchListener { _, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    val nowDelMs = SystemClock.uptimeMillis()
+                    val isQuickDoubleTap = emojiBackspaceTapDetector.onBackspaceDown(nowDelMs)
                     handleBackspace()
-                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
                     isEmojiBackspaceRepeating = true
-                    emojiBackspaceHoldStartMs = SystemClock.uptimeMillis()
+                    emojiBackspaceHoldStartMs = nowDelMs
                     uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
                     uiHandler.postDelayed(emojiBackspaceRepeatRunnable, BACKSPACE_INITIAL_DELAY_MS)
+                    if (isQuickDoubleTap) {
+                        showAllClearPopupIfTextExists(fromEmojiPanel = true)
+                    }
                     true
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -704,7 +1105,7 @@ class RgbKeyboardService : InputMethodService() {
         }
 
         runCatching { setupEmojiPanel() }
-        runCatching { populateStylishFontsPanel() }
+        runCatching { setupStickerPanelGrid() }
         runCatching { populateStickerStyleSelector() }
         runCatching { renderAiHubPanel() }
         runCatching { applySettingsToViews(currentSettings) }
@@ -723,6 +1124,9 @@ class RgbKeyboardService : InputMethodService() {
         runCatching {
             isTypingWindowVisible = true
             clearBanglishBuffer(finishComposing = false)
+            smartDeletionTracker.reset()
+            emojiBackspaceTapDetector.reset()
+            dismissAllClearPopup()
             clipboardManager.pruneExpiredClips()
             clipboardManager.captureCurrentPrimaryClip()
             // Fast cached read on main thread; background sync updates UI reactively
@@ -745,6 +1149,10 @@ class RgbKeyboardService : InputMethodService() {
                 setOverlay(OverlayMode.NONE)
             }
             keyboardView?.setNumberPadMode(isNumericField)
+            topBar?.visibility = View.VISIBLE
+            styleTopToolbar(topBar)
+            styleBrandSignatureBadge(tvBrandSignature)
+            updateToolbarTints()
             val actionId = info?.imeOptions?.and(EditorInfo.IME_MASK_ACTION) ?: EditorInfo.IME_ACTION_NONE
             keyboardView?.setSearchAction(actionId == EditorInfo.IME_ACTION_SEARCH)
             keyboardView?.updatePhotoTheme(currentPhotoTheme)
@@ -753,51 +1161,38 @@ class RgbKeyboardService : InputMethodService() {
             lastVipSyncMs = SystemClock.uptimeMillis()
             syncTrialVisualStateFromService(currentLicenseState)
             com.example.notifications.VipNotificationHelper.evaluateAndNotify(this, currentLicenseState)
-            registerCallStateListenerIfPermitted()
             applyTrialLockState()
-            updateCallBannerVisibility()
             refreshSuggestions(immediate = true)
+            if (RgbStickerGenerator.consumeCustomStickerJustAdded(applicationContext)) {
+                stickerOpenedFromToolbar = true
+                stickerPhraseFromEditor = false
+                activeStickerFilter = StickerGalleryFilter.ALL
+                stickerSearchQuery = ""
+                populateStickerStyleSelector(scrollToTop = true)
+                setOverlay(OverlayMode.STICKER_SELECTOR)
+            } else if (activeOverlay == OverlayMode.STICKER_SELECTOR) {
+                populateStickerStyleSelector()
+            }
         }
     }
 
     private fun syncTrialVisualStateFromService(state: LicenseUiState) {
-        if (!state.isServerVerified) {
-            // Keep Normal Black / No Animation in memory while initial server verification is pending
-            val lockedSettings = currentSettings.copy(
-                effect = RgbEffect.NORMAL_DEFAULT,
-                touchEffect = TouchTypingEffect.NONE
-            )
-            if (lockedSettings != currentSettings) {
-                currentSettings = lockedSettings
-                keyboardView?.updateSettings(lockedSettings)
-            }
-            if (!currentPhotoTheme.hasCustomGalleryPhoto && currentPhotoTheme.hasPhoto) {
-                keyboardView?.updatePhotoTheme(CustomPhotoTheme())
-            }
-            return
-        }
-        if (!state.isDeviceBlocked && state.isVipActive) {
+        if (!state.isDeviceBlocked && isServiceEffectiveVip(state)) {
             serviceScope.launch(Dispatchers.IO) {
                 preferencesRepository.resetPostTrialRevertFlag()
                 customBackgroundManager.resetPostTrialVisualRevertFlag()
-                if (!state.isTrialExpired) {
-                    preferencesRepository.seedInitialTrialTouchDefaultsIfNeeded()
-                    customBackgroundManager.seedTrialDefaultPresetIfUnset(
-                        com.example.data.BannerPresetCatalog.PRESET_CUTE_CARTOON
-                    )
-                }
             }
-        } else if (state.isFreeStandardMode) {
+        } else if (state.isFreeStandardMode && !monetizationEngine.isUserVip()) {
             var revertedSettings = currentSettings
             var didModifySettings = false
             if (revertedSettings.effect != RgbEffect.NORMAL_DEFAULT &&
-                !state.isThemeItemUnlocked(revertedSettings.effect.id, isPermanentlyFree = !revertedSettings.effect.isVipEffect)
+                !isRgbEffectAllowed(revertedSettings.effect, state)
             ) {
                 revertedSettings = revertedSettings.copy(effect = RgbEffect.NORMAL_DEFAULT)
                 didModifySettings = true
             }
             if (revertedSettings.touchEffect != TouchTypingEffect.NONE &&
-                !state.isThemeItemUnlocked(revertedSettings.touchEffect.id, isPermanentlyFree = !revertedSettings.touchEffect.isVipEffect)
+                !isTouchEffectAllowed(revertedSettings.touchEffect, state)
             ) {
                 revertedSettings = revertedSettings.copy(touchEffect = TouchTypingEffect.NONE)
                 didModifySettings = true
@@ -807,17 +1202,19 @@ class RgbKeyboardService : InputMethodService() {
                 keyboardView?.updateSettings(revertedSettings)
             }
             if (!currentPhotoTheme.hasCustomGalleryPhoto && currentPhotoTheme.hasPhoto) {
-                val itemId = currentPhotoTheme.downloadedThemeId ?: currentPhotoTheme.presetId.orEmpty()
-                if (itemId.isBlank() || !state.isThemeItemUnlocked(itemId, isPermanentlyFree = false)) {
+                val itemId: String = when {
+                    currentPhotoTheme.keyboardThemeId > 0 -> MonetizationKeys.studioThemeKey(currentPhotoTheme.keyboardThemeId)
+                    !currentPhotoTheme.downloadedThemeId.isNullOrBlank() -> currentPhotoTheme.downloadedThemeId.orEmpty()
+                    else -> currentPhotoTheme.presetId.orEmpty()
+                }
+                if (itemId.isBlank() || !isThemeItemAllowed(itemId, state)) {
                     customBackgroundManager.clearBuiltInPresetOrComboPreservingGalleryPhoto()
                     currentPhotoTheme = customBackgroundManager.getCurrentTheme()
                     keyboardView?.updatePhotoTheme(currentPhotoTheme)
                 }
             }
-            serviceScope.launch(Dispatchers.IO) {
-                preferencesRepository.revertToFreeStandardDefaultsOnce()
-                customBackgroundManager.revertPaidVisualsOnTrialExpiryPreservingGalleryPhoto()
-                if (didModifySettings) {
+            if (didModifySettings) {
+                serviceScope.launch(Dispatchers.IO) {
                     preferencesRepository.updateEffect(revertedSettings.effect)
                     preferencesRepository.updateTouchEffect(revertedSettings.touchEffect)
                 }
@@ -828,28 +1225,45 @@ class RgbKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         isTypingWindowVisible = true
+        topBar?.visibility = View.VISIBLE
+        if (!latestVoiceState.isVisualizerActive) {
+            topBar?.alpha = 1f
+            topBar?.translationX = 0f
+        }
+        styleTopToolbar(topBar)
+        styleBrandSignatureBadge(tvBrandSignature)
         keyboardView?.resumeAnimations()
-        registerCallStateListenerIfPermitted()
-        updateCallBannerVisibility()
+        if (RgbStickerGenerator.consumeCustomStickerJustAdded(applicationContext)) {
+            stickerOpenedFromToolbar = true
+            stickerPhraseFromEditor = false
+            activeStickerFilter = StickerGalleryFilter.ALL
+            stickerSearchQuery = ""
+            populateStickerStyleSelector(scrollToTop = true)
+            setOverlay(OverlayMode.STICKER_SELECTOR)
+        } else if (activeOverlay == OverlayMode.STICKER_SELECTOR) {
+            populateStickerStyleSelector()
+        }
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
-        val elapsedSinceCallAccept = SystemClock.elapsedRealtime() - lastKeyboardCallAcceptMs
-        val keepFocusAfterAccept = elapsedSinceCallAccept in 0L..3_500L &&
-            currentCallState == TelephonyManager.CALL_STATE_OFFHOOK &&
-            currentInputConnection != null
         isTypingWindowVisible = false
+        isStickerSearchTypingMode = false
+        stickerSearchTypingBar?.visibility = View.GONE
+        isEmojiSearchTypingMode = false
+        emojiSearchTypingBar?.visibility = View.GONE
+        closeStickerPreviewOverlay()
         keyboardView?.pauseAnimations()
         isEmojiBackspaceRepeating = false
+        emojiBackspaceTapDetector.reset()
+        dismissAllClearPopup()
+        hideCursorZoomLoupeImmediately()
+        voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_OFF)
+        topBar?.alpha = 1f
+        topBar?.translationX = 0f
+        smartClipPopup?.visibility = View.GONE
         uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
         uiHandler.removeCallbacks(micHoldLockRunnable)
-        uiHandler.removeCallbacks(callTimerRunnable)
-        if (keepFocusAfterAccept) {
-            uiHandler.post { ensureKeyboardStaysFocusedAfterCallAccept() }
-        } else {
-            callBannerBar?.visibility = View.GONE
-        }
     }
 
     override fun onUpdateSelection(
@@ -874,15 +1288,28 @@ class RgbKeyboardService : InputMethodService() {
         ) {
             clearBanglishBuffer(finishComposing = true)
         }
+        if (isSpaceCursorLoupeActive) {
+            return
+        }
         refreshSuggestions()
     }
 
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         isTypingWindowVisible = false
+        isStickerSearchTypingMode = false
+        stickerSearchTypingBar?.visibility = View.GONE
+        isEmojiSearchTypingMode = false
+        emojiSearchTypingBar?.visibility = View.GONE
+        closeStickerPreviewOverlay()
         stopStickerPulseAnimation()
         keyboardView?.pauseAnimations()
         clearBanglishBuffer(finishComposing = true)
+        smartDeletionTracker.reset()
+        emojiBackspaceTapDetector.reset()
+        dismissAllClearPopup()
+        hideCursorZoomLoupeImmediately()
+        smartClipPopup?.visibility = View.GONE
         if (hasActiveVoiceComposing) {
             withSafeInputConnection { it.finishComposingText() }
             hasActiveVoiceComposing = false
@@ -890,12 +1317,11 @@ class RgbKeyboardService : InputMethodService() {
         if (::voiceController.isInitialized && voiceController.isCurrentlyListening()) {
             voiceController.stopListening()
         }
+        voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_OFF)
         voiceBar?.visibility = View.GONE
-        callBannerBar?.visibility = View.GONE
         isEmojiBackspaceRepeating = false
         uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
         uiHandler.removeCallbacks(micHoldLockRunnable)
-        uiHandler.removeCallbacks(callTimerRunnable)
     }
 
     override fun onCurrentInputMethodSubtypeChanged(newSubtype: InputMethodSubtype?) {
@@ -918,23 +1344,23 @@ class RgbKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         super.onDestroy()
-        unregisterCallStateListener()
         stopStickerPulseAnimation()
         stickerCardViews.clear()
         isEmojiBackspaceRepeating = false
         uiHandler.removeCallbacksAndMessages(null)
         serviceScope.cancel()
+        runCatching { spellCheckerBridge?.close() }
+        spellCheckerBridge = null
         if (::voiceController.isInitialized) {
             voiceController.destroy()
         }
         if (::feedbackEngine.isInitialized) {
             feedbackEngine.release()
         }
-        callBannerBar = null
-        tvCallStatus = null
-        btnCallReceive = null
-        btnCallEnd = null
+        imeKeyboardContainer = null
+        topBarScroll = null
         topBar = null
+        voiceCapsuleOverlay = null
         tvBrandSignature = null
         voiceBar = null
         tvVoiceLangBadge = null
@@ -944,16 +1370,25 @@ class RgbKeyboardService : InputMethodService() {
         tvAiTopicDraft = null
         btnAiTopicGenerateNow = null
         btnAiTopicCancel = null
+        stickerSearchTypingBar = null
+        tvStickerSearchDraft = null
+        btnStickerSearchDone = null
+        btnStickerSearchCancel = null
+        emojiSearchTypingBar = null
+        tvEmojiSearchDraft = null
+        btnEmojiSearchDone = null
+        btnEmojiSearchCancel = null
+        suggestionRowContainer = null
         suggestionBar = null
         suggestionContainer = null
+        btnInlineAllClear = null
         keyboardView = null
+        floatingAllClearPopup = null
         trialLockPanel = null
         tvImeLockDeviceId = null
         clipboardPanel = null
         clipboardContainer = null
         tvClipboardEmpty = null
-        stylishFontPanel = null
-        stylishFontContainer = null
         aiHubPanel = null
         tvAiTopicBox = null
         btnAiGenerate = null
@@ -964,20 +1399,54 @@ class RgbKeyboardService : InputMethodService() {
         aiShayariContainer = null
         stickerPanel = null
         tvStickerPhrasePreview = null
+        stickerSearchTrigger = null
+        tvStickerSearchLabel = null
+        btnStickerSearchClear = null
+        btnStickerAdd = null
+        stickerCategoryTabs = null
+        stickerGridView = null
+        tvStickerEmpty = null
+        stickerCustomScroll = null
         stickerStyleGridContainer = null
+        stickerPreviewOverlay = null
+        ivStickerPreview = null
+        tvStickerPreviewTitle = null
+        tvStickerPreviewSubtitle = null
+        btnStickerPreviewFav = null
+        btnStickerPreviewSend = null
+        btnStickerPreviewClose = null
+        stickerGridAdapter = null
         emojiPanel = null
+        emojiSearchTrigger = null
+        tvEmojiSearchLabel = null
+        btnEmojiSearchClear = null
+        btnEmojiSkinTone = null
+        emojiSkinToneBar = null
+        emojiSkinToneContainer = null
+        emojiCategoryScroll = null
         emojiCategoryTabs = null
-        emojiGridView = null
+        emojiGridScroll = null
+        emojiSectionsContainer = null
+        tvEmojiEmpty = null
         tvEmojiCategoryTitle = null
         btnEmojiClose = null
         btnEmojiBackspace = null
-        emojiGridAdapter = null
+        keyboardSettingsPanel = null
+        imeKbSettingsScroll = null
+        imeKbSettingsContainer = null
+        imeKeyboardSettingsController = null
         btnEmoji = null
+        btnSticker = null
         btnClipboard = null
-        btnStylishFonts = null
         btnMic = null
         btnKeyboardSettings = null
         btnAiHub = null
+        smartClipPopup = null
+        smartClipThumbContainer = null
+        ivSmartClipIcon = null
+        tvSmartClipFallbackBadge = null
+        tvSmartClipLabel = null
+        cursorZoomLoupe = null
     }
 
     /**
@@ -989,16 +1458,9 @@ class RgbKeyboardService : InputMethodService() {
     private fun applyTrialLockState() {
         runCatching {
             trialLockPanel?.visibility = View.GONE
-            topBar?.visibility = if (currentSettings.showToolbar) View.VISIBLE else View.GONE
-            if (!currentLicenseState.isStylishFontsUnlocked) {
-                if (activeOverlay == OverlayMode.FONTS) {
-                    activeOverlay = OverlayMode.NONE
-                    stylishFontPanel?.visibility = View.GONE
-                    keyboardView?.visibility = View.VISIBLE
-                }
-            }
-            // Strictly lock Banglish (BN-EN) when expired & not overridden: auto-revert to free English typing
-            if (!currentLicenseState.isBanglishUnlocked &&
+            topBar?.visibility = View.VISIBLE
+            // Strictly lock Banglish (BN-EN) when not VIP & not ad-claimed: auto-revert to free English typing
+            if (!isBanglishAllowed(currentLicenseState) &&
                 currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
             ) {
                 currentSettings = currentSettings.copy(activeLanguageId = LanguageCatalog.ENGLISH_ID)
@@ -1008,7 +1470,7 @@ class RgbKeyboardService : InputMethodService() {
                     runCatching { preferencesRepository.updateActiveLanguage(LanguageCatalog.ENGLISH_ID) }
                 }
             }
-            if (!currentLicenseState.isAiHubUnlocked &&
+            if (!isAiHubAllowed(currentLicenseState) &&
                 (activeOverlay == OverlayMode.AI_HUB || isAiTopicTypingMode)
             ) {
                 isAiTopicTypingMode = false
@@ -1017,14 +1479,26 @@ class RgbKeyboardService : InputMethodService() {
                 aiTopicTypingBar?.visibility = View.GONE
                 keyboardView?.visibility = View.VISIBLE
             }
-            if (!currentLicenseState.isRgbStickerUnlocked && activeOverlay == OverlayMode.STICKER_SELECTOR) {
+            if (!currentLicenseState.isRgbStickerUnlocked &&
+                !stickerOpenedFromToolbar &&
+                activeOverlay == OverlayMode.STICKER_SELECTOR
+            ) {
                 activeOverlay = OverlayMode.NONE
                 stickerPanel?.visibility = View.GONE
                 keyboardView?.visibility = View.VISIBLE
             }
-            suggestionBar?.visibility = if (activeOverlay == OverlayMode.NONE && !isAiTopicTypingMode) View.VISIBLE else View.GONE
-            keyboardView?.setVipVisualsEnabled(currentLicenseState.isRgbThemesUnlocked)
-            updateCallBannerVisibility()
+            val showSuggestionRow = activeOverlay == OverlayMode.NONE && !isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode
+            suggestionRowContainer?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
+            suggestionBar?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
+            val isVipVisuals = true
+            val boardBgColor = Color.parseColor("#1F2024")
+            imeKeyboardContainer?.setBackgroundColor(boardBgColor)
+            suggestionRowContainer?.setBackgroundColor(Color.parseColor("#17181C"))
+            suggestionBar?.setBackgroundColor(Color.TRANSPARENT)
+            keyboardView?.setVipVisualsEnabled(isVipVisuals)
+            keyboardView?.setTouchResponseBlocked(currentSettings.touchEffect == TouchTypingEffect.NONE)
+            keyboardView?.updateSettings(currentSettings)
+            styleTopToolbar(topBar)
             updateToolbarTints()
             refreshSuggestions()
         }
@@ -1034,26 +1508,42 @@ class RgbKeyboardService : InputMethodService() {
         activeOverlay = mode
         if (mode != OverlayMode.NONE) {
             isAiTopicTypingMode = false
+            isStickerSearchTypingMode = false
+            isEmojiSearchTypingMode = false
+            hideCursorZoomLoupeImmediately()
+            smartClipPopup?.visibility = View.GONE
+        }
+        if (mode != OverlayMode.STICKER_SELECTOR) {
+            closeStickerPreviewOverlay()
+        }
+        if (mode != OverlayMode.EMOJI) {
+            dismissAllClearPopup()
         }
         trialLockPanel?.visibility = View.GONE
+        topBar?.visibility = View.VISIBLE
         aiTopicTypingBar?.visibility = if (isAiTopicTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
+        stickerSearchTypingBar?.visibility = if (isStickerSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
+        emojiSearchTypingBar?.visibility = if (isEmojiSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
         clipboardPanel?.visibility = if (mode == OverlayMode.CLIPBOARD) View.VISIBLE else View.GONE
-        stylishFontPanel?.visibility = if (mode == OverlayMode.FONTS) View.VISIBLE else View.GONE
         emojiPanel?.visibility = if (mode == OverlayMode.EMOJI) View.VISIBLE else View.GONE
         stickerPanel?.visibility = if (mode == OverlayMode.STICKER_SELECTOR) View.VISIBLE else View.GONE
         aiHubPanel?.visibility = if (mode == OverlayMode.AI_HUB) View.VISIBLE else View.GONE
+        keyboardSettingsPanel?.visibility = if (mode == OverlayMode.SETTINGS) View.VISIBLE else View.GONE
         keyboardView?.visibility = if (mode == OverlayMode.NONE) View.VISIBLE else View.GONE
-        suggestionBar?.visibility = if (mode == OverlayMode.NONE && !isAiTopicTypingMode) View.VISIBLE else View.GONE
+        val showSuggestionRow = mode == OverlayMode.NONE && !isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode
+        suggestionRowContainer?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
+        suggestionBar?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
         if (mode == OverlayMode.EMOJI) {
-            btnEmojiClose?.text = if (currentSettings.activeLanguageId == "bn" ||
-                currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
-            ) "কখগ" else "ABC"
+            setupEmojiPanel()
+        }
+        if (mode == OverlayMode.SETTINGS) {
+            imeKeyboardSettingsController?.render(currentSettings)
         }
         if (mode == OverlayMode.AI_HUB) {
+            if (!hasManualScriptToggle) {
+                useRomanizedShayari = currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
+            }
             renderAiHubPanel()
-        }
-        if (mode == OverlayMode.FONTS) {
-            populateStylishFontsPanel()
         }
         if (mode == OverlayMode.STICKER_SELECTOR) {
             startStickerPulseAnimation()
@@ -1061,178 +1551,499 @@ class RgbKeyboardService : InputMethodService() {
             stopStickerPulseAnimation()
         }
         updateToolbarTints()
+        if (mode == OverlayMode.NONE) {
+            refreshSuggestions(immediate = true)
+        }
     }
 
     private fun updateToolbarTints() {
         val density = resources.displayMetrics.density
-        val defaultTint = Color.parseColor("#D5DCEF")
-        val activeCyan = Color.parseColor("#00F5D4")
-        val activePink = Color.parseColor("#FF2A85")
-        val activeVoice = Color.parseColor("#00F59B")
+        val emojiCyan = Color.parseColor("#00DFFF")
+        val stickerPink = Color.parseColor("#FF5CA8")
+        val clipElectricBlue = Color.parseColor("#60A5FA")
+        val activeCyan = Color.parseColor("#00E5FF")
+        val activeGold = Color.parseColor("#F5C84C")
+        val activeVoice = Color.parseColor("#34D399")
+        val neonPurple = Color.parseColor("#C084FC")
+        val tileDarkBg = Color.parseColor("#0D1324")
+        val tileRingRadius = 8.5f * density
 
-        btnEmoji?.background = if (activeOverlay == OverlayMode.EMOJI) {
+        val emojiActive = activeOverlay == OverlayMode.EMOJI
+        btnEmoji?.clearColorFilter()
+        btnEmoji?.background = if (emojiActive) {
             GradientDrawable().apply {
-                setColor(Color.parseColor("#2A1636"))
-                cornerRadius = 8f * density
-                setStroke((1f * density).toInt(), activePink)
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = tileRingRadius
+                setColor(Color.TRANSPARENT)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), emojiCyan)
             }
         } else {
             null
         }
-        btnClipboard?.background = if (activeOverlay == OverlayMode.CLIPBOARD) {
+
+        val stickerActive = activeOverlay == OverlayMode.STICKER_SELECTOR || isStickerSearchTypingMode
+        btnSticker?.clearColorFilter()
+        btnSticker?.background = if (stickerActive) {
             GradientDrawable().apply {
-                setColor(Color.parseColor("#132838"))
-                cornerRadius = 8f * density
-                setStroke((1f * density).toInt(), activeCyan)
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = tileRingRadius
+                setColor(Color.TRANSPARENT)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), stickerPink)
             }
         } else {
             null
         }
-        val isFontsVip = currentLicenseState.isStylishFontsUnlocked
-        val fontsHighlighted = isFontsVip && (activeOverlay == OverlayMode.FONTS || !StylishFontEngine.isDefaultFont(activeFontId()))
-        btnStylishFonts?.text = if (isFontsVip) {
-            getString(R.string.toolbar_stylish_fonts)
-        } else {
-            getString(R.string.toolbar_stylish_fonts_locked)
-        }
-        btnStylishFonts?.setTextColor(
-            when {
-                !isFontsVip -> Color.parseColor("#FFCF70")
-                fontsHighlighted -> activeCyan
-                else -> Color.parseColor("#E2E8F0")
-            }
+
+        val clipActive = activeOverlay == OverlayMode.CLIPBOARD
+        btnClipboard?.setColorFilter(
+            if (clipActive) activeCyan else clipElectricBlue,
+            PorterDuff.Mode.SRC_IN
         )
-        btnStylishFonts?.background = if (fontsHighlighted) {
+        btnClipboard?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = tileRingRadius
+            setColor(if (clipActive) Color.parseColor("#162B54") else tileDarkBg)
+            setStroke(
+                ((if (clipActive) 1.5f else 1.0f) * density).toInt().coerceAtLeast(1),
+                if (clipActive) activeCyan else Color.parseColor("#883B82F6")
+            )
+        }
+
+        btnMic?.clearColorFilter()
+        btnMic?.background = if (latestVoiceState.isListening) {
+            val micActiveStroke = if (latestVoiceState.isLockedContinuous) activeGold else activeVoice
             GradientDrawable().apply {
-                setColor(Color.parseColor("#132838"))
-                cornerRadius = 8f * density
-                setStroke((1f * density).toInt(), activeCyan)
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = tileRingRadius
+                setColor(Color.TRANSPARENT)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), micActiveStroke)
             }
         } else {
             null
         }
-        val micTint = when {
-            latestVoiceState.isListening && latestVoiceState.isLockedContinuous -> Color.parseColor("#FFB800")
-            latestVoiceState.isListening -> activeVoice
-            else -> defaultTint
+
+        val settingsActive = activeOverlay == OverlayMode.SETTINGS
+        val settingsCyan = Color.parseColor("#00DFFF")
+        val settingsHighlight = Color.parseColor("#66F5FF")
+        btnKeyboardSettings?.setColorFilter(
+            if (settingsActive) settingsHighlight else settingsCyan,
+            PorterDuff.Mode.SRC_IN
+        )
+        btnKeyboardSettings?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = tileRingRadius
+            setColor(if (settingsActive) Color.parseColor("#183254") else tileDarkBg)
+            setStroke(
+                ((if (settingsActive) 1.5f else 1.0f) * density).toInt().coerceAtLeast(1),
+                if (settingsActive) settingsHighlight else Color.parseColor("#8800DFFF")
+            )
         }
-        btnMic?.setColorFilter(micTint, PorterDuff.Mode.SRC_IN)
-        val isAiVip = currentLicenseState.isAiHubUnlocked
+
+        val isAiVip = isAiHubAllowed(currentLicenseState)
         val aiActive = activeOverlay == OverlayMode.AI_HUB || isAiTopicTypingMode
+        val aiRadiusPx = 999f * density
+        val aiStrokePx = ((if (aiActive) 1.55f else 1.35f) * density).toInt().coerceAtLeast(1)
+        val aiBorderRing = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (aiActive) {
+                intArrayOf(activeCyan, neonPurple, stickerPink)
+            } else {
+                intArrayOf(stickerPink, neonPurple, activeCyan)
+            }
+        ).apply {
+            cornerRadius = aiRadiusPx
+        }
+        val aiInnerFill = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            if (aiActive) {
+                intArrayOf(Color.parseColor("#3B1558"), Color.parseColor("#11345C"))
+            } else {
+                intArrayOf(Color.parseColor("#28124B"), Color.parseColor("#10254D"))
+            }
+        ).apply {
+            cornerRadius = (aiRadiusPx - aiStrokePx).coerceAtLeast(1f)
+        }
         btnAiHub?.apply {
-            text = if (isAiVip) getString(R.string.toolbar_ai_hub) else getString(R.string.toolbar_ai_hub_locked)
-            setTextColor(if (isAiVip) Color.WHITE else Color.parseColor("#FFCF70"))
-            background = GradientDrawable(
-                GradientDrawable.Orientation.LEFT_RIGHT,
-                when {
-                    !isAiVip -> intArrayOf(Color.parseColor("#2E1528"), Color.parseColor("#2A1D12"))
-                    aiActive -> intArrayOf(Color.parseColor("#FF2A85"), Color.parseColor("#00B4D8"))
-                    else -> intArrayOf(Color.parseColor("#D81B60"), Color.parseColor("#FF8F00"))
-                }
-            ).apply {
-                cornerRadius = 999f * density
-                setStroke(
-                    (1.2f * density).toInt(),
-                    when {
-                        !isAiVip -> Color.parseColor("#FF9E00")
-                        aiActive -> activeCyan
-                        else -> Color.parseColor("#FF79B0")
-                    }
+            text = SpannableStringBuilder().apply {
+                append("✦ ")
+                setSpan(
+                    ForegroundColorSpan(if (aiActive) settingsHighlight else Color.parseColor("#66F5FF")),
+                    0,
+                    length,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
                 )
+                val labelStart = length
+                append("AI")
+                setSpan(
+                    ForegroundColorSpan(if (isAiVip) Color.WHITE else activeGold),
+                    labelStart,
+                    length,
+                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
+                )
+            }
+            background = LayerDrawable(arrayOf(aiBorderRing, aiInnerFill)).apply {
+                setLayerInset(1, aiStrokePx, aiStrokePx, aiStrokePx, aiStrokePx)
             }
         }
     }
 
-    private fun setupEmojiPanel() {
-        val adapter = EmojiGridAdapter(EmojiCatalog.categories[selectedEmojiCategoryIndex].emojis) { emoji ->
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-            handleCommitText(emoji)
+    private fun styleEmojiPanelChrome() {
+        val density = resources.displayMetrics.density
+        emojiSearchTrigger?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#0B1226"))
+            cornerRadius = 999f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#1A2D50"))
         }
-        emojiGridAdapter = adapter
-        emojiGridView?.adapter = adapter
+        btnEmojiSkinTone?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#0B1226"))
+            cornerRadius = 9f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#00DFFF"))
+        }
+    }
+
+    private fun styleEmojiSearchTypingBar() {
+        val density = resources.displayMetrics.density
+        emojiSearchTypingBar?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#050814"), Color.parseColor("#0B142C"))
+        ).apply {
+            cornerRadius = 10f * density
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor("#00DFFF"))
+        }
+        btnEmojiSearchDone?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#00DFFF"), Color.parseColor("#66F5FF"))
+        ).apply {
+            cornerRadius = 8f * density
+        }
+        btnEmojiSearchDone?.setTextColor(Color.parseColor("#050814"))
+        btnEmojiSearchCancel?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#16223D"))
+            cornerRadius = 8f * density
+        }
+        tvEmojiSearchDraft?.typeface = bengaliTypeface ?: Typeface.DEFAULT
+    }
+
+    private fun enterEmojiSearchTypingMode() {
+        isEmojiSearchTypingMode = true
+        isAiTopicTypingMode = false
+        isStickerSearchTypingMode = false
+        activeOverlay = OverlayMode.NONE
+        topBar?.visibility = View.VISIBLE
+        emojiPanel?.visibility = View.GONE
+        stickerPanel?.visibility = View.GONE
+        aiHubPanel?.visibility = View.GONE
+        clipboardPanel?.visibility = View.GONE
+        keyboardSettingsPanel?.visibility = View.GONE
+        aiTopicTypingBar?.visibility = View.GONE
+        stickerSearchTypingBar?.visibility = View.GONE
+        suggestionRowContainer?.visibility = View.GONE
+        suggestionBar?.visibility = View.GONE
+        emojiSearchTypingBar?.visibility = View.VISIBLE
+        keyboardView?.visibility = View.VISIBLE
+        refreshEmojiSearchViews()
+        updateToolbarTints()
+    }
+
+    private fun handleEmojiSearchKeyInput(key: String) {
+        when (key) {
+            "DEL" -> {
+                if (emojiSearchQuery.isNotEmpty()) {
+                    val lastCp = emojiSearchQuery.codePointBefore(emojiSearchQuery.length)
+                    emojiSearchQuery = emojiSearchQuery.substring(0, emojiSearchQuery.length - Character.charCount(lastCp))
+                }
+            }
+            "ENTER" -> {
+                isEmojiSearchTypingMode = false
+                setOverlay(OverlayMode.EMOJI)
+                return
+            }
+            " " -> {
+                if (emojiSearchQuery.isNotEmpty() && !emojiSearchQuery.endsWith(" ") && emojiSearchQuery.length < 28) {
+                    emojiSearchQuery += " "
+                }
+            }
+            else -> {
+                if (emojiSearchQuery.length + key.length <= 28) {
+                    emojiSearchQuery += key
+                }
+            }
+        }
+        refreshEmojiSearchViews()
+    }
+
+    private fun refreshEmojiSearchViews() {
+        val hasQuery = emojiSearchQuery.isNotBlank()
+        tvEmojiSearchDraft?.text = if (hasQuery) {
+            emojiSearchQuery
+        } else {
+            getString(R.string.emoji_search_hint)
+        }
+        tvEmojiSearchDraft?.setTextColor(
+            if (hasQuery) Color.parseColor("#F1F5FF") else Color.parseColor("#9FB0CE")
+        )
+        tvEmojiSearchLabel?.text = if (hasQuery) {
+            "🔍 $emojiSearchQuery"
+        } else {
+            getString(R.string.emoji_search_pill_default)
+        }
+        tvEmojiSearchLabel?.setTextColor(
+            if (hasQuery) Color.parseColor("#66F5FF") else Color.parseColor("#9FB0CE")
+        )
+        btnEmojiSearchClear?.visibility = if (hasQuery) View.VISIBLE else View.GONE
+    }
+
+    private fun setupEmojiPanel() {
+        btnEmojiClose?.text = if (currentSettings.activeLanguageId == "bn" ||
+            currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
+        ) "কখগ" else "ABC"
+        btnEmojiSkinTone?.text = currentSettings.emojiSkinTone.sampleHand
+        emojiSkinToneBar?.visibility = if (isEmojiSkinToneBarExpanded) View.VISIBLE else View.GONE
+        if (isEmojiSkinToneBarExpanded) {
+            renderEmojiSkinToneStrip()
+        }
+        refreshEmojiSearchViews()
         renderEmojiCategoryTabs()
-        selectEmojiCategory(selectedEmojiCategoryIndex)
+        renderEmojiSections(scrollToTop = true)
+    }
+
+    private fun renderEmojiSkinToneStrip() {
+        val container = emojiSkinToneContainer ?: return
+        container.removeAllViews()
+        val density = resources.displayMetrics.density
+        EmojiSkinTone.entries.forEach { tone ->
+            val isSelected = tone == currentSettings.emojiSkinTone
+            val chip = TextView(this).apply {
+                text = "${tone.sampleHand} ${tone.label}"
+                textSize = 11f
+                typeface = if (isSelected) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+                setTextColor(if (isSelected) Color.parseColor("#66F5FF") else Color.parseColor("#9FB0CE"))
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                background = GradientDrawable().apply {
+                    setColor(if (isSelected) Color.parseColor("#122C4D") else Color.parseColor("#080E1E"))
+                    cornerRadius = 8f * density
+                    setStroke(
+                        ((if (isSelected) 1.3f else 1f) * density).toInt().coerceAtLeast(1),
+                        if (isSelected) Color.parseColor("#00DFFF") else Color.parseColor("#1A2D50")
+                    )
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (26 * density).toInt()
+                ).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+                setOnClickListener {
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    currentSettings = currentSettings.copy(emojiSkinTone = tone)
+                    isEmojiSkinToneBarExpanded = false
+                    emojiSkinToneBar?.visibility = View.GONE
+                    btnEmojiSkinTone?.text = tone.sampleHand
+                    renderEmojiSections(scrollToTop = false)
+                    serviceScope.launch(Dispatchers.IO) {
+                        preferencesRepository.updateEmojiSkinTone(tone)
+                    }
+                }
+            }
+            container.addView(chip)
+        }
     }
 
     private fun renderEmojiCategoryTabs() {
         val container = emojiCategoryTabs ?: return
         container.removeAllViews()
         val density = resources.displayMetrics.density
+        val allTabs = listOf("🕒" to getString(R.string.emoji_history_title)) +
+            EmojiCatalog.categories.map { it.icon to it.title }
 
-        EmojiCatalog.categories.forEachIndexed { index, category ->
-            val isSelected = index == selectedEmojiCategoryIndex
+        allTabs.forEachIndexed { tabIndex, (icon, cd) ->
+            val isSelected = emojiSearchQuery.isBlank() && tabIndex == selectedEmojiTabIndex
             val tab = TextView(this).apply {
-                text = category.icon
-                textSize = 18f
+                text = icon
+                textSize = 16.5f
                 gravity = Gravity.CENTER
-                contentDescription = category.title
-                val padH = (10 * density).toInt()
-                setPadding(padH, (2 * density).toInt(), padH, (2 * density).toInt())
+                contentDescription = cd
                 background = GradientDrawable().apply {
-                    setColor(if (isSelected) Color.parseColor("#24314A") else Color.TRANSPARENT)
-                    cornerRadius = 8f * density
+                    setColor(if (isSelected) Color.parseColor("#122C4D") else Color.TRANSPARENT)
+                    cornerRadius = 9f * density
                     if (isSelected) {
-                        setStroke((1.2f * density).toInt(), Color.parseColor("#00E5FF"))
+                        setStroke((1.3f * density).toInt().coerceAtLeast(1), Color.parseColor("#00DFFF"))
                     }
                 }
                 layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    (30 * density).toInt()
+                    (34 * density).toInt(),
+                    (28 * density).toInt()
                 ).apply {
                     marginEnd = (4 * density).toInt()
                 }
                 setOnClickListener {
                     feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                    selectEmojiCategory(index)
+                    emojiSearchQuery = ""
+                    refreshEmojiSearchViews()
+                    selectEmojiTab(tabIndex)
                 }
             }
             container.addView(tab)
         }
     }
 
-    private fun selectEmojiCategory(index: Int) {
-        val safeIdx = index.coerceIn(0, EmojiCatalog.categories.lastIndex)
-        selectedEmojiCategoryIndex = safeIdx
-        val category = EmojiCatalog.categories[safeIdx]
-        tvEmojiCategoryTitle?.text = "${category.title} (${category.emojis.size})"
-        emojiGridView?.numColumns = if (category.id == "ai_unique") 5 else 8
-        emojiGridAdapter?.updateEmojis(category.emojis)
-        emojiGridView?.smoothScrollToPosition(0)
+    private fun selectEmojiTab(tabIndex: Int) {
+        selectedEmojiTabIndex = tabIndex.coerceIn(0, EmojiCatalog.categories.size)
         renderEmojiCategoryTabs()
+        renderEmojiSections(scrollToTop = true)
     }
 
-    private inner class EmojiGridAdapter(
-        private var items: List<String>,
-        private val onEmojiTap: (String) -> Unit
-    ) : BaseAdapter() {
-        private val density = resources.displayMetrics.density
+    private fun renderEmojiSections(scrollToTop: Boolean) {
+        val container = emojiSectionsContainer ?: return
+        container.removeAllViews()
+        val density = resources.displayMetrics.density
+        val columns = if (resources.configuration.screenWidthDp >= 540) 10 else 8
+        val tone = currentSettings.emojiSkinTone
 
-        fun updateEmojis(newItems: List<String>) {
-            items = newItems
-            notifyDataSetChanged()
+        if (emojiSearchQuery.isNotBlank()) {
+            val matches = EmojiCatalog.search(emojiSearchQuery, tone, emojiSupportPaint)
+            tvEmojiCategoryTitle?.text = getString(R.string.emoji_search_results_count, matches.size)
+            if (matches.isEmpty()) {
+                tvEmojiEmpty?.text = getString(R.string.emoji_empty_search)
+                tvEmojiEmpty?.visibility = View.VISIBLE
+            } else {
+                tvEmojiEmpty?.visibility = View.GONE
+                addEmojiGridSection(container, null, matches, columns, density)
+            }
+        } else if (selectedEmojiTabIndex == 0) {
+            tvEmojiCategoryTitle?.text = getString(R.string.emoji_history_title)
+            val usage = if (::emojiUsageManager.isInitialized) emojiUsageManager.usageState.value else null
+            val recents = if (currentSettings.showEmojiRecents) {
+                usage?.recentEmojis.orEmpty().filter { EmojiCompatHelper.isEmojiSupported(it, emojiSupportPaint) }
+            } else {
+                emptyList()
+            }
+            val frequent = if (currentSettings.showEmojiFrequent) {
+                usage?.frequentEmojis.orEmpty().filter { EmojiCompatHelper.isEmojiSupported(it, emojiSupportPaint) }
+            } else {
+                emptyList()
+            }
+            if (recents.isEmpty() && frequent.isEmpty()) {
+                tvEmojiEmpty?.text = getString(R.string.emoji_empty_history)
+                tvEmojiEmpty?.visibility = View.VISIBLE
+            } else {
+                tvEmojiEmpty?.visibility = View.GONE
+                if (recents.isNotEmpty()) {
+                    addEmojiGridSection(container, getString(R.string.emoji_recent_section), recents, columns, density)
+                }
+                if (frequent.isNotEmpty()) {
+                    addEmojiGridSection(container, getString(R.string.emoji_frequent_section), frequent, columns, density)
+                }
+            }
+        } else {
+            val categoryIdx = (selectedEmojiTabIndex - 1).coerceIn(0, EmojiCatalog.categories.lastIndex)
+            val category = EmojiCatalog.categories[categoryIdx]
+            val items = EmojiCatalog.filterSupportedEntries(category.entries, emojiSupportPaint, tone)
+            tvEmojiCategoryTitle?.text = "${category.title} (${items.size})"
+            if (items.isEmpty()) {
+                tvEmojiEmpty?.text = getString(R.string.emoji_empty_history)
+                tvEmojiEmpty?.visibility = View.VISIBLE
+            } else {
+                tvEmojiEmpty?.visibility = View.GONE
+                addEmojiGridSection(container, null, items, columns, density)
+            }
         }
 
-        override fun getCount(): Int = items.size
-        override fun getItem(position: Int): String = items[position]
-        override fun getItemId(position: Int): Long = position.toLong()
+        if (scrollToTop) {
+            emojiGridScroll?.post { emojiGridScroll?.scrollTo(0, 0) }
+        }
+    }
 
-        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
-            val tv = (convertView as? TextView) ?: TextView(this@RgbKeyboardService).apply {
-                gravity = Gravity.CENTER
-                setTextColor(Color.WHITE)
-                maxLines = 1
-                minHeight = (38 * density).toInt()
-                setPadding((1 * density).toInt(), (4 * density).toInt(), (1 * density).toInt(), (4 * density).toInt())
+    private fun addEmojiGridSection(
+        parent: LinearLayout,
+        header: String?,
+        emojis: List<String>,
+        columns: Int,
+        density: Float
+    ) {
+        if (!header.isNullOrBlank()) {
+            val headerTv = TextView(this).apply {
+                text = header
+                textSize = 10.5f
+                typeface = Typeface.DEFAULT_BOLD
+                setTextColor(Color.parseColor("#66F5FF"))
+                setPadding((4 * density).toInt(), (4 * density).toInt(), (4 * density).toInt(), (2 * density).toInt())
             }
-            val emoji = items[position]
-            tv.textSize = when {
-                emoji.length > 4 -> 15f
-                emoji.length > 2 -> 17f
-                else -> 23f
+            parent.addView(headerTv)
+        }
+        emojis.chunked(columns).forEach { rowItems ->
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                )
             }
-            tv.text = emoji
-            tv.setOnClickListener { onEmojiTap(emoji) }
-            return tv
+            for (col in 0 until columns) {
+                val emoji = rowItems.getOrNull(col)
+                if (emoji != null) {
+                    val cell = TextView(this).apply {
+                        text = EmojiCompatHelper.formatForTextView(emoji)
+                        textSize = when {
+                            emoji.length > 5 -> 16f
+                            emoji.length > 3 -> 18f
+                            else -> 21.5f
+                        }
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        setTextColor(Color.WHITE)
+                        layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f)
+                        setOnClickListener {
+                            emojiBackspaceTapDetector.onNonBackspaceKey()
+                            dismissAllClearPopup()
+                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                            if (::emojiUsageManager.isInitialized) {
+                                emojiUsageManager.recordUsage(emoji)
+                            }
+                            handleCommitText(emoji)
+                        }
+                    }
+                    row.addView(cell)
+                } else {
+                    val spacer = View(this).apply {
+                        layoutParams = LinearLayout.LayoutParams(0, (36 * density).toInt(), 1f)
+                    }
+                    row.addView(spacer)
+                }
+            }
+            parent.addView(row)
+        }
+    }
+
+    private fun selectLanguageFromSettings(langId: String) {
+        val latestLicense = trialLicenseManager.refreshState()
+        currentLicenseState = latestLicense
+        if (langId == LanguageCatalog.BANGLISH_ID && !isBanglishAllowed(latestLicense)) {
+            handleOpenUnlockScreen()
+            return
+        }
+        currentSettings = currentSettings.copy(activeLanguageId = langId)
+        preferencesRepository.cacheActiveLanguageSync(langId)
+        updateKeyboardHeightForLanguage(langId)
+        keyboardView?.setActiveLanguage(langId)
+        refreshSuggestions(immediate = true)
+        imeKeyboardSettingsController?.render(currentSettings)
+        serviceScope.launch(Dispatchers.IO) {
+            preferencesRepository.updateActiveLanguage(langId)
+        }
+    }
+
+    private fun syncVoiceCapsuleMicAnchor() {
+        val mic = btnMic ?: return
+        val slot = mic.parent as? View ?: return
+        val bar = topBar ?: return
+        val scroll = topBarScroll
+        val scrollOffset = scroll?.scrollX ?: 0
+        if (mic.width > 0) {
+            val anchorX = (scroll?.left ?: 0) + bar.left + slot.left + mic.left + mic.width * 0.5f - scrollOffset
+            voiceCapsuleOverlay?.setMicAnchorCenterX(anchorX)
         }
     }
 
@@ -1251,7 +2062,9 @@ class RgbKeyboardService : InputMethodService() {
         }
 
         val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
-        voiceBar?.visibility = View.VISIBLE
+        voiceBar?.visibility = View.GONE
+        syncVoiceCapsuleMicAnchor()
+        voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_IDLE)
         voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
     }
 
@@ -1267,27 +2080,13 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun renderVoiceState(state: OnlineVoiceTypingController.VoiceListeningState) {
         updateToolbarTints()
+        voiceCapsuleOverlay?.setAnimationState(state.animationState)
         tvVoiceLangBadge?.text = state.locale.badge
         tvVoiceStatus?.typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
 
         when {
-            state.isListening && state.isLockedContinuous -> {
-                voiceBar?.visibility = View.VISIBLE
-                tvVoiceStatus?.setTextColor(Color.parseColor("#FFD166"))
-                tvVoiceStatus?.text = if (state.partialTranscript.isNotBlank()) {
-                    "🔒 ${state.partialTranscript}"
-                } else {
-                    getString(R.string.voice_locked_continuous_bn)
-                }
-            }
-            state.isListening -> {
-                voiceBar?.visibility = View.VISIBLE
-                tvVoiceStatus?.setTextColor(Color.parseColor("#00F5D4"))
-                tvVoiceStatus?.text = if (state.partialTranscript.isNotBlank()) {
-                    "🎙️ শোনা যাচ্ছে... • ${state.partialTranscript}"
-                } else {
-                    getString(R.string.voice_listening_bn)
-                }
+            state.isVisualizerActive -> {
+                voiceBar?.visibility = View.GONE
             }
             !state.errorMessage.isNullOrBlank() -> {
                 if (hasActiveVoiceComposing) {
@@ -1355,6 +2154,7 @@ class RgbKeyboardService : InputMethodService() {
         } else {
             ""
         }
+        val freshCopiedAtMs = clipboardManager.freshTextClipTimestampMs.value
         val activeScreenshot = clipboardManager.latestScreenshotClip.value?.takeIf {
             (System.currentTimeMillis() - it.timestampMs) <= ClipboardHistoryManager.SCREENSHOT_FRESH_WINDOW_MS
         }
@@ -1364,10 +2164,21 @@ class RgbKeyboardService : InputMethodService() {
             if (!immediate) {
                 delay(16L)
             }
+            val currentTailToken = before.takeLastWhile { !it.isWhitespace() }
+            val systemSpellHints = if (langId == LanguageCatalog.ENGLISH_ID &&
+                currentTailToken.length >= 2 &&
+                LanguageDetector.isLatinToken(currentTailToken)
+            ) {
+                spellCheckerBridge?.requestSuggestionsAsync(currentTailToken)
+                spellCheckerBridge?.getCachedSuggestions(currentTailToken).orEmpty()
+            } else {
+                emptyList()
+            }
             val prediction = SmartWordPredictor.predict(
                 textBeforeCursor = before,
                 languageId = langId,
-                context = applicationContext
+                context = applicationContext,
+                systemSpellHints = systemSpellHints
             )
             val selectedConverted = if (langId == LanguageCatalog.BANGLISH_ID &&
                 BengaliTransliterator.containsBengaliScript(selected)
@@ -1385,6 +2196,7 @@ class RgbKeyboardService : InputMethodService() {
             } else {
                 ""
             }
+            val pendingUndoText = smartDeletionTracker.pendingUndo?.textToRestore.orEmpty()
             withContext(Dispatchers.Main) {
                 renderSuggestionChips(
                     prediction = prediction,
@@ -1394,7 +2206,9 @@ class RgbKeyboardService : InputMethodService() {
                     selectedBanglaConverted = selectedConverted,
                     clipBanglaConverted = clipConverted,
                     freshPasteClip = freshPasteClip,
-                    screenshotClip = activeScreenshot
+                    freshCopiedAtMs = freshCopiedAtMs,
+                    screenshotClip = activeScreenshot,
+                    pendingUndoText = pendingUndoText
                 )
             }
         }
@@ -1408,11 +2222,19 @@ class RgbKeyboardService : InputMethodService() {
         selectedBanglaConverted: String,
         clipBanglaConverted: String,
         freshPasteClip: String,
-        screenshotClip: ScreenshotClip?
+        freshCopiedAtMs: Long,
+        screenshotClip: ScreenshotClip?,
+        pendingUndoText: String
     ) {
+        updateSmartClipPopup(
+            freshPasteClip = freshPasteClip,
+            freshCopiedAtMs = freshCopiedAtMs,
+            screenshotClip = screenshotClip,
+            langId = langId
+        )
         val container = suggestionContainer ?: return
         val effectiveSuggestions = if (smartEnabled) prediction.suggestions else emptyList()
-        val isBanglishMode = langId == LanguageCatalog.BANGLISH_ID && currentLicenseState.isBanglishUnlocked
+        val isBanglishMode = langId == LanguageCatalog.BANGLISH_ID && isBanglishAllowed(currentLicenseState)
 
         val activeConvertPreview = when {
             selectedBanglaConverted.isNotEmpty() -> selectedBanglaConverted
@@ -1436,7 +2258,6 @@ class RgbKeyboardService : InputMethodService() {
         val currentFontId = activeFontId()
 
         if (effectiveSuggestions == lastRenderedSuggestions &&
-            prediction.stickerPhrase == lastRenderedStickerPhrase &&
             isVip == lastRenderedVipState &&
             smartEnabled == lastRenderedSmartEnabled &&
             banglaChipLabel == lastRenderedBanglaChipLabel &&
@@ -1444,12 +2265,12 @@ class RgbKeyboardService : InputMethodService() {
             currentFontId == lastRenderedFontId &&
             screenshotUriStr == lastRenderedScreenshotUri &&
             freshPasteClip == lastRenderedFreshPasteClip &&
-            prediction.suggestedEmojis == lastRenderedSuggestedEmojis
+            prediction.suggestedEmojis == lastRenderedSuggestedEmojis &&
+            pendingUndoText == lastRenderedUndoText
         ) {
             return
         }
         lastRenderedSuggestions = effectiveSuggestions
-        lastRenderedStickerPhrase = prediction.stickerPhrase
         lastRenderedVipState = isVip
         lastRenderedSmartEnabled = smartEnabled
         lastRenderedBanglaChipLabel = banglaChipLabel
@@ -1458,31 +2279,33 @@ class RgbKeyboardService : InputMethodService() {
         lastRenderedScreenshotUri = screenshotUriStr
         lastRenderedFreshPasteClip = freshPasteClip
         lastRenderedSuggestedEmojis = prediction.suggestedEmojis
+        lastRenderedUndoText = pendingUndoText
 
         val density = resources.displayMetrics.density
         container.removeAllViews()
 
-        // -2. One-Tap Screenshot Quick-Paste Chip (zero-permission MediaStore / Clipboard URI)
-        if (screenshotClip != null) {
-            val screenshotChip = TextView(this).apply {
-                text = "📸 Screenshot"
-                textSize = 12f
+        // -3. One-Tap Full-Line Delete Undo Pill (ONLY visible when an entire line >= 3 chars was deleted)
+        if (pendingUndoText.isNotEmpty()) {
+            val undoChip = TextView(this).apply {
+                text = "↩ ${getString(R.string.action_undo_line)}"
+                contentDescription = getString(R.string.cd_undo_deleted_line)
+                textSize = 12.5f
                 typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#00FF9D"))
+                setTextColor(Color.parseColor("#FBBF24"))
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setPadding(
-                    (11 * density).toInt(),
+                    (13 * density).toInt(),
                     (4 * density).toInt(),
-                    (11 * density).toInt(),
+                    (13 * density).toInt(),
                     (4 * density).toInt()
                 )
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
-                    intArrayOf(Color.parseColor("#0C2B26"), Color.parseColor("#102238"))
+                    intArrayOf(Color.parseColor("#1C2140"), Color.parseColor("#161B36"))
                 ).apply {
                     cornerRadius = 999f * density
-                    setStroke((1.3f * density).toInt(), Color.parseColor("#00FF9D"))
+                    setStroke((1.4f * density).toInt(), Color.parseColor("#FBBF24"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1492,63 +2315,12 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 setOnClickListener {
                     feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                    handleScreenshotQuickPaste(screenshotClip)
-                }
-                setOnLongClickListener {
-                    clipboardManager.dismissScreenshotClip()
-                    refreshSuggestions(immediate = true)
-                    true
+                    handleUndoDeletedLine()
                 }
             }
-            container.addView(screenshotChip)
-        }
-
-        // -1. One-Tap Clipboard Auto-Paste Chip when fresh copied text exists
-        if (freshPasteClip.isNotEmpty()) {
-            val preview = if (freshPasteClip.length > 16) {
-                freshPasteClip.take(16).trimEnd() + "…"
-            } else {
-                freshPasteClip
-            }
-            val pasteChip = TextView(this).apply {
-                text = "📋 Paste: $preview"
-                textSize = 12f
-                typeface = Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#6CF3FF"))
-                gravity = Gravity.CENTER
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-                setPadding(
-                    (11 * density).toInt(),
-                    (4 * density).toInt(),
-                    (11 * density).toInt(),
-                    (4 * density).toInt()
-                )
-                background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#102938"))
-                    cornerRadius = 999f * density
-                    setStroke((1.2f * density).toInt(), Color.parseColor("#00E5FF"))
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    (28 * density).toInt()
-                ).apply {
-                    marginEnd = (6 * density).toInt()
-                }
-                setOnClickListener {
-                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                    val outClip = if (isBanglishMode &&
-                        BengaliTransliterator.containsBengaliScript(freshPasteClip)
-                    ) {
-                        BengaliTransliterator.transliterate(freshPasteClip, capitalizeSentences = true)
-                    } else {
-                        freshPasteClip
-                    }
-                    clipboardManager.markClipboardPasted(freshPasteClip)
-                    handleCommitText(outClip)
-                }
-            }
-            container.addView(pasteChip)
+            container.addView(undoChip)
+            suggestionBar?.visibility = View.VISIBLE
+            suggestionBar?.post { suggestionBar?.scrollTo(0, 0) }
         }
 
         // 0. Strict One-Way "বাংলা → বাংলিশ" Converter Chip (active in Banglish BN-EN mode)
@@ -1559,7 +2331,7 @@ class RgbKeyboardService : InputMethodService() {
                 textSize = 12f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (hasPendingConvert) Color.parseColor("#00FF88") else Color.parseColor("#7CEEFF"))
+                setTextColor(if (hasPendingConvert) Color.parseColor("#00FF88") else Color.parseColor("#00E5FF"))
                 gravity = Gravity.CENTER
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
@@ -1572,15 +2344,15 @@ class RgbKeyboardService : InputMethodService() {
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
                     if (hasPendingConvert) {
-                        intArrayOf(Color.parseColor("#0D2F26"), Color.parseColor("#10293B"))
+                        intArrayOf(Color.parseColor("#11152B"), Color.parseColor("#162E36"))
                     } else {
-                        intArrayOf(Color.parseColor("#132035"), Color.parseColor("#1A1734"))
+                        intArrayOf(Color.parseColor("#11152B"), Color.parseColor("#1C2140"))
                     }
                 ).apply {
                     cornerRadius = 999f * density
                     setStroke(
                         (1.3f * density).toInt(),
-                        if (hasPendingConvert) Color.parseColor("#00FF88") else Color.parseColor("#00D4FF")
+                        if (hasPendingConvert) Color.parseColor("#00FF88") else Color.parseColor("#00E5FF")
                     )
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -1602,54 +2374,6 @@ class RgbKeyboardService : InputMethodService() {
             container.addView(converterChip)
         }
 
-        // 1. Glowing "✨ RGB Sticker" chip (or "🔒 VIP • RGB Sticker" after 7-day trial expires)
-        if (prediction.stickerPhrase.isNotEmpty()) {
-            val stickerChip = TextView(this).apply {
-                text = if (isVip) {
-                    getString(R.string.chip_rgb_sticker)
-                } else {
-                    getString(R.string.chip_rgb_sticker_vip_locked)
-                }
-                textSize = 12f
-                typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
-                setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (isVip) Color.parseColor("#00F5D4") else Color.parseColor("#FF9E00"))
-                gravity = Gravity.CENTER
-                maxLines = 1
-                setPadding(
-                    (12 * density).toInt(),
-                    (4 * density).toInt(),
-                    (12 * density).toInt(),
-                    (4 * density).toInt()
-                )
-                background = GradientDrawable(
-                    GradientDrawable.Orientation.LEFT_RIGHT,
-                    if (isVip) {
-                        intArrayOf(Color.parseColor("#3D1039"), Color.parseColor("#112D3C"))
-                    } else {
-                        intArrayOf(Color.parseColor("#2E1426"), Color.parseColor("#2A1D12"))
-                    }
-                ).apply {
-                    cornerRadius = 999f * density
-                    setStroke(
-                        (1.3f * density).toInt(),
-                        if (isVip) Color.parseColor("#FF2A85") else Color.parseColor("#FF9E00")
-                    )
-                }
-                layoutParams = LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    (28 * density).toInt()
-                ).apply {
-                    marginEnd = (6 * density).toInt()
-                }
-                setOnClickListener {
-                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                    handleRgbStickerChipTap(prediction.stickerPhrase)
-                }
-            }
-            container.addView(stickerChip)
-        }
-
         // 1.5 Contextual Emoji Suggestion Chips
         if (prediction.suggestedEmojis.isNotEmpty()) {
             prediction.suggestedEmojis.forEach { emoji ->
@@ -1665,9 +2389,9 @@ class RgbKeyboardService : InputMethodService() {
                         (2 * density).toInt()
                     )
                     background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#231738"))
+                        setColor(Color.parseColor("#0B1226"))
                         cornerRadius = 999f * density
-                        setStroke((1f * density).toInt(), Color.parseColor("#88FF2A85"))
+                        setStroke((1.1f * density).toInt().coerceAtLeast(1), Color.parseColor("#6600DFFF"))
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -1684,45 +2408,67 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
 
-        // 2. Smart Word Prediction & Next-Word Suggestion Chips (only when Smart Auto-Suggestions enabled)
+        // 2. Top-3 Ranked Smart Multilingual Prediction & Spell Correction Chips
         if (smartEnabled) {
             val fontOption = StylishFontEngine.findFontById(currentFontId)
-            val fallbackChipTypeface = if (langId == "bn") (bengaliTypeface ?: Typeface.DEFAULT) else Typeface.DEFAULT
-            val chipTypeface = if (!StylishFontEngine.isDefaultFont(currentFontId)) {
-                StylishFontEngine.resolveTypeface(this, currentFontId, fallbackChipTypeface)
-            } else {
-                fallbackChipTypeface
-            }
-            effectiveSuggestions.forEach { suggestion ->
+            val topThree = effectiveSuggestions.take(3)
+            topThree.forEachIndexed { rankIndex, suggestion ->
                 val displaySuggestion = if (!StylishFontEngine.isDefaultFont(currentFontId)) {
                     StylishFontEngine.transformKeyOutput(suggestion, currentFontId)
                 } else {
                     suggestion
                 }
+                val hasBengaliScript = LanguageDetector.containsBengali(displaySuggestion) || langId == "bn"
+                val baseTypeface = if (hasBengaliScript) {
+                    bengaliTypeface ?: Typeface.DEFAULT
+                } else {
+                    Typeface.DEFAULT
+                }
+                val resolvedTypeface = if (!hasBengaliScript && !StylishFontEngine.isDefaultFont(currentFontId)) {
+                    StylishFontEngine.resolveTypeface(this, currentFontId, baseTypeface)
+                } else {
+                    baseTypeface
+                }
+                val isPrimaryRank = rankIndex == 0
                 val wordChip = TextView(this).apply {
                     text = displaySuggestion
-                    textSize = 13f
-                    typeface = chipTypeface
-                    if (!StylishFontEngine.isDefaultFont(currentFontId) && fontOption.skewX != 0f) {
+                    textSize = 13.5f
+                    typeface = resolvedTypeface
+                    if (isPrimaryRank && !hasBengaliScript) {
+                        setTypeface(resolvedTypeface, Typeface.BOLD)
+                    }
+                    if (!hasBengaliScript && !StylishFontEngine.isDefaultFont(currentFontId) && fontOption.skewX != 0f) {
                         paint.textSkewX = fontOption.skewX
                     }
-                    setTextColor(Color.parseColor("#F1F5FF"))
+                    setTextColor(
+                        if (isPrimaryRank) Color.parseColor("#F8FAFC") else Color.parseColor("#D5E3F7")
+                    )
                     gravity = Gravity.CENTER
                     maxLines = 1
+                    ellipsize = TextUtils.TruncateAt.END
                     setPadding(
                         (11 * density).toInt(),
                         (4 * density).toInt(),
                         (11 * density).toInt(),
                         (4 * density).toInt()
                     )
-                    background = GradientDrawable().apply {
-                        setColor(Color.parseColor("#19132B"))
-                        cornerRadius = 999f * density
-                        setStroke((1f * density).toInt(), Color.parseColor("#2F2352"))
+                    background = GradientDrawable(
+                        GradientDrawable.Orientation.LEFT_RIGHT,
+                        if (isPrimaryRank) {
+                            intArrayOf(Color.parseColor("#0B162E"), Color.parseColor("#102242"))
+                        } else {
+                            intArrayOf(Color.parseColor("#111726"), Color.parseColor("#151D30"))
+                        }
+                    ).apply {
+                        cornerRadius = 9f * density
+                        setStroke(
+                            (if (isPrimaryRank) 1.35f * density else 1f * density).toInt().coerceAtLeast(1),
+                            if (isPrimaryRank) Color.parseColor("#00DFFF") else Color.parseColor("#2A4166")
+                        )
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        (28 * density).toInt()
+                        (30 * density).toInt()
                     ).apply {
                         marginEnd = (6 * density).toInt()
                     }
@@ -1807,7 +2553,7 @@ class RgbKeyboardService : InputMethodService() {
     ) {
         val latestLicense = trialLicenseManager.refreshState()
         currentLicenseState = latestLicense
-        if (!latestLicense.isBanglishUnlocked) {
+        if (!isBanglishAllowed(latestLicense)) {
             handleOpenUnlockScreen()
             return
         }
@@ -1847,6 +2593,9 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun applyWordSuggestion(word: String, replaceTokenLength: Int) {
         syncVipVisualsQuietly()
+        dismissAllClearPopup()
+        dismissOneTimeClipChips()
+        smartDeletionTracker.onTextCommitted()
         val fontId = activeFontId()
         val outputWord = if (!StylishFontEngine.isDefaultFont(fontId)) {
             StylishFontEngine.decoratePhraseIfNeeded(word, fontId)
@@ -1886,10 +2635,11 @@ class RgbKeyboardService : InputMethodService() {
         if (currentSettings.smartSuggestionsEnabled) {
             val langId = currentSettings.activeLanguageId
             serviceScope.launch(Dispatchers.Default) {
-                SmartWordPredictor.learnFromCompletedInput(
-                    applicationContext,
-                    "$prefixWithoutToken$word",
-                    langId
+                MultilingualSuggestionEngine.recordSuggestionAccepted(
+                    context = applicationContext,
+                    textBeforeToken = prefixWithoutToken,
+                    acceptedWord = word,
+                    languageId = langId
                 )
             }
         }
@@ -1897,17 +2647,51 @@ class RgbKeyboardService : InputMethodService() {
         refreshSuggestions(immediate = true)
     }
 
-    private fun handleRgbStickerChipTap(phrase: String) {
-        val latestLicense = trialLicenseManager.refreshState()
-        currentLicenseState = latestLicense
-        if (!latestLicense.isRgbStickerUnlocked) {
-            handleOpenUnlockScreen()
-            return
+    private fun openStickerPickerFromToolbar() {
+        val selected = runCatching {
+            currentInputConnection?.getSelectedText(0)?.toString().orEmpty().trim()
+        }.getOrDefault("")
+        val before = runCatching {
+            currentInputConnection?.getTextBeforeCursor(44, 0)?.toString().orEmpty()
+        }.getOrDefault("")
+        val lineTail = before.substringAfterLast('\n').trim()
+        val captured = when {
+            selected.isNotEmpty() -> selected.take(40)
+            lineTail.isNotEmpty() -> lineTail.takeLast(40).trim()
+            else -> ""
         }
-        pendingStickerPhrase = phrase
-        tvStickerPhrasePreview?.text = "✨ \"$phrase\""
-        tvStickerPhrasePreview?.typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+        stickerOpenedFromToolbar = true
+        stickerPhraseFromEditor = captured.isNotEmpty()
+        pendingStickerPhrase = if (captured.isNotEmpty()) {
+            captured
+        } else {
+            SocialStickerCatalog.defaultQuickPhrase
+        }
+        if (!currentLicenseState.isRgbStickerUnlocked && !selectedStickerStyle.isTransparentTextOnly) {
+            selectedStickerStyle = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
+        }
+        if (activeStickerFilter == StickerGalleryFilter.RGB_TEXT && stickerOpenedFromToolbar) {
+            activeStickerFilter = StickerGalleryFilter.ALL
+        }
+        populateStickerStyleSelector()
         setOverlay(OverlayMode.STICKER_SELECTOR)
+    }
+
+    private fun styleTopToolbar(bar: View?) {
+        val row = bar ?: return
+        row.visibility = View.VISIBLE
+        row.alpha = 1f
+        row.elevation = 0f
+        row.setBackgroundColor(Color.TRANSPARENT)
+
+        val shell = topBarScroll ?: return
+        val density = resources.displayMetrics.density
+        val radiusPx = 15f * density
+        shell.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#05070D"))
+            cornerRadius = radiusPx
+        }
+        shell.clipToOutline = true
     }
 
     private fun styleBrandSignatureBadge(view: TextView?) {
@@ -1915,23 +2699,26 @@ class RgbKeyboardService : InputMethodService() {
         val density = resources.displayMetrics.density
         tv.paint.shader = null
         tv.setTextColor(Color.WHITE)
-        tv.setTypeface(tv.typeface, Typeface.BOLD)
+        tv.typeface = Typeface.DEFAULT_BOLD
         tv.setShadowLayer(0f, 0f, 0f, Color.TRANSPARENT)
-        tv.elevation = 2f * density
+        tv.elevation = 6f * density
 
-        val strokePx = (1.1f * density).toInt().coerceAtLeast(1)
+        val radiusPx = 999f * density
+        val strokePx = (1.2f * density).toInt().coerceAtLeast(1)
         val gradientRing = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                Color.parseColor("#FF2E63"),
-                Color.parseColor("#00D4FF")
+                Color.parseColor("#00E5FF"),
+                Color.parseColor("#7C3AED"),
+                Color.parseColor("#F41E9C"),
+                Color.parseColor("#F5C84C")
             )
         ).apply {
-            cornerRadius = 999f * density
+            cornerRadius = radiusPx
         }
         val obsidianFill = GradientDrawable().apply {
-            setColor(Color.parseColor("#141824"))
-            cornerRadius = 999f * density
+            setColor(Color.parseColor("#101736"))
+            cornerRadius = radiusPx
         }
         val pillDrawable = LayerDrawable(arrayOf(gradientRing, obsidianFill)).apply {
             setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
@@ -1939,29 +2726,432 @@ class RgbKeyboardService : InputMethodService() {
         tv.background = pillDrawable
     }
 
+    private fun styleStickerAddButton(view: TextView?) {
+        val tv = view ?: return
+        val density = resources.displayMetrics.density
+        tv.setTextColor(Color.WHITE)
+        tv.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#1D63FF"), Color.parseColor("#00E5FF"))
+        ).apply {
+            cornerRadius = 999f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#80FFFFFF"))
+        }
+    }
+
+    private fun styleStickerSearchTrigger() {
+        val density = resources.displayMetrics.density
+        stickerSearchTrigger?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#111735"))
+            cornerRadius = 999f * density
+            setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#2A3B7A"))
+        }
+    }
+
+    private fun styleStickerSearchTypingBar() {
+        val density = resources.displayMetrics.density
+        stickerSearchTypingBar?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#0B0D21"), Color.parseColor("#161B36"))
+        ).apply {
+            cornerRadius = 10f * density
+            setStroke((1.2f * density).toInt().coerceAtLeast(1), Color.parseColor("#00E5FF"))
+        }
+        btnStickerSearchDone?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#00B4D8"), Color.parseColor("#8B5CF6"))
+        ).apply {
+            cornerRadius = 8f * density
+        }
+        btnStickerSearchDone?.setTextColor(Color.WHITE)
+        btnStickerSearchCancel?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#1C2140"))
+            cornerRadius = 8f * density
+        }
+        tvStickerSearchDraft?.typeface = bengaliTypeface ?: Typeface.DEFAULT
+    }
+
+    private fun styleStickerPreviewOverlay() {
+        val density = resources.displayMetrics.density
+        ivStickerPreview?.background = GradientDrawable(
+            GradientDrawable.Orientation.TOP_BOTTOM,
+            intArrayOf(Color.parseColor("#182147"), Color.parseColor("#0A0F24"))
+        ).apply {
+            cornerRadius = 16f * density
+            setStroke((1.3f * density).toInt().coerceAtLeast(1), Color.parseColor("#00E5FF"))
+        }
+        btnStickerPreviewClose?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#1C2140"))
+            shape = GradientDrawable.OVAL
+        }
+        btnStickerPreviewSend?.background = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(Color.parseColor("#00E5FF"), Color.parseColor("#8B5CF6"))
+        ).apply {
+            cornerRadius = 999f * density
+        }
+    }
+
     private fun styleVoiceStatusBar() {
         val density = resources.displayMetrics.density
         voiceBar?.background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#1D0D2E"), Color.parseColor("#0E1D2F"))
+            intArrayOf(Color.parseColor("#0B0D21"), Color.parseColor("#161B36"))
         ).apply {
             cornerRadius = 10f * density
-            setStroke((1.15f * density).toInt(), Color.parseColor("#00F5D4"))
+            setStroke((1.15f * density).toInt(), Color.parseColor("#8B5CF6"))
         }
         tvVoiceLangBadge?.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#2B1648"))
+            setColor(Color.parseColor("#161B36"))
             cornerRadius = 6f * density
-            setStroke((1f * density).toInt(), Color.parseColor("#FF2A85"))
+            setStroke((1f * density).toInt(), Color.parseColor("#00E5FF"))
         }
     }
 
-    private fun populateStickerStyleSelector() {
+    private fun setupStickerPanelGrid() {
+        stickerGridAdapter = StickerPickerGridAdapter(
+            items = emptyList(),
+            onPremiumStickerTap = { item ->
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                sendPremiumSticker(item)
+            },
+            onPremiumStickerLongPress = { item ->
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                openStickerPreviewOverlay(item)
+            },
+            onFavoriteToggle = { item ->
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                togglePremiumStickerFavorite(item)
+            },
+            onCustomStickerTap = { entry ->
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                sendCustomImageSticker(entry)
+            },
+            onCustomStickerDelete = { entry ->
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                deleteCustomImageSticker(entry)
+            }
+        )
+        stickerGridView?.adapter = stickerGridAdapter
+    }
+
+    private fun launchCustomStickerPicker() {
+        val intent = Intent(this, CustomStickerPickerActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun enterStickerSearchTypingMode() {
+        isStickerSearchTypingMode = true
+        isAiTopicTypingMode = false
+        isEmojiSearchTypingMode = false
+        activeOverlay = OverlayMode.NONE
+        closeStickerPreviewOverlay()
+        topBar?.visibility = View.VISIBLE
+        stickerPanel?.visibility = View.GONE
+        aiHubPanel?.visibility = View.GONE
+        clipboardPanel?.visibility = View.GONE
+        emojiPanel?.visibility = View.GONE
+        keyboardSettingsPanel?.visibility = View.GONE
+        suggestionRowContainer?.visibility = View.GONE
+        suggestionBar?.visibility = View.GONE
+        aiTopicTypingBar?.visibility = View.GONE
+        emojiSearchTypingBar?.visibility = View.GONE
+        stickerSearchTypingBar?.visibility = View.VISIBLE
+        keyboardView?.visibility = View.VISIBLE
+        refreshStickerSearchDraftViews()
+        updateToolbarTints()
+    }
+
+    private fun handleStickerSearchKeyInput(key: String) {
+        when (key) {
+            "DEL" -> {
+                if (stickerSearchQuery.isNotEmpty()) {
+                    val lastCp = stickerSearchQuery.codePointBefore(stickerSearchQuery.length)
+                    stickerSearchQuery = stickerSearchQuery.substring(0, stickerSearchQuery.length - Character.charCount(lastCp))
+                }
+            }
+            "ENTER" -> {
+                isStickerSearchTypingMode = false
+                if (activeStickerFilter == StickerGalleryFilter.RGB_TEXT) {
+                    activeStickerFilter = StickerGalleryFilter.ALL
+                }
+                populateStickerStyleSelector(scrollToTop = true)
+                setOverlay(OverlayMode.STICKER_SELECTOR)
+                return
+            }
+            " " -> {
+                if (stickerSearchQuery.isNotEmpty() && !stickerSearchQuery.endsWith(" ") && stickerSearchQuery.length < 28) {
+                    stickerSearchQuery += " "
+                }
+            }
+            else -> {
+                if (stickerSearchQuery.length + key.length <= 28) {
+                    stickerSearchQuery += key
+                }
+            }
+        }
+        refreshStickerSearchDraftViews()
+    }
+
+    private fun refreshStickerSearchDraftViews() {
+        val hasQuery = stickerSearchQuery.isNotBlank()
+        tvStickerSearchDraft?.text = if (hasQuery) {
+            stickerSearchQuery
+        } else {
+            getString(R.string.sticker_search_bar_hint)
+        }
+        tvStickerSearchDraft?.setTextColor(
+            if (hasQuery) Color.parseColor("#F8FAFC") else Color.parseColor("#94A3B8")
+        )
+        tvStickerSearchLabel?.text = if (hasQuery) {
+            "🔍 $stickerSearchQuery"
+        } else {
+            getString(R.string.sticker_search_pill_default)
+        }
+        tvStickerSearchLabel?.setTextColor(
+            if (hasQuery) Color.WHITE else Color.parseColor("#94A3B8")
+        )
+        btnStickerSearchClear?.visibility = if (hasQuery) View.VISIBLE else View.GONE
+    }
+
+    private fun openStickerPreviewOverlay(item: PremiumStickerItem) {
+        previewingStickerItem = item
+        tvStickerPreviewTitle?.text = item.title
+        tvStickerPreviewSubtitle?.text = "${item.category.badge} ${item.category.title} • ${item.outfitDescription}"
+        updateStickerPreviewOverlayFavoriteButton(item)
+        ivStickerPreview?.setImageDrawable(null)
+        ivStickerPreview?.tag = item.id
+        stickerPreviewOverlay?.apply {
+            alpha = 0f
+            scaleX = 0.94f
+            scaleY = 0.94f
+            visibility = View.VISIBLE
+            animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150L).start()
+        }
+        serviceScope.launch(Dispatchers.Default) {
+            val bmp = RgbStickerGenerator.getPremiumStickerPreviewBitmap(applicationContext, item)
+                ?: RgbStickerGenerator.getPremiumStickerThumbnail(applicationContext, item)
+            withContext(Dispatchers.Main) {
+                if (ivStickerPreview?.tag == item.id && bmp != null && !bmp.isRecycled) {
+                    ivStickerPreview?.setImageBitmap(bmp)
+                }
+            }
+        }
+    }
+
+    private fun updateStickerPreviewOverlayFavoriteButton(item: PremiumStickerItem) {
+        val density = resources.displayMetrics.density
+        val isFav = PremiumStickerPrefs.isFavorite(applicationContext, item.id)
+        btnStickerPreviewFav?.text = if (isFav) "❤️" else "♡"
+        btnStickerPreviewFav?.background = GradientDrawable().apply {
+            setColor(if (isFav) Color.parseColor("#3D1530") else Color.parseColor("#161D3D"))
+            cornerRadius = 999f * density
+            setStroke(
+                (1f * density).toInt().coerceAtLeast(1),
+                if (isFav) Color.parseColor("#FF2A85") else Color.parseColor("#38498B")
+            )
+        }
+    }
+
+    private fun closeStickerPreviewOverlay() {
+        previewingStickerItem = null
+        stickerPreviewOverlay?.apply {
+            animate().cancel()
+            visibility = View.GONE
+            alpha = 1f
+            scaleX = 1f
+            scaleY = 1f
+        }
+    }
+
+    private fun togglePremiumStickerFavorite(item: PremiumStickerItem) {
+        val nowFav = PremiumStickerPrefs.toggleFavorite(applicationContext, item.id)
+        android.widget.Toast.makeText(
+            applicationContext,
+            getString(if (nowFav) R.string.sticker_favorite_added else R.string.sticker_favorite_removed),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        populateStickerStyleSelector()
+    }
+
+    private fun renderStickerCategoryTabs() {
+        val tabContainer = stickerCategoryTabs ?: return
+        tabContainer.removeAllViews()
+        val density = resources.displayMetrics.density
+        PremiumStickerPrefs.ensureLoaded(applicationContext)
+        val favCount = PremiumStickerPrefs.favoriteIds.value.size
+        val recentCount = PremiumStickerPrefs.recentIds.value.size
+
+        val tabs: List<Pair<StickerGalleryFilter, String>> = listOf(
+            StickerGalleryFilter.ALL to getString(R.string.sticker_all_tab),
+            StickerGalleryFilter.RECENT to if (recentCount > 0) "🕒 ${getString(R.string.sticker_recent_tab)} ($recentCount)" else "🕒 ${getString(R.string.sticker_recent_tab)}",
+            StickerGalleryFilter.FAVORITES to if (favCount > 0) "❤️ ${getString(R.string.sticker_favorites_tab)} ($favCount)" else "❤️ ${getString(R.string.sticker_favorites_tab)}",
+            StickerGalleryFilter.FUNNY_HAPPY to "${PremiumStickerCategory.FUNNY_HAPPY.badge} ${PremiumStickerCategory.FUNNY_HAPPY.shortTitle}",
+            StickerGalleryFilter.LOVE_ROMANTIC to "${PremiumStickerCategory.LOVE_ROMANTIC.badge} ${PremiumStickerCategory.LOVE_ROMANTIC.shortTitle}",
+            StickerGalleryFilter.ANGRY_ATTITUDE to "${PremiumStickerCategory.ANGRY_ATTITUDE.badge} ${PremiumStickerCategory.ANGRY_ATTITUDE.shortTitle}",
+            StickerGalleryFilter.SAD_EMOTIONAL to "${PremiumStickerCategory.SAD_EMOTIONAL.badge} ${PremiumStickerCategory.SAD_EMOTIONAL.shortTitle}",
+            StickerGalleryFilter.OMG_SURPRISE to "${PremiumStickerCategory.OMG_SURPRISE.badge} ${PremiumStickerCategory.OMG_SURPRISE.shortTitle}",
+            StickerGalleryFilter.FASHION_SPECIAL to "${PremiumStickerCategory.FASHION_SPECIAL.badge} ${PremiumStickerCategory.FASHION_SPECIAL.shortTitle}",
+            StickerGalleryFilter.SCHOOL_STUDY to "${PremiumStickerCategory.SCHOOL_STUDY.badge} ${PremiumStickerCategory.SCHOOL_STUDY.shortTitle}",
+            StickerGalleryFilter.DAILY_LIFE to "${PremiumStickerCategory.DAILY_LIFE.badge} ${PremiumStickerCategory.DAILY_LIFE.shortTitle}",
+            StickerGalleryFilter.FRIENDSHIP_FUN to "${PremiumStickerCategory.FRIENDSHIP_FUN.badge} ${PremiumStickerCategory.FRIENDSHIP_FUN.shortTitle}",
+            StickerGalleryFilter.RGB_TEXT to getString(R.string.sticker_custom_tab)
+        )
+
+        val selectedAccent = Color.parseColor("#00E5FF")
+        val selectedBg = Color.parseColor("#1A2966")
+        val unselectedBg = Color.parseColor("#0D1433")
+        val unselectedBorder = Color.parseColor("#263569")
+
+        tabs.forEach { (filter, label) ->
+            val isSelected = activeStickerFilter == filter
+            val tabView = TextView(this).apply {
+                text = label
+                textSize = 11f
+                typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                setTypeface(typeface, if (isSelected) Typeface.BOLD else Typeface.NORMAL)
+                setTextColor(if (isSelected) Color.WHITE else Color.parseColor("#A7B7DC"))
+                gravity = Gravity.CENTER
+                setPadding((10 * density).toInt(), (4 * density).toInt(), (10 * density).toInt(), (4 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(if (isSelected) selectedBg else unselectedBg)
+                    cornerRadius = 10f * density
+                    setStroke(
+                        ((if (isSelected) 1.3f else 1f) * density).toInt().coerceAtLeast(1),
+                        if (isSelected) selectedAccent else unselectedBorder
+                    )
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (28 * density).toInt()
+                ).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+                setOnClickListener {
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    closeStickerPreviewOverlay()
+                    activeStickerFilter = filter
+                    populateStickerStyleSelector(scrollToTop = true)
+                }
+            }
+            tabContainer.addView(tabView)
+        }
+    }
+
+    private fun populateStickerStyleSelector(scrollToTop: Boolean = false) {
         val container = stickerStyleGridContainer ?: return
         container.removeAllViews()
         stickerCardViews.clear()
-        val density = resources.displayMetrics.density
+        PremiumStickerPrefs.ensureLoaded(applicationContext)
 
-        // #1 Default Featured Option: Box-Free Transparent RGB Text Sticker (শুধুমাত্র রঙিন লেখা)
+        val density = resources.displayMetrics.density
+        val isVipStickers = currentLicenseState.isRgbStickerUnlocked
+        if (!isVipStickers && !selectedStickerStyle.isTransparentTextOnly) {
+            selectedStickerStyle = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
+        }
+
+        val isContextualRgbChipMode = !stickerOpenedFromToolbar && stickerPhraseFromEditor && pendingStickerPhrase.isNotBlank()
+        tvStickerPhrasePreview?.typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+        tvStickerPhrasePreview?.text = if (isContextualRgbChipMode) {
+            "✨ \"$pendingStickerPhrase\""
+        } else {
+            getString(R.string.sticker_picker_title)
+        }
+        refreshStickerSearchDraftViews()
+
+        val showCustomSection = isContextualRgbChipMode || activeStickerFilter == StickerGalleryFilter.RGB_TEXT
+
+        if (isContextualRgbChipMode) {
+            stickerCategoryTabs?.visibility = View.GONE
+            stickerSearchTrigger?.visibility = View.GONE
+        } else {
+            stickerCategoryTabs?.visibility = View.VISIBLE
+            stickerSearchTrigger?.visibility = View.VISIBLE
+            renderStickerCategoryTabs()
+        }
+
+        if (!showCustomSection) {
+            stickerCustomScroll?.visibility = View.GONE
+            val favoriteIds = PremiumStickerPrefs.favoriteIds.value
+            val recentIds = PremiumStickerPrefs.recentIds.value
+            val filteredStickers = PremiumStickerCatalog.filterStickers(
+                query = stickerSearchQuery,
+                filter = activeStickerFilter,
+                favoriteIds = favoriteIds,
+                recentIds = recentIds
+            )
+            val unifiedItems = buildList {
+                if (activeStickerFilter == StickerGalleryFilter.ALL && stickerSearchQuery.isBlank()) {
+                    RgbStickerGenerator.listCustomStickers(applicationContext).forEach { entry ->
+                        add(StickerGridItem.CustomImage(entry))
+                    }
+                }
+                filteredStickers.forEach { item ->
+                    add(StickerGridItem.PremiumSticker(item = item, isFavorite = item.id in favoriteIds))
+                }
+            }
+
+            stickerGridView?.numColumns = 4
+            if (unifiedItems.isEmpty()) {
+                stickerGridView?.visibility = View.GONE
+                tvStickerEmpty?.visibility = View.VISIBLE
+                tvStickerEmpty?.text = when {
+                    stickerSearchQuery.isNotBlank() -> getString(R.string.sticker_empty_search)
+                    activeStickerFilter == StickerGalleryFilter.RECENT -> getString(R.string.sticker_empty_recent)
+                    activeStickerFilter == StickerGalleryFilter.FAVORITES -> getString(R.string.sticker_empty_favorites)
+                    else -> getString(R.string.sticker_empty_search)
+                }
+            } else {
+                tvStickerEmpty?.visibility = View.GONE
+                stickerGridView?.visibility = View.VISIBLE
+                stickerGridAdapter?.updateItems(unifiedItems)
+                if (stickerGridView?.adapter !== stickerGridAdapter) {
+                    stickerGridView?.adapter = stickerGridAdapter
+                }
+                if (scrollToTop) {
+                    stickerGridView?.setSelection(0)
+                }
+            }
+            return
+        }
+
+        // Custom / Contextual RGB Neon Text Sticker Mode
+        stickerGridView?.visibility = View.GONE
+        tvStickerEmpty?.visibility = View.GONE
+        stickerCustomScroll?.visibility = View.VISIBLE
+
+        val activePhrase = if (stickerPhraseFromEditor && pendingStickerPhrase.isNotBlank()) {
+            pendingStickerPhrase
+        } else {
+            ""
+        }
+
+        if (activePhrase.isBlank()) {
+            val hintBanner = TextView(this).apply {
+                text = getString(R.string.sticker_custom_mascot_hint)
+                textSize = 11.5f
+                typeface = bengaliTypeface ?: Typeface.DEFAULT
+                setTextColor(Color.parseColor("#94A3B8"))
+                setPadding((10 * density).toInt(), (7 * density).toInt(), (10 * density).toInt(), (7 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#11152B"))
+                    cornerRadius = 10f * density
+                    setStroke((1f * density).toInt(), Color.parseColor("#2E2858"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    bottomMargin = (8 * density).toInt()
+                }
+            }
+            container.addView(hintBanner)
+        }
+
+        // Box-Free & Framed RGB Neon Text Sticker Styles
+        val targetPhrase = activePhrase.ifBlank { SocialStickerCatalog.defaultQuickPhrase }
         val transparentStyle = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
         val featuredCard = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -1971,10 +3161,10 @@ class RgbKeyboardService : InputMethodService() {
             setPadding(padH, padV, padH, padV)
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#18122B"), Color.parseColor("#0D1F2C"))
+                intArrayOf(Color.parseColor("#11152B"), Color.parseColor("#1C2140"))
             ).apply {
                 cornerRadius = 12f * density
-                setStroke((1.8f * density).toInt(), Color.parseColor("#00F5D4"))
+                setStroke((1.6f * density).toInt(), Color.parseColor("#8B5CF6"))
             }
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -1984,42 +3174,39 @@ class RgbKeyboardService : InputMethodService() {
             }
             setOnClickListener {
                 feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                sendStyledRgbSticker(transparentStyle)
+                sendStyledRgbSticker(transparentStyle, targetPhrase, consumeTypedPhrase = activePhrase.isNotBlank())
             }
         }
         val featuredTextCol = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
-        val featuredTitle = TextView(this).apply {
+        featuredTextCol.addView(TextView(this).apply {
             text = "${transparentStyle.badgeIcon} ${transparentStyle.displayName}"
             textSize = 13f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#00F5D4"))
+            setTextColor(Color.parseColor("#00E5FF"))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }
-        val featuredSub = TextView(this).apply {
-            text = transparentStyle.subtitle
+        })
+        featuredTextCol.addView(TextView(this).apply {
+            text = if (activePhrase.isNotBlank()) "\"$activePhrase\" • No Box" else transparentStyle.subtitle
             textSize = 11f
             typeface = bengaliTypeface ?: Typeface.DEFAULT
             setTextColor(Color.parseColor("#E2E8F0"))
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
-        }
-        featuredTextCol.addView(featuredTitle)
-        featuredTextCol.addView(featuredSub)
-
+        })
         val defaultPill = TextView(this).apply {
-            text = "DEFAULT"
+            text = "SEND"
             textSize = 9.5f
             typeface = Typeface.DEFAULT_BOLD
-            setTextColor(Color.parseColor("#0A0D18"))
+            setTextColor(Color.WHITE)
             gravity = Gravity.CENTER
-            setPadding((8 * density).toInt(), (3 * density).toInt(), (8 * density).toInt(), (3 * density).toInt())
+            setPadding((9 * density).toInt(), (3 * density).toInt(), (9 * density).toInt(), (3 * density).toInt())
             background = GradientDrawable(
                 GradientDrawable.Orientation.LEFT_RIGHT,
-                intArrayOf(Color.parseColor("#00F5D4"), Color.parseColor("#FF2A85"))
+                intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#EC4899"))
             ).apply {
                 cornerRadius = 999f * density
             }
@@ -2035,7 +3222,6 @@ class RgbKeyboardService : InputMethodService() {
         stickerCardViews.add(featuredCard)
         container.addView(featuredCard)
 
-        // Optional 6 Framed Neon Box Styles in a clean 2-column grid
         val framedStyles = RgbStickerStyle.entries.filter { !it.isTransparentTextOnly }
         framedStyles.chunked(2).forEach { pair ->
             val row = LinearLayout(this).apply {
@@ -2048,6 +3234,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
             pair.forEachIndexed { idx, style ->
+                val unlocked = isVipStickers
                 val card = LinearLayout(this).apply {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER_VERTICAL
@@ -2066,31 +3253,206 @@ class RgbKeyboardService : InputMethodService() {
                     }
                     setOnClickListener {
                         feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                        sendStyledRgbSticker(style)
+                        if (!unlocked) {
+                            handleOpenUnlockScreen()
+                        } else {
+                            sendStyledRgbSticker(style, targetPhrase, consumeTypedPhrase = activePhrase.isNotBlank())
+                        }
                     }
                 }
-
-                val titleTv = TextView(this).apply {
-                    text = "${style.badgeIcon} ${style.displayName}"
-                    textSize = 12.5f
+                card.addView(TextView(this).apply {
+                    text = "${if (unlocked) "" else "🔒 "}${style.badgeIcon} ${style.displayName}"
+                    textSize = 12f
                     typeface = Typeface.DEFAULT_BOLD
-                    setTextColor(style.accentPrimary)
+                    setTextColor(if (unlocked) style.accentPrimary else Color.parseColor("#FFCF70"))
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                }
-                val subTv = TextView(this).apply {
+                })
+                card.addView(TextView(this).apply {
                     text = style.subtitle
                     textSize = 10f
                     setTextColor(Color.parseColor("#CBD5E1"))
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
-                }
-                card.addView(titleTv)
-                card.addView(subTv)
+                })
                 stickerCardViews.add(card)
                 row.addView(card)
             }
+            if (pair.size == 1) {
+                row.addView(View(this).apply {
+                    layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
+                })
+            }
             container.addView(row)
+        }
+    }
+
+    private sealed interface StickerGridItem {
+        data class CustomImage(val entry: RgbStickerGenerator.CustomStickerEntry) : StickerGridItem
+        data class PremiumSticker(val item: PremiumStickerItem, val isFavorite: Boolean) : StickerGridItem
+    }
+
+    private inner class StickerPickerGridAdapter(
+        private var items: List<StickerGridItem>,
+        private val onPremiumStickerTap: (PremiumStickerItem) -> Unit,
+        private val onPremiumStickerLongPress: (PremiumStickerItem) -> Unit,
+        private val onFavoriteToggle: (PremiumStickerItem) -> Unit,
+        private val onCustomStickerTap: (RgbStickerGenerator.CustomStickerEntry) -> Unit,
+        private val onCustomStickerDelete: (RgbStickerGenerator.CustomStickerEntry) -> Unit
+    ) : BaseAdapter() {
+        private val density = resources.displayMetrics.density
+
+        fun updateItems(newItems: List<StickerGridItem>) {
+            items = newItems
+            notifyDataSetChanged()
+        }
+
+        override fun getCount(): Int = items.size
+        override fun getItem(position: Int): StickerGridItem = items[position]
+        override fun getItemId(position: Int): Long = position.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = when (items[position]) {
+            is StickerGridItem.CustomImage -> 0
+            is StickerGridItem.PremiumSticker -> 1
+        }
+
+        override fun getView(position: Int, convertView: View?, parent: ViewGroup?): View {
+            val cellHeightPx = (78 * density).toInt()
+            return when (val gridItem = items[position]) {
+                is StickerGridItem.CustomImage -> {
+                    val entry = gridItem.entry
+                    val container = (convertView as? FrameLayout) ?: FrameLayout(this@RgbKeyboardService).apply {
+                        layoutParams = android.widget.AbsListView.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            cellHeightPx
+                        )
+                        val pad = (4 * density).toInt()
+                        setPadding(pad, pad, pad, pad)
+                        background = GradientDrawable().apply {
+                            setColor(Color.parseColor("#11152B"))
+                            cornerRadius = 12f * density
+                            setStroke((1.1f * density).toInt().coerceAtLeast(1), Color.parseColor("#8B5CF6"))
+                        }
+                        val img = ImageView(this@RgbKeyboardService).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                        addView(img)
+                        val deleteSize = (20 * density).toInt()
+                        val deleteBadge = TextView(this@RgbKeyboardService).apply {
+                            text = "✕"
+                            textSize = 9.5f
+                            typeface = Typeface.DEFAULT_BOLD
+                            setTextColor(Color.parseColor("#EC4899"))
+                            gravity = Gravity.CENTER
+                            contentDescription = getString(R.string.cd_delete_sticker)
+                            background = GradientDrawable().apply {
+                                setColor(Color.parseColor("#E6060713"))
+                                shape = GradientDrawable.OVAL
+                                setStroke((1f * density).toInt().coerceAtLeast(1), Color.parseColor("#EC4899"))
+                            }
+                            layoutParams = FrameLayout.LayoutParams(deleteSize, deleteSize, Gravity.TOP or Gravity.END)
+                        }
+                        addView(deleteBadge)
+                    }
+
+                    val img = container.getChildAt(0) as ImageView
+                    val deleteBadge = container.getChildAt(1) as TextView
+                    container.contentDescription = entry.id
+                    container.setOnClickListener { onCustomStickerTap(entry) }
+                    deleteBadge.setOnClickListener { onCustomStickerDelete(entry) }
+
+                    img.setImageDrawable(null)
+                    img.tag = entry.id
+                    serviceScope.launch(Dispatchers.Default) {
+                        val bmp = RgbStickerGenerator.getCustomStickerThumbnail(applicationContext, entry)
+                        withContext(Dispatchers.Main) {
+                            if (img.tag == entry.id && bmp != null && !bmp.isRecycled) {
+                                img.setImageBitmap(bmp)
+                            }
+                        }
+                    }
+                    container
+                }
+
+                is StickerGridItem.PremiumSticker -> {
+                    val sticker = gridItem.item
+                    val isFav = gridItem.isFavorite
+                    val container: FrameLayout
+                    val img: ImageView
+                    val favBadge: TextView
+                    if (convertView is FrameLayout && convertView.childCount == 2 && convertView.getChildAt(0) is ImageView && convertView.getChildAt(1) is TextView) {
+                        container = convertView
+                        img = convertView.getChildAt(0) as ImageView
+                        favBadge = convertView.getChildAt(1) as TextView
+                    } else {
+                        container = FrameLayout(this@RgbKeyboardService).apply {
+                            layoutParams = android.widget.AbsListView.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                cellHeightPx
+                            )
+                            val pad = (4 * density).toInt()
+                            setPadding(pad, pad, pad, pad)
+                        }
+                        img = ImageView(this@RgbKeyboardService).apply {
+                            scaleType = ImageView.ScaleType.FIT_CENTER
+                            layoutParams = FrameLayout.LayoutParams(
+                                FrameLayout.LayoutParams.MATCH_PARENT,
+                                FrameLayout.LayoutParams.MATCH_PARENT
+                            )
+                        }
+                        val favSize = (20 * density).toInt()
+                        favBadge = TextView(this@RgbKeyboardService).apply {
+                            textSize = 9.5f
+                            gravity = Gravity.CENTER
+                            contentDescription = getString(R.string.cd_favorite_sticker)
+                            layoutParams = FrameLayout.LayoutParams(favSize, favSize, Gravity.TOP or Gravity.END)
+                        }
+                        container.addView(img)
+                        container.addView(favBadge)
+                    }
+
+                    container.background = GradientDrawable(
+                        GradientDrawable.Orientation.TOP_BOTTOM,
+                        intArrayOf(Color.parseColor("#161F42"), Color.parseColor("#0A0E22"))
+                    ).apply {
+                        cornerRadius = 12f * density
+                        setStroke(
+                            ((if (isFav) 1.3f else 0.9f) * density).toInt().coerceAtLeast(1),
+                            if (isFav) Color.parseColor("#FF2A85") else Color.parseColor("#2A3B7A")
+                        )
+                    }
+                    favBadge.text = if (isFav) "❤️" else "♡"
+                    favBadge.setTextColor(if (isFav) Color.parseColor("#FF2A85") else Color.parseColor("#CBD5E1"))
+                    favBadge.background = GradientDrawable().apply {
+                        setColor(Color.parseColor("#CC090D1F"))
+                        shape = GradientDrawable.OVAL
+                    }
+
+                    container.contentDescription = sticker.title
+                    container.setOnClickListener { onPremiumStickerTap(sticker) }
+                    container.setOnLongClickListener {
+                        onPremiumStickerLongPress(sticker)
+                        true
+                    }
+                    favBadge.setOnClickListener { onFavoriteToggle(sticker) }
+
+                    img.setImageDrawable(null)
+                    img.tag = sticker.id
+                    serviceScope.launch(Dispatchers.Default) {
+                        val bmp = RgbStickerGenerator.getPremiumStickerThumbnail(applicationContext, sticker)
+                        withContext(Dispatchers.Main) {
+                            if (img.tag == sticker.id && bmp != null && !bmp.isRecycled) {
+                                img.setImageBitmap(bmp)
+                            }
+                        }
+                    }
+                    container
+                }
+            }
         }
     }
 
@@ -2118,8 +3480,90 @@ class RgbKeyboardService : InputMethodService() {
         stickerCardViews.forEach { it.alpha = 1f }
     }
 
-    private fun sendStyledRgbSticker(style: RgbStickerStyle) {
-        val phrase = pendingStickerPhrase.trim()
+    private fun sendCustomImageSticker(entry: RgbStickerGenerator.CustomStickerEntry) {
+        if (isGeneratingSticker) {
+            setOverlay(OverlayMode.NONE)
+            return
+        }
+        isGeneratingSticker = true
+        setOverlay(OverlayMode.NONE)
+        val editorInfoSnapshot = currentInputEditorInfo
+
+        serviceScope.launch {
+            try {
+                val artifact = withContext(Dispatchers.Default) {
+                    RgbStickerGenerator.generateCustomImageSticker(
+                        context = applicationContext,
+                        entry = entry,
+                        editorInfo = editorInfoSnapshot
+                    )
+                }
+                if (artifact != null) {
+                    RgbStickerGenerator.sendStickerToActiveApp(
+                        context = this@RgbKeyboardService,
+                        inputConnection = currentInputConnection,
+                        editorInfo = currentInputEditorInfo,
+                        artifact = artifact
+                    )
+                    artifact.bitmap.recycle()
+                }
+            } finally {
+                isGeneratingSticker = false
+            }
+        }
+    }
+
+    private fun deleteCustomImageSticker(entry: RgbStickerGenerator.CustomStickerEntry) {
+        RgbStickerGenerator.deleteCustomSticker(applicationContext, entry)
+        android.widget.Toast.makeText(
+            applicationContext,
+            getString(R.string.sticker_deleted_toast),
+            android.widget.Toast.LENGTH_SHORT
+        ).show()
+        populateStickerStyleSelector()
+    }
+
+    private fun sendPremiumSticker(item: PremiumStickerItem) {
+        if (isGeneratingSticker) {
+            setOverlay(OverlayMode.NONE)
+            return
+        }
+        PremiumStickerPrefs.recordRecent(applicationContext, item.id)
+        isGeneratingSticker = true
+        closeStickerPreviewOverlay()
+        setOverlay(OverlayMode.NONE)
+        val editorInfoSnapshot = currentInputEditorInfo
+
+        serviceScope.launch {
+            try {
+                val artifact = withContext(Dispatchers.Default) {
+                    RgbStickerGenerator.generatePremiumAssetSticker(
+                        context = applicationContext,
+                        item = item,
+                        editorInfo = editorInfoSnapshot
+                    )
+                }
+                if (artifact != null) {
+                    RgbStickerGenerator.sendStickerToActiveApp(
+                        context = this@RgbKeyboardService,
+                        inputConnection = currentInputConnection,
+                        editorInfo = currentInputEditorInfo,
+                        artifact = artifact
+                    )
+                    artifact.bitmap.recycle()
+                }
+            } finally {
+                isGeneratingSticker = false
+            }
+        }
+    }
+
+    private fun sendStyledRgbSticker(
+        style: RgbStickerStyle,
+        phraseOverride: String = pendingStickerPhrase,
+        consumeTypedPhrase: Boolean = true
+    ) {
+        val phrase = phraseOverride.trim()
         if (phrase.isEmpty() || isGeneratingSticker) {
             setOverlay(OverlayMode.NONE)
             return
@@ -2145,7 +3589,7 @@ class RgbKeyboardService : InputMethodService() {
                         editorInfo = currentInputEditorInfo,
                         artifact = artifact
                     )
-                    if (committedDirectly) {
+                    if (committedDirectly && consumeTypedPhrase) {
                         withSafeInputConnection { ic ->
                             val before = ic.getTextBeforeCursor(phrase.length + 2, 0)?.toString().orEmpty()
                             if (before.trimEnd().endsWith(phrase)) {
@@ -2169,19 +3613,20 @@ class RgbKeyboardService : InputMethodService() {
         val density = resources.displayMetrics.density
         aiTopicTypingBar?.background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#1D0E30"), Color.parseColor("#0F1D30"))
+            intArrayOf(Color.parseColor("#0B0D21"), Color.parseColor("#161B36"))
         ).apply {
             cornerRadius = 10f * density
-            setStroke((1.2f * density).toInt(), Color.parseColor("#FF2A85"))
+            setStroke((1.2f * density).toInt(), Color.parseColor("#8B5CF6"))
         }
         btnAiTopicGenerateNow?.background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#FF2A85"), Color.parseColor("#FF9E00"))
+            intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#EC4899"))
         ).apply {
             cornerRadius = 8f * density
         }
+        btnAiTopicGenerateNow?.setTextColor(Color.WHITE)
         btnAiTopicCancel?.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#33152A"))
+            setColor(Color.parseColor("#1C2140"))
             cornerRadius = 8f * density
         }
         tvAiTopicDraft?.typeface = bengaliTypeface ?: Typeface.DEFAULT
@@ -2192,31 +3637,38 @@ class RgbKeyboardService : InputMethodService() {
         tvAiTopicBox?.apply {
             typeface = bengaliTypeface ?: Typeface.DEFAULT
             background = GradientDrawable().apply {
-                setColor(Color.parseColor("#161028"))
+                setColor(Color.parseColor("#11152B"))
                 cornerRadius = 10f * density
-                setStroke((1f * density).toInt(), Color.parseColor("#35285E"))
+                setStroke((1f * density).toInt(), Color.parseColor("#2E2858"))
             }
         }
         btnAiGenerate?.background = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#FF2A85"), Color.parseColor("#FF9E00"))
+            intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#EC4899"))
         ).apply {
             cornerRadius = 10f * density
         }
+        btnAiGenerate?.setTextColor(Color.WHITE)
         btnAiHubClose?.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#1E2235"))
+            setColor(Color.parseColor("#161B36"))
             cornerRadius = 10f * density
         }
     }
 
     private fun enterAiTopicTypingMode() {
         isAiTopicTypingMode = true
+        isStickerSearchTypingMode = false
+        isEmojiSearchTypingMode = false
         activeOverlay = OverlayMode.NONE
+        topBar?.visibility = View.VISIBLE
         aiHubPanel?.visibility = View.GONE
         clipboardPanel?.visibility = View.GONE
-        stylishFontPanel?.visibility = View.GONE
         emojiPanel?.visibility = View.GONE
         stickerPanel?.visibility = View.GONE
+        keyboardSettingsPanel?.visibility = View.GONE
+        stickerSearchTypingBar?.visibility = View.GONE
+        emojiSearchTypingBar?.visibility = View.GONE
+        suggestionRowContainer?.visibility = View.GONE
         suggestionBar?.visibility = View.GONE
         aiTopicTypingBar?.visibility = View.VISIBLE
         keyboardView?.visibility = View.VISIBLE
@@ -2257,7 +3709,7 @@ class RgbKeyboardService : InputMethodService() {
         val hasDraft = aiTopicDraft.isNotBlank()
         tvAiTopicBox?.text = if (hasDraft) aiTopicDraft else hint
         tvAiTopicBox?.setTextColor(
-            if (hasDraft) Color.parseColor("#F1F5FF") else Color.parseColor("#9AA4C4")
+            if (hasDraft) Color.parseColor("#F8FAFC") else Color.parseColor("#94A3B8")
         )
         tvAiTopicDraft?.text = if (hasDraft) {
             "${getString(R.string.ai_hub_topic_mode_label)} $aiTopicDraft|"
@@ -2286,14 +3738,16 @@ class RgbKeyboardService : InputMethodService() {
         container.removeAllViews()
         val density = resources.displayMetrics.density
 
-        ShayariCategory.entries.forEach { category ->
-            val isSelected = generatedAiResult == null && category == selectedAiCategory
+        BanglaRomanShayariCatalog.sections.forEach { section ->
+            val isSelected = generatedAiResult == null && !useQuickReplyTab && section.id == selectedDualSectionId
+            val accentColor = BanglaRomanShayariCatalog.sectionAccentHex(section.id)
+            val emoji = BanglaRomanShayariCatalog.sectionEmoji(section.id)
             val tab = TextView(this).apply {
-                text = "${category.emoji} ${category.tabTitle}"
+                text = "$emoji ${section.title} (${section.items.size})"
                 textSize = 11.5f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
                 if (isSelected) setTypeface(typeface, Typeface.BOLD)
-                setTextColor(if (isSelected) category.accentHex else Color.parseColor("#C4CCE0"))
+                setTextColor(if (isSelected) accentColor else Color.parseColor("#CBD5E1"))
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
@@ -2301,15 +3755,15 @@ class RgbKeyboardService : InputMethodService() {
                     setColor(
                         if (isSelected) Color.argb(
                             54,
-                            Color.red(category.accentHex),
-                            Color.green(category.accentHex),
-                            Color.blue(category.accentHex)
-                        ) else Color.parseColor("#161028")
+                            Color.red(accentColor),
+                            Color.green(accentColor),
+                            Color.blue(accentColor)
+                        ) else Color.parseColor("#11152B")
                     )
                     cornerRadius = 999f * density
                     setStroke(
                         (1.2f * density).toInt(),
-                        if (isSelected) category.accentHex else Color.parseColor("#2B2248")
+                        if (isSelected) accentColor else Color.parseColor("#2E2858")
                     )
                 }
                 layoutParams = LinearLayout.LayoutParams(
@@ -2320,7 +3774,9 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 setOnClickListener {
                     feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                    selectedAiCategory = category
+                    selectedDualSectionId = section.id
+                    useQuickReplyTab = false
+                    dualShayariVisibleLimit = 30
                     generatedAiResult = null
                     expandedShayariIndex = null
                     renderAiHubPanel()
@@ -2329,6 +3785,49 @@ class RgbKeyboardService : InputMethodService() {
             }
             container.addView(tab)
         }
+
+        val quickCat = ShayariCategory.QUICK_REPLY
+        val isQuickSelected = generatedAiResult == null && useQuickReplyTab
+        val quickTab = TextView(this).apply {
+            text = "${quickCat.emoji} ${quickCat.tabTitle}"
+            textSize = 11.5f
+            typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+            if (isQuickSelected) setTypeface(typeface, Typeface.BOLD)
+            setTextColor(if (isQuickSelected) quickCat.accentHex else Color.parseColor("#CBD5E1"))
+            gravity = Gravity.CENTER
+            maxLines = 1
+            setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
+            background = GradientDrawable().apply {
+                setColor(
+                    if (isQuickSelected) Color.argb(
+                        54,
+                        Color.red(quickCat.accentHex),
+                        Color.green(quickCat.accentHex),
+                        Color.blue(quickCat.accentHex)
+                    ) else Color.parseColor("#11152B")
+                )
+                cornerRadius = 999f * density
+                setStroke(
+                    (1.2f * density).toInt(),
+                    if (isQuickSelected) quickCat.accentHex else Color.parseColor("#2E2858")
+                )
+            }
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                (28 * density).toInt()
+            ).apply {
+                marginEnd = (6 * density).toInt()
+            }
+            setOnClickListener {
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                useQuickReplyTab = true
+                generatedAiResult = null
+                expandedShayariIndex = null
+                renderAiHubPanel()
+                aiShayariScroll?.scrollTo(0, 0)
+            }
+        }
+        container.addView(quickTab)
     }
 
     private fun renderAiQuickTopicsOrBanner() {
@@ -2343,13 +3842,13 @@ class RgbKeyboardService : InputMethodService() {
                 textSize = 10.5f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
                 setTypeface(typeface, Typeface.BOLD)
-                setTextColor(Color.parseColor("#FF2A85"))
+                setTextColor(Color.parseColor("#FBBF24"))
                 gravity = Gravity.CENTER
                 setPadding((9 * density).toInt(), (2 * density).toInt(), (9 * density).toInt(), (2 * density).toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#2B112B"))
+                    setColor(Color.parseColor("#1C2140"))
                     cornerRadius = 999f * density
-                    setStroke((1f * density).toInt(), Color.parseColor("#FF2A85"))
+                    setStroke((1f * density).toInt(), Color.parseColor("#FBBF24"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2374,7 +3873,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 textSize = 11f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
-                setTextColor(Color.parseColor("#00F5D4"))
+                setTextColor(Color.parseColor("#00E5FF"))
                 gravity = Gravity.CENTER_VERTICAL
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2385,18 +3884,73 @@ class RgbKeyboardService : InputMethodService() {
             return
         }
 
+        if (!useQuickReplyTab) {
+            val switcher = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding((2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt(), (2 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(Color.parseColor("#11152B"))
+                    cornerRadius = 999f * density
+                    setStroke((1f * density).toInt(), Color.parseColor("#2E2858"))
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (24 * density).toInt()
+                ).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+            }
+
+            fun addModePill(label: String, isRomanMode: Boolean) {
+                val selected = useRomanizedShayari == isRomanMode
+                val pill = TextView(this).apply {
+                    text = label
+                    textSize = 10f
+                    typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                    setTypeface(typeface, Typeface.BOLD)
+                    setTextColor(if (selected) Color.parseColor("#04151F") else Color.parseColor("#CBD5E1"))
+                    gravity = Gravity.CENTER
+                    setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                    background = GradientDrawable().apply {
+                        setColor(if (selected) Color.parseColor("#00E5FF") else Color.TRANSPARENT)
+                        cornerRadius = 999f * density
+                    }
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.WRAP_CONTENT,
+                        LinearLayout.LayoutParams.MATCH_PARENT
+                    )
+                    setOnClickListener {
+                        if (useRomanizedShayari != isRomanMode) {
+                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                            useRomanizedShayari = isRomanMode
+                            hasManualScriptToggle = true
+                            expandedShayariIndex = null
+                            renderAiQuickTopicsOrBanner()
+                            renderAiShayariCards()
+                        }
+                    }
+                }
+                switcher.addView(pill)
+            }
+
+            addModePill("বাংলা", false)
+            addModePill("Roman", true)
+            container.addView(switcher)
+        }
+
         ShayariVault.quickTopicSuggestions.forEach { topic ->
             val chip = TextView(this).apply {
                 text = "✨ $topic"
                 textSize = 10.5f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT
-                setTextColor(Color.parseColor("#9AE6FF"))
+                setTextColor(Color.parseColor("#C4B5FD"))
                 gravity = Gravity.CENTER
                 setPadding((9 * density).toInt(), (2 * density).toInt(), (9 * density).toInt(), (2 * density).toInt())
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#14192E"))
+                    setColor(Color.parseColor("#11152B"))
                     cornerRadius = 999f * density
-                    setStroke((1f * density).toInt(), Color.parseColor("#273A5C"))
+                    setStroke((1f * density).toInt(), Color.parseColor("#2E2858"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
@@ -2420,23 +3974,83 @@ class RgbKeyboardService : InputMethodService() {
         val density = resources.displayMetrics.density
 
         val gen = generatedAiResult
-        val effectiveCategory = if (gen != null) ShayariCategory.ROMANTIC else selectedAiCategory
-        val lines = gen?.lines ?: ShayariVault.linesForCategory(selectedAiCategory)
+        if (gen != null || useQuickReplyTab) {
+            val effectiveCategory = if (gen != null) ShayariCategory.ROMANTIC else ShayariCategory.QUICK_REPLY
+            val lines = gen?.lines ?: ShayariVault.linesForCategory(ShayariCategory.QUICK_REPLY)
+            lines.forEachIndexed { idx, line ->
+                val isExpanded = expandedShayariIndex == idx
+                val variations = ShayariVault.buildVariations(line, effectiveCategory)
+                addShayariCardView(
+                    container = container,
+                    density = density,
+                    primaryText = line,
+                    secondaryHint = null,
+                    accentColor = effectiveCategory.accentHex,
+                    isExpanded = isExpanded,
+                    variations = variations,
+                    onToggleExpand = {
+                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                        expandedShayariIndex = if (isExpanded) null else idx
+                        renderAiShayariCards()
+                    }
+                )
+            }
+            return
+        }
 
-        lines.forEachIndexed { idx, line ->
+        val activeSection = BanglaRomanShayariCatalog.sections.firstOrNull { it.id == selectedDualSectionId }
+            ?: BanglaRomanShayariCatalog.sections.first()
+        val accentColor = BanglaRomanShayariCatalog.sectionAccentHex(activeSection.id)
+        val mappedCategory = BanglaRomanShayariCatalog.toShayariCategory(activeSection.id)
+        val visibleItems = activeSection.items.take(dualShayariVisibleLimit)
+
+        visibleItems.forEachIndexed { idx, entry ->
             val isExpanded = expandedShayariIndex == idx
-            val card = LinearLayout(this).apply {
-                orientation = LinearLayout.VERTICAL
-                val padH = (11 * density).toInt()
-                val padV = (8 * density).toInt()
-                setPadding(padH, padV, padH, padV)
+            val primaryText = entry.getTextByMode(useRomanizedShayari)
+            val alternateText = entry.getTextByMode(!useRomanizedShayari)
+            val baseVariations = ShayariVault.buildVariations(primaryText, mappedCategory)
+            val shortChip = baseVariations.firstOrNull { it.chipLabel == "সংক্ষিপ্ত রূপ" }
+                ?: ShayariVariation("সংক্ষিপ্ত রূপ", primaryText)
+            val emojiChip = baseVariations.firstOrNull { it.chipLabel == "ইমোজি স্টাইল" }
+                ?: ShayariVariation("ইমোজি স্টাইল", primaryText)
+            val crossLabel = if (useRomanizedShayari) "বাংলায় পাঠান" else "Roman পাঠান"
+            val variations = listOf(
+                shortChip,
+                emojiChip,
+                ShayariVariation(crossLabel, alternateText),
+                ShayariVariation("সরাসরি পাঠান", primaryText)
+            )
+            addShayariCardView(
+                container = container,
+                density = density,
+                primaryText = primaryText,
+                secondaryHint = alternateText,
+                accentColor = accentColor,
+                isExpanded = isExpanded,
+                variations = variations,
+                onToggleExpand = {
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                    expandedShayariIndex = if (isExpanded) null else idx
+                    renderAiShayariCards()
+                }
+            )
+        }
+
+        val remaining = activeSection.items.size - visibleItems.size
+        if (remaining > 0) {
+            val nextBatch = minOf(30, remaining)
+            val loadMoreBtn = TextView(this).apply {
+                text = "আরও ${nextBatch}টি দেখুন (${visibleItems.size}/${activeSection.items.size})"
+                textSize = 11.5f
+                typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                setTypeface(typeface, Typeface.BOLD)
+                setTextColor(Color.parseColor("#00E5FF"))
+                gravity = Gravity.CENTER
+                setPadding((12 * density).toInt(), (8 * density).toInt(), (12 * density).toInt(), (8 * density).toInt())
                 background = GradientDrawable().apply {
-                    setColor(if (isExpanded) Color.parseColor("#1B1333") else Color.parseColor("#140F24"))
+                    setColor(Color.parseColor("#161B36"))
                     cornerRadius = 11f * density
-                    setStroke(
-                        ((if (isExpanded) 1.3f else 1f) * density).toInt().coerceAtLeast(1),
-                        if (isExpanded) effectiveCategory.accentHex else Color.parseColor("#281F44")
-                    )
+                    setStroke((1f * density).toInt(), Color.parseColor("#00E5FF"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2445,246 +4059,146 @@ class RgbKeyboardService : InputMethodService() {
                     bottomMargin = (6 * density).toInt()
                 }
                 setOnClickListener {
-                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                    expandedShayariIndex = if (isExpanded) null else idx
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    dualShayariVisibleLimit += 30
                     renderAiShayariCards()
                 }
             }
-
-            val lineTv = TextView(this).apply {
-                text = line
-                textSize = 12.5f
-                typeface = bengaliTypeface ?: Typeface.DEFAULT
-                setTextColor(Color.parseColor("#F1F5FF"))
-                setLineSpacing(2f * density, 1f)
-            }
-            card.addView(lineTv)
-
-            if (isExpanded) {
-                val variations = ShayariVault.buildVariations(line, effectiveCategory)
-                val gridWrapper = LinearLayout(this).apply {
-                    orientation = LinearLayout.VERTICAL
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.MATCH_PARENT,
-                        LinearLayout.LayoutParams.WRAP_CONTENT
-                    ).apply {
-                        topMargin = (7 * density).toInt()
-                    }
-                }
-                variations.chunked(2).forEachIndexed { rowIdx, pair ->
-                    val row = LinearLayout(this).apply {
-                        orientation = LinearLayout.HORIZONTAL
-                        layoutParams = LinearLayout.LayoutParams(
-                            LinearLayout.LayoutParams.MATCH_PARENT,
-                            LinearLayout.LayoutParams.WRAP_CONTENT
-                        ).apply {
-                            if (rowIdx == 0) bottomMargin = (5 * density).toInt()
-                        }
-                    }
-                    pair.forEachIndexed { colIdx, variation ->
-                        val isDirect = variation.chipLabel == "সরাসরি পাঠান"
-                        val chipTv = TextView(this).apply {
-                            text = variation.chipLabel
-                            textSize = 11f
-                            typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
-                            setTypeface(typeface, Typeface.BOLD)
-                            setTextColor(if (isDirect) Color.WHITE else Color.parseColor("#00F5D4"))
-                            gravity = Gravity.CENTER
-                            maxLines = 1
-                            ellipsize = TextUtils.TruncateAt.END
-                            setPadding(
-                                (8 * density).toInt(),
-                                (6 * density).toInt(),
-                                (8 * density).toInt(),
-                                (6 * density).toInt()
-                            )
-                            background = GradientDrawable(
-                                GradientDrawable.Orientation.LEFT_RIGHT,
-                                if (isDirect) {
-                                    intArrayOf(Color.parseColor("#FF2A85"), Color.parseColor("#FF9E00"))
-                                } else {
-                                    intArrayOf(Color.parseColor("#231842"), Color.parseColor("#182A3D"))
-                                }
-                            ).apply {
-                                cornerRadius = 8f * density
-                                if (!isDirect) {
-                                    setStroke((1f * density).toInt(), Color.parseColor("#00F5D4"))
-                                }
-                            }
-                            layoutParams = LinearLayout.LayoutParams(
-                                0,
-                                LinearLayout.LayoutParams.WRAP_CONTENT,
-                                1f
-                            ).apply {
-                                if (colIdx == 0) marginEnd = (6 * density).toInt()
-                            }
-                            setOnClickListener {
-                                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                                handleCommitText("${variation.text} ")
-                                expandedShayariIndex = null
-                                renderAiShayariCards()
-                            }
-                        }
-                        row.addView(chipTv)
-                    }
-                    gridWrapper.addView(row)
-                }
-                card.addView(gridWrapper)
-            }
-
-            container.addView(card)
+            container.addView(loadMoreBtn)
         }
     }
 
-    private fun populateStylishFontsPanel() {
-        val container = stylishFontContainer ?: return
-        runCatching {
-            container.removeAllViews()
-            val density = resources.displayMetrics.density
-            val mode = fontPanelLanguageMode ?: if (currentSettings.activeLanguageId == "bn") {
-                FontLanguageMode.BENGALI
-            } else {
-                FontLanguageMode.ENGLISH
+    private fun addShayariCardView(
+        container: LinearLayout,
+        density: Float,
+        primaryText: String,
+        secondaryHint: String?,
+        accentColor: Int,
+        isExpanded: Boolean,
+        variations: List<ShayariVariation>,
+        onToggleExpand: () -> Unit
+    ) {
+        val card = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val padH = (11 * density).toInt()
+            val padV = (8 * density).toInt()
+            setPadding(padH, padV, padH, padV)
+            background = GradientDrawable().apply {
+                setColor(if (isExpanded) Color.parseColor("#161B36") else Color.parseColor("#11152B"))
+                cornerRadius = 11f * density
+                setStroke(
+                    ((if (isExpanded) 1.3f else 1f) * density).toInt().coerceAtLeast(1),
+                    if (isExpanded) accentColor else Color.parseColor("#2E2858")
+                )
             }
-            fontPanelLanguageMode = mode
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (6 * density).toInt()
+            }
+            setOnClickListener { onToggleExpand() }
+        }
 
-            val visibleFonts = if (mode == FontLanguageMode.BENGALI) {
-                StylishFontEngine.BENGALI_FONTS
-            } else {
-                StylishFontEngine.ENGLISH_FONTS
-            }
-            val selectedId = if (mode == FontLanguageMode.BENGALI) {
-                currentSettings.bengaliFontId
-            } else {
-                currentSettings.englishFontId
-            }
+        val lineTv = TextView(this).apply {
+            text = primaryText
+            textSize = 12.5f
+            typeface = bengaliTypeface ?: Typeface.DEFAULT
+            setTextColor(Color.parseColor("#F8FAFC"))
+            setLineSpacing(2f * density, 1f)
+        }
+        card.addView(lineTv)
 
-            // Compact Language Switcher Strip (EN 36 | বাংলা 34)
-            val tabRow = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
+        if (!secondaryHint.isNullOrBlank()) {
+            val hintTv = TextView(this).apply {
+                text = secondaryHint
+                textSize = 10.5f
+                typeface = bengaliTypeface ?: Typeface.DEFAULT
+                setTextColor(Color.parseColor("#94A3B8"))
+                maxLines = if (isExpanded) 3 else 1
+                ellipsize = TextUtils.TruncateAt.END
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply {
-                    bottomMargin = (8 * density).toInt()
+                    topMargin = (3 * density).toInt()
                 }
             }
-            fun makeLangTab(title: String, targetMode: FontLanguageMode, isSelected: Boolean): TextView {
-                return TextView(this).apply {
-                    text = title
-                    textSize = 11.5f
-                    typeface = if (targetMode == FontLanguageMode.BENGALI) (bengaliTypeface ?: Typeface.DEFAULT_BOLD) else Typeface.DEFAULT_BOLD
-                    gravity = Gravity.CENTER
-                    setTextColor(if (isSelected) Color.parseColor("#061018") else Color.parseColor("#B6C2E2"))
-                    setPadding((8 * density).toInt(), (6 * density).toInt(), (8 * density).toInt(), (6 * density).toInt())
-                    background = GradientDrawable().apply {
-                        setColor(if (isSelected) Color.parseColor("#00F5D4") else Color.parseColor("#191D2C"))
-                        cornerRadius = 999f * density
-                        if (!isSelected) setStroke((1f * density).toInt(), Color.parseColor("#2B3146"))
-                    }
-                    layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                        if (targetMode == FontLanguageMode.ENGLISH) marginEnd = (6 * density).toInt()
-                    }
-                    setOnClickListener {
-                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                        fontPanelLanguageMode = targetMode
-                        populateStylishFontsPanel()
-                    }
-                }
-            }
-            tabRow.addView(makeLangTab("English (${StylishFontEngine.ENGLISH_FONTS.size})", FontLanguageMode.ENGLISH, mode == FontLanguageMode.ENGLISH))
-            tabRow.addView(makeLangTab("বাংলা (${StylishFontEngine.BENGALI_FONTS.size})", FontLanguageMode.BENGALI, mode == FontLanguageMode.BENGALI))
-            container.addView(tabRow)
+            card.addView(hintTv)
+        }
 
-            visibleFonts.chunked(2).forEach { pair ->
+        if (isExpanded) {
+            val gridWrapper = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT,
+                    LinearLayout.LayoutParams.WRAP_CONTENT
+                ).apply {
+                    topMargin = (7 * density).toInt()
+                }
+            }
+            variations.chunked(2).forEachIndexed { rowIdx, pair ->
                 val row = LinearLayout(this).apply {
                     orientation = LinearLayout.HORIZONTAL
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         LinearLayout.LayoutParams.WRAP_CONTENT
                     ).apply {
-                        bottomMargin = (7 * density).toInt()
+                        if (rowIdx == 0) bottomMargin = (5 * density).toInt()
                     }
                 }
-                pair.forEachIndexed { idx, option ->
-                    val selected = option.id == selectedId
-                    val fallbackTf = if (option.languageMode == FontLanguageMode.BENGALI) {
-                        bengaliTypeface ?: Typeface.DEFAULT
-                    } else {
-                        Typeface.DEFAULT
-                    }
-                    val previewTf = StylishFontEngine.resolveTypeface(this, option.id, fallbackTf)
-                    val card = LinearLayout(this).apply {
-                        orientation = LinearLayout.VERTICAL
-                        val padH = (9 * density).toInt()
-                        val padV = (7 * density).toInt()
-                        setPadding(padH, padV, padH, padV)
-                        background = GradientDrawable().apply {
-                            setColor(if (selected) Color.parseColor("#152D3D") else Color.parseColor("#1D202C"))
-                            cornerRadius = 10f * density
-                            setStroke(
-                                ((if (selected) 1.4f else 1f) * density).toInt().coerceAtLeast(1),
-                                if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#2B3146")
-                            )
+                pair.forEachIndexed { colIdx, variation ->
+                    val isDirect = variation.chipLabel == "সরাসরি পাঠান"
+                    val chipTv = TextView(this).apply {
+                        text = variation.chipLabel
+                        textSize = 11f
+                        typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(if (isDirect) Color.WHITE else Color.parseColor("#00E5FF"))
+                        gravity = Gravity.CENTER
+                        maxLines = 1
+                        ellipsize = TextUtils.TruncateAt.END
+                        setPadding(
+                            (8 * density).toInt(),
+                            (6 * density).toInt(),
+                            (8 * density).toInt(),
+                            (6 * density).toInt()
+                        )
+                        background = GradientDrawable(
+                            GradientDrawable.Orientation.LEFT_RIGHT,
+                            if (isDirect) {
+                                intArrayOf(Color.parseColor("#8B5CF6"), Color.parseColor("#EC4899"))
+                            } else {
+                                intArrayOf(Color.parseColor("#11152B"), Color.parseColor("#161B36"))
+                            }
+                        ).apply {
+                            cornerRadius = 8f * density
+                            if (!isDirect) {
+                                setStroke((1f * density).toInt(), Color.parseColor("#8B5CF6"))
+                            }
                         }
-                        layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                            if (idx == 0) marginEnd = (7 * density).toInt()
+                        layoutParams = LinearLayout.LayoutParams(
+                            0,
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            1f
+                        ).apply {
+                            if (colIdx == 0) marginEnd = (6 * density).toInt()
                         }
                         setOnClickListener {
                             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                            currentSettings = when (option.languageMode) {
-                                FontLanguageMode.BENGALI -> currentSettings.copy(bengaliFontId = option.id)
-                                FontLanguageMode.ENGLISH -> currentSettings.copy(englishFontId = option.id)
-                            }
-                            keyboardView?.updateSettings(currentSettings)
-                            updateToolbarTints()
-                            refreshSuggestions(immediate = true)
-                            serviceScope.launch(Dispatchers.IO) {
-                                runCatching {
-                                    when (option.languageMode) {
-                                        FontLanguageMode.BENGALI -> preferencesRepository.updateBengaliFontId(option.id)
-                                        FontLanguageMode.ENGLISH -> preferencesRepository.updateEnglishFontId(option.id)
-                                    }
-                                }
-                            }
-                            setOverlay(OverlayMode.NONE)
+                            handleCommitText("${variation.text} ")
+                            expandedShayariIndex = null
+                            renderAiShayariCards()
                         }
                     }
-
-                    val titleView = TextView(this).apply {
-                        text = "${option.label} • ${option.categoryBadge}"
-                        typeface = if (option.languageMode == FontLanguageMode.BENGALI) (bengaliTypeface ?: Typeface.DEFAULT) else Typeface.DEFAULT
-                        setTextColor(if (selected) Color.parseColor("#00F5D4") else Color.parseColor("#9BA7C6"))
-                        textSize = 9.5f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                    val sampleText = if (option.prefix.isNotEmpty() || option.suffix.isNotEmpty()) {
-                        "${option.prefix}${option.previewSample}${option.suffix}"
-                    } else {
-                        option.previewSample
-                    }
-                    val sampleView = TextView(this).apply {
-                        text = sampleText
-                        typeface = previewTf
-                        if (option.skewX != 0f) paint.textSkewX = option.skewX
-                        setTextColor(if (selected) Color.WHITE else Color.parseColor("#EFF4FF"))
-                        textSize = 13f
-                        maxLines = 1
-                        ellipsize = TextUtils.TruncateAt.END
-                    }
-                    card.addView(titleView)
-                    card.addView(sampleView)
-                    row.addView(card)
+                    row.addView(chipTv)
                 }
-                if (pair.size == 1) {
-                    row.addView(View(this).apply {
-                        layoutParams = LinearLayout.LayoutParams(0, 1, 1f)
-                    })
-                }
-                container.addView(row)
+                gridWrapper.addView(row)
             }
+            card.addView(gridWrapper)
         }
+
+        container.addView(card)
     }
 
     private fun renderClipboardSnippets(snippets: List<String>) {
@@ -2702,7 +4216,7 @@ class RgbKeyboardService : InputMethodService() {
         snippets.forEach { clip ->
             val card = TextView(this).apply {
                 text = clip
-                setTextColor(Color.parseColor("#EFF4FF"))
+                setTextColor(Color.parseColor("#F8FAFC"))
                 textSize = 13f
                 maxLines = 2
                 ellipsize = TextUtils.TruncateAt.END
@@ -2710,9 +4224,9 @@ class RgbKeyboardService : InputMethodService() {
                 val padV = (10 * density).toInt()
                 setPadding(padH, padV, padH, padV)
                 background = GradientDrawable().apply {
-                    setColor(Color.parseColor("#1D202C"))
+                    setColor(Color.parseColor("#11152B"))
                     cornerRadius = 10f * density
-                    setStroke((1f * density).toInt(), Color.parseColor("#2B3146"))
+                    setStroke((1f * density).toInt(), Color.parseColor("#2E2858"))
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.MATCH_PARENT,
@@ -2747,7 +4261,7 @@ class RgbKeyboardService : InputMethodService() {
             KeyboardHeightPreset.TALL -> 260 + extraRowHeightDp
         }
         val targetPx = (targetHeightDp * resources.displayMetrics.density).toInt()
-        listOf(keyboardView, clipboardPanel, stylishFontPanel, emojiPanel, stickerPanel, trialLockPanel).forEach { view ->
+        listOf(keyboardView, clipboardPanel, emojiPanel, stickerPanel, keyboardSettingsPanel, trialLockPanel).forEach { view ->
             val lp = view?.layoutParams
             if (lp != null && lp.height != targetPx) {
                 lp.height = targetPx
@@ -2764,8 +4278,8 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun applySettingsToViews(settings: KeyboardSettings) {
-        topBar?.visibility = if (settings.showToolbar) View.VISIBLE else View.GONE
-        val effectiveSettings = if (!currentLicenseState.isBanglishUnlocked &&
+        topBar?.visibility = View.VISIBLE
+        val effectiveSettings = if (!isBanglishAllowed(currentLicenseState) &&
             settings.activeLanguageId == LanguageCatalog.BANGLISH_ID
         ) {
             settings.copy(activeLanguageId = LanguageCatalog.ENGLISH_ID)
@@ -2774,9 +4288,18 @@ class RgbKeyboardService : InputMethodService() {
         }
         currentSettings = effectiveSettings
         updateKeyboardHeightForLanguage(effectiveSettings.activeLanguageId)
+        keyboardView?.setVipVisualsEnabled(true)
+        keyboardView?.setTouchResponseBlocked(effectiveSettings.touchEffect == TouchTypingEffect.NONE)
         keyboardView?.updateSettings(effectiveSettings)
         applyTrialLockState()
         updateToolbarTints()
+        if (activeOverlay == OverlayMode.SETTINGS) {
+            imeKeyboardSettingsController?.render(effectiveSettings)
+        }
+        if (activeOverlay == OverlayMode.EMOJI) {
+            btnEmojiSkinTone?.text = effectiveSettings.emojiSkinTone.sampleHand
+            renderEmojiSections(scrollToTop = false)
+        }
         refreshSuggestions(immediate = true)
     }
 
@@ -2790,9 +4313,7 @@ class RgbKeyboardService : InputMethodService() {
                 val changed = state.isRgbThemesUnlocked != currentLicenseState.isRgbThemesUnlocked ||
                     state.isBanglishUnlocked != currentLicenseState.isBanglishUnlocked ||
                     state.isAiHubUnlocked != currentLicenseState.isAiHubUnlocked ||
-                    state.isStylishFontsUnlocked != currentLicenseState.isStylishFontsUnlocked ||
-                    state.isRgbStickerUnlocked != currentLicenseState.isRgbStickerUnlocked ||
-                    state.isCallBarUnlocked != currentLicenseState.isCallBarUnlocked
+                    state.isRgbStickerUnlocked != currentLicenseState.isRgbStickerUnlocked
                 currentLicenseState = state
                 if (changed) {
                     syncTrialVisualStateFromService(state)
@@ -2802,7 +4323,414 @@ class RgbKeyboardService : InputMethodService() {
         }
     }
 
+    private fun styleSmartClipPopupViews() {
+        val density = resources.displayMetrics.density
+        val pillRadiusPx = 999f * density
+        val strokePx = (1.5f * density).toInt().coerceAtLeast(1)
+        val glowRing = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.parseColor("#00E5FF"),
+                Color.parseColor("#7C3AED"),
+                Color.parseColor("#2B2D33"),
+                Color.parseColor("#F41E9C"),
+                Color.parseColor("#F5C84C")
+            )
+        ).apply {
+            cornerRadius = pillRadiusPx
+        }
+        val innerFill = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.parseColor("#1A2438"),
+                Color.parseColor("#2D2E33"),
+                Color.parseColor("#2B1B36")
+            )
+        ).apply {
+            cornerRadius = (pillRadiusPx - strokePx).coerceAtLeast(1f)
+        }
+        smartClipPopup?.background = LayerDrawable(arrayOf(glowRing, innerFill)).apply {
+            setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
+        }
+
+        smartClipThumbContainer?.apply {
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111318"))
+                cornerRadius = 7f * density
+                setStroke((0.8f * density).toInt().coerceAtLeast(1), Color.parseColor("#44FFFFFF"))
+            }
+            clipToOutline = true
+        }
+    }
+
+    private fun updateSmartClipPopup(
+        freshPasteClip: String,
+        freshCopiedAtMs: Long,
+        screenshotClip: ScreenshotClip?,
+        langId: String
+    ) {
+        val popup = smartClipPopup ?: return
+        if (activeOverlay != OverlayMode.NONE || isAiTopicTypingMode || isStickerSearchTypingMode || isEmojiSearchTypingMode || latestVoiceState.isListening) {
+            popup.visibility = View.GONE
+            return
+        }
+        val candidate = buildSmartClipPopupCandidate(
+            copiedText = freshPasteClip,
+            copiedAtMs = freshCopiedAtMs,
+            screenshotUri = screenshotClip?.uri?.toString(),
+            screenshotAtMs = screenshotClip?.timestampMs ?: 0L,
+            dismissedKeys = dismissedSmartClipKeys
+        )
+        if (candidate == null) {
+            activeSmartClipCandidate = null
+            popup.visibility = View.GONE
+            return
+        }
+        val isBanglaOrBanglish = langId == "bn" || langId == LanguageCatalog.BANGLISH_ID
+        val alreadyRenderedSame = activeSmartClipCandidate == candidate && popup.visibility == View.VISIBLE
+        if (alreadyRenderedSame) {
+            if (candidate.isScreenshot) {
+                tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
+            }
+            return
+        }
+        activeSmartClipCandidate = candidate
+
+        val density = resources.displayMetrics.density
+        if (candidate.isScreenshot) {
+            tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
+            val cached = if (screenshotThumbCacheUri == candidate.screenshotUri) {
+                screenshotThumbCacheBitmap?.takeIf { !it.isRecycled }
+            } else {
+                null
+            }
+            if (cached != null) {
+                tvSmartClipFallbackBadge?.visibility = View.GONE
+                ivSmartClipIcon?.apply {
+                    visibility = View.VISIBLE
+                    setPadding(0, 0, 0, 0)
+                    scaleType = ImageView.ScaleType.CENTER_CROP
+                    clearColorFilter()
+                    setImageBitmap(cached)
+                }
+            } else {
+                ivSmartClipIcon?.visibility = View.GONE
+                tvSmartClipFallbackBadge?.apply {
+                    text = if (isBanglaOrBanglish) "ছ" else "IMG"
+                    visibility = View.VISIBLE
+                }
+                val uriStr = candidate.screenshotUri
+                serviceScope.launch(Dispatchers.IO) {
+                    val bmp = runCatching {
+                        contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                            val opts = BitmapFactory.Options().apply { inSampleSize = 4 }
+                            BitmapFactory.decodeStream(stream, null, opts)
+                        }
+                    }.getOrNull()
+                    if (bmp != null) {
+                        withContext(Dispatchers.Main) {
+                            screenshotThumbCacheUri = uriStr
+                            screenshotThumbCacheBitmap = bmp
+                            if (activeSmartClipCandidate?.screenshotUri == uriStr &&
+                                smartClipPopup?.visibility == View.VISIBLE
+                            ) {
+                                tvSmartClipFallbackBadge?.visibility = View.GONE
+                                ivSmartClipIcon?.apply {
+                                    visibility = View.VISIBLE
+                                    setPadding(0, 0, 0, 0)
+                                    scaleType = ImageView.ScaleType.CENTER_CROP
+                                    clearColorFilter()
+                                    setImageBitmap(bmp)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            tvSmartClipFallbackBadge?.visibility = View.GONE
+            val padPx = (6 * density).toInt()
+            ivSmartClipIcon?.apply {
+                visibility = View.VISIBLE
+                setPadding(padPx, padPx, padPx, padPx)
+                scaleType = ImageView.ScaleType.CENTER_INSIDE
+                setColorFilter(Color.parseColor("#26F7FD"), PorterDuff.Mode.SRC_IN)
+                setImageResource(R.drawable.ic_kb_copy)
+            }
+            tvSmartClipLabel?.text = candidate.copiedText
+        }
+
+        if (popup.visibility != View.VISIBLE) {
+            popup.alpha = 0f
+            popup.scaleX = 0.94f
+            popup.scaleY = 0.94f
+            popup.visibility = View.VISIBLE
+            popup.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140L).start()
+        }
+    }
+
+    private fun handleSmartClipPopupTap() {
+        val candidate = activeSmartClipCandidate ?: return
+        if (candidate.isScreenshot) {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            val clipToPaste = clipboardManager.latestScreenshotClip.value ?: ScreenshotClip(
+                uri = Uri.parse(candidate.screenshotUri),
+                timestampMs = System.currentTimeMillis()
+            )
+            dismissOneTimeClipChips()
+            handleScreenshotQuickPaste(clipToPaste)
+        } else {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+            val isBanglishMode = isBanglishVipActive()
+            val outClip = if (isBanglishMode &&
+                BengaliTransliterator.containsBengaliScript(candidate.copiedText)
+            ) {
+                BengaliTransliterator.transliterate(candidate.copiedText, capitalizeSentences = true)
+            } else {
+                candidate.copiedText
+            }
+            clipboardManager.markClipboardPasted(candidate.copiedText)
+            dismissOneTimeClipChips()
+            handleCommitText(outClip)
+        }
+    }
+
+    private fun hideCursorZoomLoupeImmediately() {
+        isSpaceCursorLoupeActive = false
+        isCursorLoupeShownOrEntering = false
+        spaceCursorEngine.reset()
+        cursorZoomLoupe?.hideImmediately()
+    }
+
+    private fun startSpaceCursorSession(anchorTouchX: Float, viewWidthPx: Float, density: Float) {
+        lastSpaceCursorDragOffsetX = 0f
+        if (isAiTopicTypingMode || isStickerSearchTypingMode || isEmojiSearchTypingMode || activeOverlay != OverlayMode.NONE) {
+            hideCursorZoomLoupeImmediately()
+            return
+        }
+        val loupe = cursorZoomLoupe ?: return
+        val ic = currentInputConnection
+        if (ic == null) {
+            hideCursorZoomLoupeImmediately()
+            return
+        }
+        isSpaceCursorLoupeActive = true
+        syncVipVisualsQuietly()
+        dismissAllClearPopup()
+        dismissOneTimeClipChips()
+
+        if (isBanglishVipActive() && banglishRawBengaliBuffer.isNotEmpty()) {
+            flushBanglishBuffer(ic, trailingText = "")
+        }
+        runCatching { ic.finishComposingText() }
+
+        val request = ExtractedTextRequest().apply {
+            hintMaxChars = 4000
+            hintMaxLines = 120
+        }
+        val extracted = runCatching { ic.getExtractedText(request, 0) }.getOrNull()
+        val sessionText: String
+        val anchorInWindow: Int
+        if (extracted?.text != null && extracted.selectionStart >= 0) {
+            val fullText = extracted.text.toString()
+            val sel = extracted.selectionEnd.coerceIn(0, fullText.length)
+            if (fullText.length > 2000) {
+                val rawStart = (sel - 950).coerceAtLeast(0)
+                val safeStart = SpacebarPrecisionCursorEngine.snapOffsetToTextBoundary(fullText, rawStart)
+                val rawEnd = (sel + 950).coerceAtMost(fullText.length)
+                val safeEnd = SpacebarPrecisionCursorEngine.snapOffsetToTextBoundary(fullText, rawEnd)
+                spaceCursorWindowStart = safeStart
+                sessionText = fullText.substring(safeStart, safeEnd)
+                anchorInWindow = (sel - safeStart).coerceIn(0, sessionText.length)
+            } else {
+                spaceCursorWindowStart = 0
+                sessionText = fullText
+                anchorInWindow = sel
+            }
+            spaceCursorUsesExtractedSelection = true
+        } else {
+            val before = runCatching { ic.getTextBeforeCursor(400, 0)?.toString().orEmpty() }.getOrDefault("")
+            val after = runCatching { ic.getTextAfterCursor(400, 0)?.toString().orEmpty() }.getOrDefault("")
+            spaceCursorWindowStart = 0
+            sessionText = before + after
+            anchorInWindow = before.length
+            spaceCursorUsesExtractedSelection = false
+            spaceCursorFallbackLastOffset = anchorInWindow
+        }
+
+        val cleanText = sessionText.replace('\n', ' ').replace('\r', ' ')
+        val layoutAdapter = loupe.createLayoutAdapter(cleanText)
+        val initialOffset = spaceCursorEngine.beginSession(
+            text = cleanText,
+            initialCursorOffset = anchorInWindow,
+            anchorTouchX = anchorTouchX,
+            density = density,
+            layout = layoutAdapter,
+            uptimeMs = android.os.SystemClock.uptimeMillis()
+        )
+        spaceCursorLastAppliedWindowOffset = initialOffset
+
+        loupe.updateCursorState(
+            fullText = cleanText,
+            cursorPos = initialOffset,
+            emptyFallback = "Hold spacebar to move cursor"
+        )
+        if (!isCursorLoupeShownOrEntering) {
+            isCursorLoupeShownOrEntering = true
+            loupe.showWithSlideFromRight()
+        }
+    }
+
+    private fun updateSpaceCursorDrag(touchX: Float, viewWidthPx: Float, density: Float, uptimeMs: Long) {
+        if (!isSpaceCursorLoupeActive || isAiTopicTypingMode || isStickerSearchTypingMode ||
+            isEmojiSearchTypingMode || activeOverlay != OverlayMode.NONE
+        ) {
+            return
+        }
+        if (!spaceCursorEngine.isActive) return
+        val nextOffset = spaceCursorEngine.updateDrag(touchX, viewWidthPx, uptimeMs)
+        if (nextOffset != spaceCursorLastAppliedWindowOffset) {
+            applySpaceCursorOffsetToEditor(nextOffset)
+            spaceCursorLastAppliedWindowOffset = nextOffset
+            cursorZoomLoupe?.updateCursorState(
+                fullText = spaceCursorEngine.text,
+                cursorPos = nextOffset,
+                emptyFallback = "Hold spacebar to move cursor"
+            )
+        }
+    }
+
+    private fun finishSpaceCursorSession(finalTouchX: Float, viewWidthPx: Float) {
+        if (spaceCursorEngine.isActive) {
+            val finalOffset = spaceCursorEngine.finishSession(
+                finalTouchX = finalTouchX,
+                viewWidthPx = viewWidthPx,
+                uptimeMs = android.os.SystemClock.uptimeMillis()
+            )
+            if (finalOffset != spaceCursorLastAppliedWindowOffset) {
+                applySpaceCursorOffsetToEditor(finalOffset)
+                spaceCursorLastAppliedWindowOffset = finalOffset
+                cursorZoomLoupe?.updateCursorState(
+                    fullText = spaceCursorEngine.text,
+                    cursorPos = finalOffset,
+                    emptyFallback = "Hold spacebar to move cursor"
+                )
+            } else if (spaceCursorUsesExtractedSelection) {
+                val absTarget = (spaceCursorWindowStart + finalOffset)
+                    .coerceIn(0, spaceCursorWindowStart + spaceCursorEngine.text.length)
+                withSafeInputConnection { ic ->
+                    ic.setSelection(absTarget, absTarget)
+                }
+            }
+        }
+        isSpaceCursorLoupeActive = false
+        val loupe = cursorZoomLoupe
+        if (loupe != null && (isCursorLoupeShownOrEntering || loupe.visibility == View.VISIBLE)) {
+            isCursorLoupeShownOrEntering = false
+            loupe.hideWithSlideToLeft {
+                if (!isCursorLoupeShownOrEntering) {
+                    loupe.visibility = View.GONE
+                    loupe.alpha = 1f
+                    loupe.translationX = 0f
+                }
+            }
+        }
+        refreshSuggestions(immediate = true)
+    }
+
+    private fun applySpaceCursorOffsetToEditor(windowOffset: Int) {
+        withSafeInputConnection { ic ->
+            if (spaceCursorUsesExtractedSelection) {
+                val absTarget = (spaceCursorWindowStart + windowOffset)
+                    .coerceIn(0, spaceCursorWindowStart + spaceCursorEngine.text.length)
+                if (ic.setSelection(absTarget, absTarget)) {
+                    return@withSafeInputConnection
+                }
+            }
+            val text = spaceCursorEngine.text
+            val from = spaceCursorFallbackLastOffset.coerceIn(0, text.length)
+            val to = windowOffset.coerceIn(0, text.length)
+            if (from != to) {
+                val start = minOf(from, to)
+                val end = maxOf(from, to)
+                val iter = java.text.BreakIterator.getCharacterInstance()
+                iter.setText(text.substring(start, end))
+                var clusters = 0
+                while (iter.next() != java.text.BreakIterator.DONE) {
+                    clusters++
+                }
+                val keyCode = if (to > from) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+                repeat(clusters.coerceAtMost(24)) {
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
+                    ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
+                }
+                spaceCursorFallbackLastOffset = to
+            }
+        }
+    }
+
+    private fun updateCursorZoomLoupe(isDragging: Boolean, dragOffsetX: Float) {
+        isSpaceCursorLoupeActive = isDragging
+        lastSpaceCursorDragOffsetX = dragOffsetX
+        val loupe = cursorZoomLoupe ?: return
+
+        if (!isDragging || isAiTopicTypingMode || isStickerSearchTypingMode || isEmojiSearchTypingMode || activeOverlay != OverlayMode.NONE) {
+            if (isCursorLoupeShownOrEntering || loupe.visibility == View.VISIBLE) {
+                isCursorLoupeShownOrEntering = false
+                loupe.hideWithSlideToLeft {
+                    if (!isCursorLoupeShownOrEntering) {
+                        loupe.visibility = View.GONE
+                        loupe.alpha = 1f
+                        loupe.translationX = 0f
+                    }
+                }
+            }
+            return
+        }
+
+        val ic = currentInputConnection
+        if (ic == null) {
+            hideCursorZoomLoupeImmediately()
+            return
+        }
+        val extracted = runCatching {
+            ic.getExtractedText(ExtractedTextRequest(), 0)
+        }.getOrNull()
+        val fullText: String
+        val cursorPos: Int
+        if (extracted?.text != null && extracted.selectionStart >= 0) {
+            fullText = extracted.text.toString()
+            cursorPos = extracted.selectionEnd.coerceIn(0, fullText.length)
+        } else {
+            val before = runCatching { ic.getTextBeforeCursor(180, 0)?.toString().orEmpty() }.getOrDefault("")
+            val after = runCatching { ic.getTextAfterCursor(180, 0)?.toString().orEmpty() }.getOrDefault("")
+            fullText = before + after
+            cursorPos = before.length
+        }
+
+        loupe.updateCursorState(
+            fullText = fullText,
+            cursorPos = cursorPos,
+            emptyFallback = "Hold spacebar to move cursor"
+        )
+
+        if (!isCursorLoupeShownOrEntering) {
+            isCursorLoupeShownOrEntering = true
+            loupe.showWithSlideFromRight()
+        }
+    }
+
     private fun dismissOneTimeClipChips() {
+        activeSmartClipCandidate?.let { cand ->
+            if (dismissedSmartClipKeys.size >= 50) {
+                val oldest = dismissedSmartClipKeys.firstOrNull()
+                if (oldest != null) dismissedSmartClipKeys.remove(oldest)
+            }
+            dismissedSmartClipKeys.add(cand.key)
+        }
+        activeSmartClipCandidate = null
+        smartClipPopup?.animate()?.cancel()
+        smartClipPopup?.visibility = View.GONE
         if (clipboardManager.hasFreshTextClip.value) {
             clipboardManager.dismissFreshTextClip()
         }
@@ -2821,8 +4749,8 @@ class RgbKeyboardService : InputMethodService() {
         val idx = fullCycle.indexOf(currentSettings.activeLanguageId)
         var nextLangId = fullCycle[(idx + 1) % fullCycle.size]
 
-        // Banglish (BN-EN) is VIP-exclusive after trial unless overridden: open VIP Unlock and cycle free languages
-        if (nextLangId == LanguageCatalog.BANGLISH_ID && !latestLicense.isBanglishUnlocked) {
+        // Banglish (BN-EN) is VIP/Ad-exclusive unless overridden: open VIP Unlock and cycle free languages
+        if (nextLangId == LanguageCatalog.BANGLISH_ID && !isBanglishAllowed(latestLicense)) {
             handleOpenUnlockScreen()
             val freeCycle = fullCycle.filter { it != LanguageCatalog.BANGLISH_ID }
                 .ifEmpty { listOf(LanguageCatalog.ENGLISH_ID) }
@@ -2861,7 +4789,7 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun isBanglishVipActive(): Boolean {
         return currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
-            currentLicenseState.isBanglishUnlocked
+            isBanglishAllowed(currentLicenseState)
     }
 
     private fun clearBanglishBuffer(finishComposing: Boolean = false) {
@@ -2945,7 +4873,9 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun handleCommitText(text: String) {
         syncVipVisualsQuietly()
+        dismissAllClearPopup()
         dismissOneTimeClipChips()
+        smartDeletionTracker.onTextCommitted()
         val isBanglishVip = isBanglishVipActive()
         var learnInput: String? = null
 
@@ -3020,76 +4950,323 @@ class RgbKeyboardService : InputMethodService() {
         syncVipVisualsQuietly()
         dismissOneTimeClipChips()
         withSafeInputConnection { ic ->
+            val beforeFull = runCatching {
+                ic.getTextBeforeCursor(1500, 0)?.toString().orEmpty()
+            }.getOrDefault("")
+            val afterFull = runCatching {
+                ic.getTextAfterCursor(500, 0)?.toString().orEmpty()
+            }.getOrDefault("")
+
             if (isBanglishVipActive() && banglishRawBengaliBuffer.isNotEmpty()) {
+                val prevLive = BengaliTransliterator.transliterateWordWithContext(
+                    bengaliWord = banglishRawBengaliBuffer.toString(),
+                    textBeforeWord = banglishWordPrefixContext
+                )
+                val prevVisible = banglishWordPrefixContext + prevLive
                 banglishRawBengaliBuffer.deleteCharAt(banglishRawBengaliBuffer.length - 1)
-                if (banglishRawBengaliBuffer.isNotEmpty()) {
+                val nextVisible = if (banglishRawBengaliBuffer.isNotEmpty()) {
                     val liveRomanized = BengaliTransliterator.transliterateWordWithContext(
                         bengaliWord = banglishRawBengaliBuffer.toString(),
                         textBeforeWord = banglishWordPrefixContext
                     )
                     ic.setComposingText(liveRomanized, 1)
+                    banglishWordPrefixContext + liveRomanized
                 } else {
+                    val base = banglishWordPrefixContext
                     banglishWordPrefixContext = ""
                     ic.commitText("", 1)
+                    base
                 }
+                smartDeletionTracker.recordComposingBackspace(
+                    beforeCursorBefore = prevVisible,
+                    beforeCursorAfter = nextVisible,
+                    afterCursor = afterFull
+                )
                 return@withSafeInputConnection
             }
             val selected = ic.getSelectedText(0)
             if (!selected.isNullOrEmpty()) {
                 ic.commitText("", 1)
-            } else {
-                val before = ic.getTextBeforeCursor(2, 0)?.toString().orEmpty()
-                if (before.length >= 2 && Character.isSurrogatePair(before[before.length - 2], before[before.length - 1])) {
-                    ic.deleteSurroundingText(2, 0)
+                smartDeletionTracker.recordDeletion(
+                    beforeCursor = beforeFull,
+                    afterCursor = afterFull,
+                    deletedFragment = selected.toString(),
+                    wasSelectionDelete = true
+                )
+            } else if (beforeFull.isNotEmpty()) {
+                val charsToDelete = if (beforeFull.length >= 2 &&
+                    Character.isSurrogatePair(beforeFull[beforeFull.length - 2], beforeFull[beforeFull.length - 1])
+                ) {
+                    2
                 } else {
-                    ic.deleteSurroundingText(1, 0)
+                    1
                 }
+                val deletedFragment = beforeFull.takeLast(charsToDelete)
+                ic.deleteSurroundingText(charsToDelete, 0)
+                smartDeletionTracker.recordDeletion(
+                    beforeCursor = beforeFull,
+                    afterCursor = afterFull,
+                    deletedFragment = deletedFragment,
+                    wasSelectionDelete = false
+                )
             }
         }
         lastSpaceTapTimeMs = 0L
-        refreshSuggestions()
+        refreshSuggestions(immediate = smartDeletionTracker.pendingUndo != null)
     }
 
     /**
      * Whole-word accelerated backspace triggered when holding `⌫` for >= 1.2s.
-     * Deletes trailing whitespace plus the previous word in one clean batch.
+     * Deletes trailing whitespace plus the previous word in one clean batch,
+     * respecting line boundaries so Full-Line Delete Undo activates cleanly.
      */
     private fun handleDeletePreviousWord() {
         syncVipVisualsQuietly()
         dismissOneTimeClipChips()
         withSafeInputConnection { ic ->
+            val beforeFull = runCatching {
+                ic.getTextBeforeCursor(1500, 0)?.toString().orEmpty()
+            }.getOrDefault("")
+            val afterFull = runCatching {
+                ic.getTextAfterCursor(500, 0)?.toString().orEmpty()
+            }.getOrDefault("")
+
             if (isBanglishVipActive() && banglishRawBengaliBuffer.isNotEmpty()) {
+                val prevLive = BengaliTransliterator.transliterateWordWithContext(
+                    bengaliWord = banglishRawBengaliBuffer.toString(),
+                    textBeforeWord = banglishWordPrefixContext
+                )
+                val prevVisible = banglishWordPrefixContext + prevLive
+                val base = banglishWordPrefixContext
                 banglishRawBengaliBuffer.clear()
                 banglishWordPrefixContext = ""
                 ic.commitText("", 1)
+                smartDeletionTracker.recordComposingBackspace(
+                    beforeCursorBefore = prevVisible,
+                    beforeCursorAfter = base,
+                    afterCursor = afterFull
+                )
                 return@withSafeInputConnection
             }
             val selected = ic.getSelectedText(0)
             if (!selected.isNullOrEmpty()) {
                 ic.commitText("", 1)
+                smartDeletionTracker.recordDeletion(
+                    beforeCursor = beforeFull,
+                    afterCursor = afterFull,
+                    deletedFragment = selected.toString(),
+                    wasSelectionDelete = true
+                )
             } else {
-                val before = ic.getTextBeforeCursor(64, 0)?.toString().orEmpty()
-                if (before.isEmpty()) return@withSafeInputConnection
-                var idx = before.length
-                // Skip trailing spaces first
-                while (idx > 0 && before[idx - 1].isWhitespace()) {
+                if (beforeFull.isEmpty()) return@withSafeInputConnection
+                var idx = beforeFull.length
+                if (beforeFull[idx - 1] == '\n') {
                     idx--
+                } else {
+                    // Skip trailing horizontal spaces on the current line first
+                    while (idx > 0 && beforeFull[idx - 1] != '\n' && beforeFull[idx - 1].isWhitespace()) {
+                        idx--
+                    }
+                    // Then consume the preceding word characters without crossing '\n'
+                    while (idx > 0 && !beforeFull[idx - 1].isWhitespace()) {
+                        idx--
+                    }
                 }
-                // Then consume the preceding word characters
-                while (idx > 0 && !before[idx - 1].isWhitespace()) {
-                    idx--
-                }
-                val countToDelete = (before.length - idx).coerceAtLeast(1)
+                val countToDelete = (beforeFull.length - idx).coerceAtLeast(1)
+                val deletedFragment = beforeFull.takeLast(countToDelete)
                 ic.deleteSurroundingText(countToDelete, 0)
+                smartDeletionTracker.recordDeletion(
+                    beforeCursor = beforeFull,
+                    afterCursor = afterFull,
+                    deletedFragment = deletedFragment,
+                    wasSelectionDelete = false
+                )
             }
         }
         lastSpaceTapTimeMs = 0L
-        refreshSuggestions()
+        refreshSuggestions(immediate = smartDeletionTracker.pendingUndo != null)
+    }
+
+    private fun styleAllClearPill(target: View?) {
+        val pill = target ?: return
+        val density = resources.displayMetrics.density
+        val radiusPx = 12f * density
+        val strokePx = (1.4f * density).toInt().coerceAtLeast(1)
+        val neonRing = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.parseColor("#00E5FF"),
+                Color.parseColor("#7C3AED"),
+                Color.parseColor("#F41E9C"),
+                Color.parseColor("#F5C84C")
+            )
+        ).apply {
+            cornerRadius = radiusPx
+        }
+        val glassFill = GradientDrawable(
+            GradientDrawable.Orientation.LEFT_RIGHT,
+            intArrayOf(
+                Color.parseColor("#1A245C"),
+                Color.parseColor("#2A144D"),
+                Color.parseColor("#0A0F28")
+            )
+        ).apply {
+            cornerRadius = (radiusPx - strokePx).coerceAtLeast(1f)
+        }
+        pill.background = LayerDrawable(arrayOf(neonRing, glassFill)).apply {
+            setLayerInset(1, strokePx, strokePx, strokePx, strokePx)
+        }
+    }
+
+    private fun hasAnyEditorText(): Boolean {
+        if (banglishRawBengaliBuffer.isNotEmpty()) return true
+        val ic = currentInputConnection ?: return false
+        val before = runCatching { ic.getTextBeforeCursor(64, 0)?.toString().orEmpty() }.getOrDefault("")
+        if (before.isNotEmpty()) return true
+        val after = runCatching { ic.getTextAfterCursor(64, 0)?.toString().orEmpty() }.getOrDefault("")
+        if (after.isNotEmpty()) return true
+        val selected = runCatching { ic.getSelectedText(0)?.toString().orEmpty() }.getOrDefault("")
+        if (selected.isNotEmpty()) return true
+        val extracted = runCatching {
+            ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+        }.getOrDefault("")
+        return extracted.isNotEmpty()
+    }
+
+    private fun showAllClearPopupIfTextExists(fromEmojiPanel: Boolean = false) {
+        if (!hasAnyEditorText()) {
+            dismissAllClearPopup()
+            return
+        }
+        val showInlineInSuggestionRow = !fromEmojiPanel &&
+            activeOverlay == OverlayMode.NONE &&
+            !isAiTopicTypingMode &&
+            !isStickerSearchTypingMode &&
+            !isEmojiSearchTypingMode &&
+            suggestionRowContainer?.visibility == View.VISIBLE &&
+            btnInlineAllClear != null
+
+        val targetView = if (showInlineInSuggestionRow) {
+            floatingAllClearPopup?.animate()?.cancel()
+            floatingAllClearPopup?.visibility = View.GONE
+            btnInlineAllClear!!
+        } else {
+            btnInlineAllClear?.animate()?.cancel()
+            btnInlineAllClear?.visibility = View.GONE
+            val popup = floatingAllClearPopup ?: return
+            val density = resources.displayMetrics.density
+            val lp = popup.layoutParams as? FrameLayout.LayoutParams
+            if (lp != null) {
+                // Place "All Clear" cleanly in the TOP area above the keyboard keys / active panel (never over middle keys)
+                val deckHeightPx = listOfNotNull(
+                    emojiPanel,
+                    clipboardPanel,
+                    aiHubPanel,
+                    stickerPanel,
+                    keyboardSettingsPanel,
+                    trialLockPanel,
+                    keyboardView
+                ).firstOrNull { it.visibility == View.VISIBLE && it.height > 0 }?.height
+                    ?: keyboardView?.height?.takeIf { it > 0 }
+                    ?: (232 * density).toInt()
+                val anchorBottomPx = deckHeightPx + (24 * density).toInt()
+                lp.bottomMargin = anchorBottomPx
+                lp.marginEnd = (8 * density).toInt()
+                popup.layoutParams = lp
+            }
+            popup
+        }
+
+        uiHandler.removeCallbacks(autoHideAllClearRunnable)
+        targetView.animate().cancel()
+        if (targetView.visibility != View.VISIBLE) {
+            targetView.alpha = 0f
+            targetView.scaleX = 0.88f
+            targetView.scaleY = 0.88f
+            targetView.visibility = View.VISIBLE
+            targetView.animate()
+                .alpha(1f)
+                .scaleX(1f)
+                .scaleY(1f)
+                .setDuration(140L)
+                .start()
+        } else {
+            targetView.alpha = 1f
+            targetView.scaleX = 1f
+            targetView.scaleY = 1f
+        }
+        uiHandler.postDelayed(autoHideAllClearRunnable, ALL_CLEAR_POPUP_TIMEOUT_MS)
+    }
+
+    private fun dismissAllClearPopup() {
+        uiHandler.removeCallbacks(autoHideAllClearRunnable)
+        btnInlineAllClear?.let { inlineBtn ->
+            if (inlineBtn.visibility == View.VISIBLE) {
+                inlineBtn.animate().cancel()
+                inlineBtn.visibility = View.GONE
+            }
+        }
+        val popup = floatingAllClearPopup ?: return
+        if (popup.visibility == View.VISIBLE) {
+            popup.animate().cancel()
+            popup.visibility = View.GONE
+        }
+    }
+
+    private fun handleClearAllInputText() {
+        dismissAllClearPopup()
+        clearBanglishBuffer(finishComposing = false)
+        smartDeletionTracker.onFullClear()
+        withSafeInputConnection { ic ->
+            ic.beginBatchEdit()
+            try {
+                ic.finishComposingText()
+                val selected = runCatching { ic.getSelectedText(0)?.toString().orEmpty() }.getOrDefault("")
+                if (selected.isNotEmpty()) {
+                    ic.commitText("", 1)
+                }
+                var deletedSurroundingAny = false
+                repeat(5) {
+                    val before = runCatching { ic.getTextBeforeCursor(50_000, 0)?.toString().orEmpty() }.getOrDefault("")
+                    val after = runCatching { ic.getTextAfterCursor(50_000, 0)?.toString().orEmpty() }.getOrDefault("")
+                    if (before.isEmpty() && after.isEmpty()) return@repeat
+                    deletedSurroundingAny = true
+                    ic.deleteSurroundingText(before.length, after.length)
+                }
+                if (!deletedSurroundingAny) {
+                    val extracted = runCatching {
+                        ic.getExtractedText(ExtractedTextRequest(), 0)?.text?.toString().orEmpty()
+                    }.getOrDefault("")
+                    if (extracted.isNotEmpty()) {
+                        ic.performContextMenuAction(android.R.id.selectAll)
+                        ic.commitText("", 1)
+                    }
+                }
+            } finally {
+                runCatching { ic.endBatchEdit() }
+            }
+        }
+        lastSpaceTapTimeMs = 0L
+        refreshSuggestions(immediate = true)
+    }
+
+    private fun handleUndoDeletedLine() {
+        val snapshot = smartDeletionTracker.consumePendingUndo() ?: return
+        dismissAllClearPopup()
+        clearBanglishBuffer(finishComposing = false)
+        withSafeInputConnection { ic ->
+            ic.finishComposingText()
+            ic.commitText(snapshot.textToRestore, 1)
+        }
+        lastSpaceTapTimeMs = 0L
+        refreshSuggestions(immediate = true)
     }
 
     private fun handleSpace() {
         syncVipVisualsQuietly()
+        dismissAllClearPopup()
         dismissOneTimeClipChips()
+        smartDeletionTracker.onTextCommitted()
         var learnInput: String? = null
         withSafeInputConnection { ic ->
             val now = System.currentTimeMillis()
@@ -3142,7 +5319,9 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun handleEnter() {
         syncVipVisualsQuietly()
+        dismissAllClearPopup()
         dismissOneTimeClipChips()
+        smartDeletionTracker.onTextCommitted()
         var learnInput: String? = null
         withSafeInputConnection { ic ->
             // Flush & transliterate any live or pending Bengali word in Banglish (BN-EN) mode before Enter/Send
@@ -3175,13 +5354,48 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleCursorMove(steps: Int) {
+        if (steps == 0) return
         syncVipVisualsQuietly()
+        dismissAllClearPopup()
+        dismissOneTimeClipChips()
         withSafeInputConnection { ic ->
-            val keyCode = if (steps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
-            repeat(kotlin.math.abs(steps).coerceAtMost(4)) {
+            if (isBanglishVipActive() && banglishRawBengaliBuffer.isNotEmpty()) {
+                flushBanglishBuffer(ic, trailingText = "")
+            }
+            val clampedSteps = steps.coerceIn(-12, 12)
+            val extracted = runCatching {
+                ic.getExtractedText(ExtractedTextRequest(), 0)
+            }.getOrNull()
+            val fullText = extracted?.text?.toString()
+            val selStart = extracted?.selectionStart ?: -1
+            val selEnd = extracted?.selectionEnd ?: -1
+            if (fullText != null && selStart >= 0 && selEnd >= 0) {
+                val anchor = if (clampedSteps > 0) maxOf(selStart, selEnd) else minOf(selStart, selEnd)
+                var target = anchor.coerceIn(0, fullText.length)
+                val stepDir = if (clampedSteps > 0) 1 else -1
+                repeat(kotlin.math.abs(clampedSteps)) {
+                    if (stepDir < 0 && target > 0) {
+                        target = runCatching {
+                            Character.offsetByCodePoints(fullText, target, -1)
+                        }.getOrElse { (target - 1).coerceAtLeast(0) }
+                    } else if (stepDir > 0 && target < fullText.length) {
+                        target = runCatching {
+                            Character.offsetByCodePoints(fullText, target, 1)
+                        }.getOrElse { (target + 1).coerceAtMost(fullText.length) }
+                    }
+                }
+                if (ic.setSelection(target, target)) {
+                    return@withSafeInputConnection
+                }
+            }
+            val keyCode = if (clampedSteps > 0) KeyEvent.KEYCODE_DPAD_RIGHT else KeyEvent.KEYCODE_DPAD_LEFT
+            repeat(kotlin.math.abs(clampedSteps).coerceAtMost(6)) {
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
                 ic.sendKeyEvent(KeyEvent(KeyEvent.ACTION_UP, keyCode))
             }
+        }
+        if (isSpaceCursorLoupeActive) {
+            updateCursorZoomLoupe(true, lastSpaceCursorDragOffsetX)
         }
     }
 
@@ -3209,208 +5423,6 @@ class RgbKeyboardService : InputMethodService() {
         runCatching { startActivity(intent) }
     }
 
-    private fun styleCallBannerBar() {
-        val density = resources.displayMetrics.density
-        callBannerBar?.background = GradientDrawable(
-            GradientDrawable.Orientation.LEFT_RIGHT,
-            intArrayOf(Color.parseColor("#0D1530"), Color.parseColor("#1D1036"))
-        ).apply {
-            cornerRadius = 10f * density
-            setStroke((1.2f * density).toInt(), Color.parseColor("#00F5D4"))
-        }
-        btnCallReceive?.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#0D9458"))
-            cornerRadius = 999f * density
-            setStroke((1f * density).toInt(), Color.parseColor("#34D399"))
-        }
-        btnCallEnd?.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#C81E4C"))
-            cornerRadius = 999f * density
-            setStroke((1f * density).toInt(), Color.parseColor("#FF6B8A"))
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun registerCallStateListenerIfPermitted() {
-        if (callListenerRegistered) return
-        val hasPhoneState = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.READ_PHONE_STATE
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasPhoneState) return
-
-        val tm = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager ?: return
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val callback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
-                    override fun onCallStateChanged(state: Int) {
-                        handleTelephonyCallStateChanged(state)
-                    }
-                }
-                tm.registerTelephonyCallback(mainExecutor, callback)
-                telephonyCallbackObj = callback
-            } else {
-                val listener = object : PhoneStateListener() {
-                    @Deprecated("Deprecated in Java")
-                    override fun onCallStateChanged(state: Int, phoneNumber: String?) {
-                        handleTelephonyCallStateChanged(state)
-                    }
-                }
-                tm.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
-                legacyPhoneStateListener = listener
-            }
-            callListenerRegistered = true
-        }
-    }
-
-    @Suppress("DEPRECATION")
-    private fun unregisterCallStateListener() {
-        if (!callListenerRegistered) return
-        val tm = getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
-        runCatching {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                (telephonyCallbackObj as? TelephonyCallback)?.let { cb ->
-                    tm?.unregisterTelephonyCallback(cb)
-                }
-                telephonyCallbackObj = null
-            } else {
-                legacyPhoneStateListener?.let { listener ->
-                    tm?.listen(listener, PhoneStateListener.LISTEN_NONE)
-                }
-                legacyPhoneStateListener = null
-            }
-        }
-        callListenerRegistered = false
-    }
-
-    private fun handleTelephonyCallStateChanged(state: Int) {
-        uiHandler.post {
-            val prevState = currentCallState
-            currentCallState = state
-            if (state == TelephonyManager.CALL_STATE_OFFHOOK && prevState != TelephonyManager.CALL_STATE_OFFHOOK) {
-                callOffhookStartMs = SystemClock.elapsedRealtime()
-            } else if (state == TelephonyManager.CALL_STATE_IDLE) {
-                callOffhookStartMs = 0L
-            }
-            if (state == TelephonyManager.CALL_STATE_OFFHOOK &&
-                (SystemClock.elapsedRealtime() - lastKeyboardCallAcceptMs) in 0L..3_500L
-            ) {
-                uiHandler.post { ensureKeyboardStaysFocusedAfterCallAccept() }
-            }
-            updateCallBannerVisibility()
-        }
-    }
-
-    /**
-     * Strict Only-While-Typing Guard:
-     * Never shows call bar or opens keyboard when the user is on the Home screen / lock screen / outside an active editor.
-     */
-    private fun isActivelyTyping(): Boolean {
-        val editorInfo = currentInputEditorInfo ?: return false
-        if (currentInputConnection == null) return false
-        val inputClass = editorInfo.inputType and InputType.TYPE_MASK_CLASS
-        return isInputViewShown && isTypingWindowVisible && inputClass != InputType.TYPE_NULL
-    }
-
-    private fun updateCallBannerVisibility() {
-        val bar = callBannerBar ?: return
-        uiHandler.removeCallbacks(callTimerRunnable)
-
-        val shouldShow = isActivelyTyping() &&
-            currentLicenseState.isCallBarUnlocked &&
-            currentCallState != TelephonyManager.CALL_STATE_IDLE
-
-        if (!shouldShow) {
-            bar.visibility = View.GONE
-            return
-        }
-
-        bar.visibility = View.VISIBLE
-        when (currentCallState) {
-            TelephonyManager.CALL_STATE_RINGING -> {
-                tvCallStatus?.text = "📞 Incoming Call..."
-                tvCallStatus?.setTextColor(Color.parseColor("#00F5D4"))
-                btnCallReceive?.visibility = View.VISIBLE
-                btnCallEnd?.visibility = View.VISIBLE
-            }
-            TelephonyManager.CALL_STATE_OFFHOOK -> {
-                if (callOffhookStartMs <= 0L) {
-                    callOffhookStartMs = SystemClock.elapsedRealtime()
-                }
-                tvCallStatus?.setTextColor(Color.parseColor("#34D399"))
-                btnCallReceive?.visibility = View.GONE
-                btnCallEnd?.visibility = View.VISIBLE
-                uiHandler.post(callTimerRunnable)
-            }
-            else -> {
-                bar.visibility = View.GONE
-            }
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION")
-    private fun answerIncomingCall() {
-        if (!isActivelyTyping()) return
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ANSWER_PHONE_CALLS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return
-        val telecomManager = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return
-        lastKeyboardCallAcceptMs = SystemClock.elapsedRealtime()
-        val accepted = runCatching { telecomManager.acceptRingingCall() }.isSuccess
-        if (accepted) {
-            // Immediately transition keyboard call bar to Active Timer and keep typing editor focused
-            currentCallState = TelephonyManager.CALL_STATE_OFFHOOK
-            if (callOffhookStartMs <= 0L) {
-                callOffhookStartMs = SystemClock.elapsedRealtime()
-            }
-            updateCallBannerVisibility()
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 120L)
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 350L)
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 700L)
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 1200L)
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 1900L)
-            uiHandler.postDelayed({ ensureKeyboardStaysFocusedAfterCallAccept() }, 2600L)
-        }
-    }
-
-    private fun ensureKeyboardStaysFocusedAfterCallAccept() {
-        val elapsedSinceAccept = SystemClock.elapsedRealtime() - lastKeyboardCallAcceptMs
-        if (elapsedSinceAccept > 3_500L) return
-        val editorInfo = currentInputEditorInfo ?: return
-        val inputClass = editorInfo.inputType and InputType.TYPE_MASK_CLASS
-        if (currentInputConnection != null && inputClass != InputType.TYPE_NULL) {
-            isTypingWindowVisible = true
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && !isInputViewShown) {
-                val shown = runCatching {
-                    @Suppress("DEPRECATION")
-                    requestShowSelf(android.view.inputmethod.InputMethodManager.SHOW_FORCED)
-                    true
-                }.getOrDefault(false)
-                if (!shown) {
-                    runCatching { requestShowSelf(0) }
-                }
-            }
-            updateCallBannerVisibility()
-        }
-    }
-
-    @SuppressLint("MissingPermission")
-    @Suppress("DEPRECATION")
-    private fun endActiveCall() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
-        val granted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.ANSWER_PHONE_CALLS
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return
-        val telecomManager = getSystemService(Context.TELECOM_SERVICE) as? TelecomManager ?: return
-        runCatching { telecomManager.endCall() }
-    }
-
     companion object {
         private const val PREFS_PERMISSIONS = "rakib_permissions_prefs"
         private const val KEY_MIC_PROMPTED_ONCE = "mic_permission_prompted_once"
@@ -3420,5 +5432,6 @@ class RgbKeyboardService : InputMethodService() {
         private const val BACKSPACE_CHAR_INTERVAL_MS = 40L
         private const val BACKSPACE_WORD_ACCEL_MS = 1200L
         private const val BACKSPACE_WORD_INTERVAL_MS = 85L
+        private const val ALL_CLEAR_POPUP_TIMEOUT_MS = 3800L
     }
 }

@@ -53,6 +53,9 @@ class ClipboardHistoryManager private constructor(context: Context) {
     private val _hasFreshTextClip = MutableStateFlow(false)
     val hasFreshTextClip: StateFlow<Boolean> = _hasFreshTextClip.asStateFlow()
 
+    private val _freshTextClipTimestampMs = MutableStateFlow(0L)
+    val freshTextClipTimestampMs: StateFlow<Long> = _freshTextClipTimestampMs.asStateFlow()
+
     private val _latestScreenshotClip = MutableStateFlow<ScreenshotClip?>(null)
     val latestScreenshotClip: StateFlow<ScreenshotClip?> = _latestScreenshotClip.asStateFlow()
 
@@ -85,20 +88,27 @@ class ClipboardHistoryManager private constructor(context: Context) {
     }
 
     init {
-        runCatching {
-            clipboardManager?.addPrimaryClipChangedListener(clipListener)
-        }
-        runCatching {
-            val observer = mediaObserver ?: return@runCatching
-            appContext.contentResolver.registerContentObserver(
-                MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                true,
-                observer
-            )
-        }
-        runCatching {
-            pruneExpiredClips()
-            captureCurrentPrimaryClip(fromClipChangedEvent = false)
+        Handler(Looper.getMainLooper()).post {
+            runCatching {
+                clipboardManager?.addPrimaryClipChangedListener(clipListener)
+            }
+            runCatching {
+                val observer = mediaObserver ?: return@runCatching
+                appContext.contentResolver.registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    observer
+                )
+            }
+            ioExecutor?.execute {
+                runCatching {
+                    pruneExpiredClips()
+                    captureCurrentPrimaryClip(fromClipChangedEvent = false)
+                }
+            } ?: runCatching {
+                pruneExpiredClips()
+                captureCurrentPrimaryClip(fromClipChangedEvent = false)
+            }
         }
     }
 
@@ -167,6 +177,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
                     signature != lastPastedTextSignature &&
                     signature != lastDismissedTextSignature
                 ) {
+                    _freshTextClipTimestampMs.value = nowMs
                     _hasFreshTextClip.value = true
                 }
             }
@@ -274,7 +285,9 @@ class ClipboardHistoryManager private constructor(context: Context) {
         runCatching {
             clipboardManager?.setPrimaryClip(ClipData.newPlainText("Pro RGB Keyboard", cleaned))
         }
-        addSnippetInternal(cleaned, System.currentTimeMillis())
+        val ts = System.currentTimeMillis()
+        addSnippetInternal(cleaned, ts)
+        _freshTextClipTimestampMs.value = ts
         _hasFreshTextClip.value = true
     }
 

@@ -3,6 +3,7 @@ package com.example.ui.screens
 import android.Manifest
 import android.net.Uri
 import android.view.ViewGroup
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -15,16 +16,22 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -33,10 +40,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -44,11 +54,13 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
@@ -59,7 +71,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HelpOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
@@ -67,8 +81,25 @@ import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.outlined.FavoriteBorder
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.HelpOutline
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Search
+import com.example.emoji.EmojiUsageState
+import com.example.model.EmojiSkinTone
+import com.example.model.SwitchSoundProfile
 import com.example.ui.components.BlueVerifiedBadge
-import androidx.compose.material3.AlertDialog
+import com.example.ui.components.ExactEmojiGlyphIcon
+import com.example.ui.components.ExactStickerGlyphIcon
+import com.example.ui.components.ExactVoiceGlyphIcon
+import com.example.ui.components.KeyboardSettingsPanel
+import com.example.ui.components.ModernEmojiLibraryPanel
+import com.example.ui.components.Premium3DStickerTile
+import com.example.ui.components.NeonVoiceCapsuleToolbarOverlay
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -96,6 +127,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -103,6 +135,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -110,19 +143,34 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.data.BannerPresetCatalog
 import com.example.data.BannerThemePreset
@@ -131,16 +179,27 @@ import com.example.data.ComboThemeCatalog
 import com.example.data.ComboThemePreset
 import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
+import com.example.data.FirebaseAppRules
+import com.example.data.ItemClaimState
 import com.example.data.LicenseUiState
+import com.example.data.MonetizationKeys
+import com.example.data.SectionCategory
+import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.BengaliTransliterator
 import com.example.engine.KeyboardFontOption
+import com.example.engine.LanguageDetector
+import com.example.engine.MultilingualSuggestionEngine
 import com.example.engine.OnlineVoiceTypingController
+import com.example.engine.PremiumStickerCatalog
+import com.example.engine.PremiumStickerItem
+import com.example.engine.PremiumStickerPrefs
 import com.example.engine.RgbStickerGenerator
 import com.example.engine.RgbStickerStyle
 import com.example.engine.SmartWordPredictor
+import com.example.engine.SocialStickerCatalog
+import com.example.engine.StickerGalleryFilter
 import com.example.engine.StylishFontEngine
 import com.example.model.AppUiLanguage
-import com.example.model.EmojiCatalog
 import com.example.model.ImeStatus
 import com.example.model.KeyboardHeightPreset
 import com.example.model.KeyboardSettings
@@ -152,23 +211,41 @@ import com.example.model.RgbPalette
 import com.example.model.TouchEffectCategory
 import com.example.model.TouchTypingEffect
 import com.example.rgbkeyboard.RgbKeyboardView as NativeRgbKeyboardView
+import androidx.compose.ui.zIndex
+import com.example.ui.components.AdClaimableItemCard
 import com.example.ui.components.BackdropBrightnessEditorDialog
 import com.example.ui.components.BackdropEditTarget
 import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
+import com.example.ui.components.FinalSmartClipboardAndScreenshotPopup
+import com.example.keyboard.SpacebarPrecisionCursorEngine
+import com.example.ui.components.ComposeCursorTextLayout
+import com.example.ui.components.SpacebarZoomLoupeCard
+import com.example.ui.components.LegendaryElevatedAllClearButton
 import com.example.ui.components.LuxuryStudioCategoryGrid
 import com.example.ui.components.MiniKeyboardEffectPreview
+import com.example.ui.components.NeonGlassActionButton
+import com.example.ui.components.NeonGlassModalCard
+import com.example.ui.components.NeonGlassPalette
 import com.example.ui.components.PromoBannerCarousel
+import com.example.ui.components.RakibNeonPermissionDialog
 import com.example.ui.components.StudioAiHubPanel
 import com.example.ui.components.StudioEffectsCategory
-import com.example.ui.components.StudioStylishFontPanel
+import com.example.ui.components.ThreeDayFreeTrialBanner
+import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.buildSmartClipPopupCandidate
+import com.example.ui.components.defaultItemClaimState
+import com.example.ui.components.isWithinInitialThreeDayTrial
+import com.example.ui.components.resolveKeyboardVisualState
 import com.example.ui.theme.BrandObsidianPill
+import com.example.ui.theme.FlagshipCyanIndigoBrush
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipEmeraldCyanBrush
 import com.example.ui.theme.FlagshipGlassRimGoldSubtle
 import com.example.ui.theme.FlagshipGlassRimSubtle
 import com.example.ui.theme.FlagshipGoldAmberBrush
 import com.example.ui.theme.FlagshipGoldCyanBrush
+import com.example.ui.theme.FlagshipVioletPinkBrush
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassCardInner
 import com.example.ui.theme.GlassCardSelected
@@ -180,29 +257,74 @@ import com.example.ui.theme.LuxuryPinkStroke
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonAmberContainer
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonEmeraldContainer
 import com.example.ui.theme.NeonError
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonMagentaContainer
 import com.example.ui.theme.NeonViolet
+import com.example.ui.theme.NeonVioletContainer
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.OnNeonCyan
 import com.example.ui.theme.OrbitronFamily
 import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.RoyalBlueDeep
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.RoyalGoldAccent
 import com.example.ui.theme.RoyalGoldPillBg
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.ui.theme.ActionLavenderBorder
+import com.example.ui.theme.ActionTextSoftWhite
+import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.FlagshipHeroTitleBrush
+import com.example.ui.theme.FlagshipVioletCyanBrush
+import com.example.ui.theme.GlassCardHighlight
+import com.example.ui.theme.LuxuryGold
+import com.example.ui.theme.NeonPink
+import com.example.ui.theme.NeonActionPillButton
+import com.example.ui.theme.NeonGlassCardContainer
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.PillMutedGoldBg
+import com.example.ui.theme.PillMutedGoldBorder
+import com.example.ui.theme.PillMutedGoldText
+import com.example.ui.theme.PillVioletBg
+import com.example.ui.theme.PillVioletBorder
+import com.example.ui.theme.PillVioletText
+import com.example.ui.theme.DeepNeonFeatureCard
+import com.example.ui.theme.DeepNeonGradientText
+import com.example.ui.theme.DeepNeonLuxuryColors
+import com.example.ui.theme.ExactReferenceKeyboardColors
+import com.example.ui.theme.ExactReferenceNeonPalette
+import com.example.ui.theme.RakibHomeFeatureTileCard
+import com.example.ui.theme.CrystalClearKeyboardBrandPill
+import com.example.ui.theme.RakibHomeHeaderNeonCard
+import com.example.ui.theme.RakibHomeVipBannerNeonCard
+import com.example.ui.theme.RakibNeonThemeTokens
+import com.example.ui.theme.ReferenceFeatureGridCard
+import com.example.ui.theme.ReferenceNeonKeyboardContainer
+import com.example.ui.theme.ReferenceVipBannerCard
+import com.example.ui.theme.RoyalIndigoActionButton
+import com.example.ui.theme.RoyalViolet
 import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.TrueReferencePalette
+import com.example.ui.theme.KeyboardThemeItem
+import com.example.ui.theme.KeyboardThemesCatalog
+import com.example.ui.theme.VipSatinPrimaryButton
+import com.example.ui.theme.glassPressScale
 import com.example.ui.theme.luminousGlassCard
+import com.example.ui.theme.rememberNeonBorderBrush
 
-private enum class StudioOverlayMode { NONE, CLIPBOARD, FONTS, EMOJI, STICKER_SELECTOR, AI_HUB }
+private enum class StudioOverlayMode { NONE, CLIPBOARD, EMOJI, STICKER_SELECTOR, AI_HUB, SETTINGS }
 
 private enum class HomeTopSection(
     val title: String,
@@ -218,17 +340,22 @@ private enum class HomeTopSection(
 @Composable
 fun StudioScreen(
     settings: KeyboardSettings,
+    emojiUsageState: EmojiUsageState = EmojiUsageState(),
     customPhotoTheme: CustomPhotoTheme,
     imeStatus: ImeStatus,
     licenseState: LicenseUiState,
     languagePacks: List<LanguagePackUiState>,
     playgroundText: String,
+    playgroundCursorPos: Int = playgroundText.length,
+    playgroundPendingUndoText: String = "",
     clipboardClips: List<String>,
     hasFreshTextClip: Boolean = false,
+    freshTextClipTimestampMs: Long = 0L,
+    latestScreenshotClip: com.example.data.ScreenshotClip? = null,
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
     onOpenUnlockScreen: () -> Unit,
-    onOpenBanglishVip: () -> Unit = onOpenUnlockScreen,
+    onShowVipRequiredPrompt: () -> Unit = onOpenUnlockScreen,
     onSelectLanguageById: (String) -> Unit,
     onToggleLanguage: () -> Unit,
     onSelectEffect: (RgbEffect) -> Unit,
@@ -241,6 +368,10 @@ fun StudioScreen(
         onPlaygroundCommit("$suggestion ")
     },
     onPlaygroundDeleteWord: () -> Unit = onPlaygroundBackspace,
+    onPlaygroundUndoDeletedLine: () -> Unit = {},
+    onPlaygroundCursorMove: (Int) -> Unit = {},
+    onPlaygroundBeginCursorSession: () -> Pair<String, Int> = { playgroundText to playgroundCursorPos },
+    onPlaygroundCursorSet: (Int) -> Unit = {},
     onPlaygroundSpace: () -> Unit,
     onPlaygroundEnter: () -> Unit,
     onClearPlayground: () -> Unit,
@@ -249,25 +380,68 @@ fun StudioScreen(
     onRemoveClipboardItem: (String) -> Unit,
     onClearClipboard: () -> Unit,
     onMarkClipboardPasted: (String) -> Unit = {},
+    onDismissFreshTextClip: () -> Unit = {},
+    onDismissScreenshotClip: () -> Unit = {},
     onKeyFeedback: (Boolean) -> Unit,
+    onDeleteKeyFeedback: () -> Unit = {},
     onOpenHardwareSettings: () -> Unit,
     onOpenLanguagesTab: () -> Unit,
+    onOpenThemeCustomizer: () -> Unit = {},
     onOpenEffectsCategory: (StudioEffectsCategory) -> Unit = {},
+    onOpenSettings: () -> Unit = {},
+    onOpenDeviceInfo: () -> Unit = {},
     downloadedThemeIds: Set<String> = emptySet(),
     downloadingThemeIds: Set<String> = emptySet(),
     onSelectTouchEffect: (TouchTypingEffect) -> Unit = {},
     onApplyDefaultBlack: () -> Unit = {},
+    onApplyKeyboardTheme: (KeyboardThemeItem) -> Unit = {},
     onApplyComboTheme: (ComboThemePreset) -> Unit = {},
     onDownloadComboTheme: (ComboThemePreset) -> Unit = {},
     onApplyBannerPhotoPreservingTouch: (String) -> Unit = {},
     onSaveCroppedPhotoBitmap: (android.graphics.Bitmap, Float, Boolean) -> Unit = { _, _, _ -> },
     onSelectKeyboardFont: (KeyboardFontOption) -> Unit = {},
+    onRecordEmojiUsage: (String) -> Unit = {},
+    onClearEmojiUsageHistory: () -> Unit = {},
+    onSelectEmojiSkinTone: (EmojiSkinTone) -> Unit = {},
+    onShowEmojiRecentsChange: (Boolean) -> Unit = {},
+    onShowEmojiFrequentChange: (Boolean) -> Unit = {},
+    onVoiceAutoPunctuationChange: (Boolean) -> Unit = {},
+    onVoiceContinuousLockChange: (Boolean) -> Unit = {},
+    onShowKeyBordersChange: (Boolean) -> Unit = {},
+    onChassisAuraChange: (Boolean) -> Unit = {},
+    onSelectSwitchSound: (SwitchSoundProfile) -> Unit = {},
+    onSoundVolumeChange: (Float) -> Unit = {},
+    onAuditionSoundVolume: (Float) -> Unit = {},
+    onMuteSoundOnDeleteChange: (Boolean) -> Unit = {},
+    onHapticEnabledChange: (Boolean) -> Unit = {},
+    onHapticStrengthChange: (Float) -> Unit = {},
+    onAutoCapitalizeChange: (Boolean) -> Unit = {},
+    onDoubleSpacePeriodChange: (Boolean) -> Unit = {},
+    onSmartSuggestionsChange: (Boolean) -> Unit = {},
+    onShowNumberRowChange: (Boolean) -> Unit = {},
+    onHeightPresetChange: (KeyboardHeightPreset) -> Unit = {},
+    onResetDefaults: () -> Unit = {},
     isFeatureTourActive: Boolean = false,
     activeTourTarget: FeatureTourTarget? = null,
     featureTourCoordinates: FeatureTourCoordinates? = null,
+    isEffectiveVip: Boolean = false,
+    appRules: FirebaseAppRules = FirebaseAppRules(),
+    claimRefreshTick: Int = 0,
+    isAiHubUnlocked: Boolean = false,
+    isBanglishUnlocked: Boolean = false,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
+        defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
+    },
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked ->
+        onUnlocked()
+    },
+    onPreloadRewardedAd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
+    val resolvedAiUnlocked = isAiHubUnlocked || resolvedVip || licenseState.isAiHubUnlocked
+    val resolvedBanglishUnlocked = isBanglishUnlocked || resolvedVip || licenseState.isBanglishUnlocked
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
     var selectedHomeSectionName by rememberSaveable { mutableStateOf(HomeTopSection.KEYBOARD.name) }
@@ -286,6 +460,7 @@ fun StudioScreen(
     var homeTimeSec by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(selectedHomeSection) {
         if (selectedHomeSection == HomeTopSection.THEMES_RGB) {
+            onPreloadRewardedAd()
             val startNanos = System.nanoTime()
             while (true) {
                 withFrameNanos { frameTimeNanos ->
@@ -299,16 +474,34 @@ fun StudioScreen(
     var showEasyGuideDialog by remember { mutableStateOf(false) }
     var systemTestText by remember { mutableStateOf("") }
     var activeOverlay by remember { mutableStateOf(StudioOverlayMode.NONE) }
-    val activeFontId = if (licenseState.isStylishFontsUnlocked) {
-        StylishFontEngine.activeFontId(settings)
-    } else {
-        StylishFontEngine.defaultFontIdForLanguage(settings.activeLanguageId)
-    }
+    var isNumberPadOpen by remember { mutableStateOf(false) }
+    var playgroundNativeKeyboardView by remember { mutableStateOf<NativeRgbKeyboardView?>(null) }
+    val activeFontId = StylishFontEngine.defaultFontIdForLanguage(settings.activeLanguageId)
     val activeFontOption = remember(activeFontId) { StylishFontEngine.findFontById(activeFontId) }
     var voiceState by remember { mutableStateOf(OnlineVoiceTypingController.VoiceListeningState()) }
     var showVoiceBanner by remember { mutableStateOf(false) }
     var pendingStickerPhrase by remember { mutableStateOf("") }
+    var stickerOpenedFromToolbar by remember { mutableStateOf(false) }
     var previewSticker by remember { mutableStateOf<RgbStickerGenerator.StickerArtifact?>(null) }
+    var showAllClearPopup by remember { mutableStateOf(false) }
+    var dismissedSmartClipKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isSpaceCursorDragging by remember { mutableStateOf(false) }
+    var spaceCursorDragOffsetPx by remember { mutableFloatStateOf(0f) }
+    val emojiBackspaceTapDetector = remember { BackspaceDoubleTapDetector() }
+    var showMicPermissionDialog by remember { mutableStateOf(false) }
+    var pendingVoiceLockRequested by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showAllClearPopup) {
+        if (showAllClearPopup) {
+            kotlinx.coroutines.delay(3800L)
+            showAllClearPopup = false
+        }
+    }
+    LaunchedEffect(playgroundText) {
+        if (playgroundText.isEmpty() && showAllClearPopup) {
+            showAllClearPopup = false
+        }
+    }
 
     // Step-by-step hierarchical Back navigation inside Home
     BackHandler(enabled = selectedHomeSection != HomeTopSection.KEYBOARD) {
@@ -347,17 +540,16 @@ fun StudioScreen(
     }
 
     LaunchedEffect(
-        licenseState.isStylishFontsUnlocked,
-        licenseState.isAiHubUnlocked,
+        resolvedAiUnlocked,
         licenseState.isRgbStickerUnlocked
     ) {
-        if (!licenseState.isStylishFontsUnlocked && activeOverlay == StudioOverlayMode.FONTS) {
+        if (!resolvedAiUnlocked && activeOverlay == StudioOverlayMode.AI_HUB) {
             activeOverlay = StudioOverlayMode.NONE
         }
-        if (!licenseState.isAiHubUnlocked && activeOverlay == StudioOverlayMode.AI_HUB) {
-            activeOverlay = StudioOverlayMode.NONE
-        }
-        if (!licenseState.isRgbStickerUnlocked && activeOverlay == StudioOverlayMode.STICKER_SELECTOR) {
+        if (!licenseState.isRgbStickerUnlocked &&
+            !stickerOpenedFromToolbar &&
+            activeOverlay == StudioOverlayMode.STICKER_SELECTOR
+        ) {
             activeOverlay = StudioOverlayMode.NONE
         }
     }
@@ -365,12 +557,26 @@ fun StudioScreen(
     val latestCommit by rememberUpdatedState(onPlaygroundCommit)
     val latestBackspace by rememberUpdatedState(onPlaygroundBackspace)
     val latestDeleteWord by rememberUpdatedState(onPlaygroundDeleteWord)
+    val latestCursorMove by rememberUpdatedState(onPlaygroundCursorMove)
+    val latestBeginCursorSession by rememberUpdatedState(onPlaygroundBeginCursorSession)
+    val latestCursorSet by rememberUpdatedState(onPlaygroundCursorSet)
     val latestSpace by rememberUpdatedState(onPlaygroundSpace)
     val latestEnter by rememberUpdatedState(onPlaygroundEnter)
     val latestFeedback by rememberUpdatedState(onKeyFeedback)
+    val latestDeleteFeedback by rememberUpdatedState(onDeleteKeyFeedback)
     val latestToggleLanguage by rememberUpdatedState(onToggleLanguage)
     val latestActiveLangId by rememberUpdatedState(settings.activeLanguageId)
     val latestFontId by rememberUpdatedState(activeFontId)
+    val latestPlaygroundText by rememberUpdatedState(playgroundText)
+    val latestPlaygroundCursorPos by rememberUpdatedState(playgroundCursorPos)
+    val studioCursorEngine = remember { SpacebarPrecisionCursorEngine() }
+    val studioTextMeasurer = rememberTextMeasurer()
+    DisposableEffect(studioCursorEngine) {
+        onDispose { studioCursorEngine.reset() }
+    }
+    val latestClearPlayground by rememberUpdatedState(onClearPlayground)
+    val latestVoiceAutoPunct by rememberUpdatedState(settings.voiceAutoPunctuation)
+    val latestVoiceLockEnabled by rememberUpdatedState(settings.voiceContinuousLockEnabled)
     val haptic = LocalHapticFeedback.current
     var pendingLockedVoiceAfterPermission by remember { mutableStateOf(false) }
 
@@ -379,7 +585,7 @@ fun StudioScreen(
             context = context,
             onStateChanged = { next ->
                 voiceState = next
-                if (next.isListening || !next.errorMessage.isNullOrBlank()) {
+                if (next.isVisualizerActive || !next.errorMessage.isNullOrBlank()) {
                     showVoiceBanner = true
                 } else {
                     showVoiceBanner = false
@@ -387,15 +593,25 @@ fun StudioScreen(
             },
             onPartialText = { _ -> },
             onFinalText = { spoken ->
-                val cleanSpoken = if (latestActiveLangId == LanguageCatalog.BANGLISH_ID &&
+                val rawSpoken = if (latestActiveLangId == LanguageCatalog.BANGLISH_ID &&
                     BengaliTransliterator.containsBengaliScript(spoken)
                 ) {
                     BengaliTransliterator.transliterate(spoken, capitalizeSentences = true)
                 } else {
                     spoken
+                }.trim()
+                val cleanSpoken = if (latestVoiceAutoPunct && rawSpoken.isNotEmpty() &&
+                    rawSpoken.last() !in charArrayOf('.', '!', '?', '।', ',', ';', ':')
+                ) {
+                    val punct = if (latestActiveLangId == "bn" || latestActiveLangId == "hi") "।" else "."
+                    "$rawSpoken$punct"
+                } else {
+                    rawSpoken
                 }
-                latestCommit("$cleanSpoken ")
-                if (!voiceState.isLockedContinuous) {
+                if (cleanSpoken.isNotEmpty()) {
+                    latestCommit("$cleanSpoken ")
+                }
+                if (!voiceState.isLockedContinuous && !voiceState.isVisualizerActive) {
                     showVoiceBanner = false
                 }
             }
@@ -425,6 +641,31 @@ fun StudioScreen(
         }
     }
 
+    if (showMicPermissionDialog) {
+        RakibNeonPermissionDialog(
+            title = "Microphone Permission",
+            description = "Please allow microphone permission to use voice input feature.",
+            icon = Icons.Rounded.Mic,
+            isVipAccent = false,
+            primaryButtonText = "Allow",
+            secondaryButtonText = "Not Now",
+            primaryTestTag = "studio_mic_dialog_allow_btn",
+            secondaryTestTag = "studio_mic_dialog_not_now_btn",
+            dismissTestTag = "studio_mic_dialog_close_btn",
+            onPrimaryClick = {
+                showMicPermissionDialog = false
+                pendingLockedVoiceAfterPermission = pendingVoiceLockRequested
+                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            },
+            onSecondaryClick = {
+                showMicPermissionDialog = false
+            },
+            onDismiss = {
+                showMicPermissionDialog = false
+            }
+        )
+    }
+
     if (showEasyGuideDialog) {
         EasyBanglaGuideDialog(
             onDismiss = { showEasyGuideDialog = false }
@@ -432,75 +673,150 @@ fun StudioScreen(
     }
 
     previewSticker?.let { artifact ->
-        AlertDialog(
+        val favoriteIds by PremiumStickerPrefs.favoriteIds.collectAsStateWithLifecycle()
+        val premiumId = artifact.premiumStickerId
+        val isFav = premiumId != null && premiumId in favoriteIds
+
+        Dialog(
             onDismissRequest = { previewSticker = null },
-            containerColor = GlassDialogSurface,
-            title = {
-                Text(
-                    text = stringResource(R.string.sticker_preview_title),
-                    fontFamily = OrbitronFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
-            },
-            text = {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+            properties = DialogProperties(
+                dismissOnBackPress = true,
+                dismissOnClickOutside = true,
+                usePlatformDefaultWidth = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                NeonGlassModalCard(
+                    title = if (premiumId != null) artifact.phrase else stringResource(R.string.sticker_preview_title),
+                    subtitle = when {
+                        artifact.isCustomGalleryImage -> "Custom Gallery Sticker • Ready to Share"
+                        premiumId != null -> artifact.subtitleLabel ?: "3D Cartoon Sticker • Transparent PNG"
+                        artifact.style.isTransparentTextOnly -> "Transparent RGB Text Sticker"
+                        else -> "RGB Neon Sticker"
+                    },
+                    icon = Icons.Rounded.AutoAwesome,
+                    onDismiss = { previewSticker = null },
+                    isVipAccent = artifact.isCustomGalleryImage || premiumId != null,
+                    modifier = Modifier.widthIn(max = 420.dp)
                 ) {
-                    Image(
-                        bitmap = artifact.bitmap.asImageBitmap(),
-                        contentDescription = artifact.phrase,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .size(220.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(Color(0xFF0A0614))
-                    )
-                    if (artifact.style.isTransparentTextOnly) {
-                        Text(
-                            text = "✨ শুধুমাত্র রঙিন লেখা • 100% Transparent (No Box)",
-                            fontFamily = NotoSansBengaliFamily,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = NeonCyan,
-                            textAlign = TextAlign.Center
-                        )
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(224.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(Color(0xFF1A2246), Color(0xFF0A0D1E))
+                                    )
+                                )
+                                .border(1.dp, NeonGlassPalette.NeonViolet.copy(alpha = 0.45f), RoundedCornerShape(20.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Image(
+                                bitmap = artifact.bitmap.asImageBitmap(),
+                                contentDescription = artifact.phrase,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .padding(10.dp)
+                            )
+                            if (premiumId != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(10.dp)
+                                        .size(34.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xD9070A16))
+                                        .border(
+                                            1.dp,
+                                            if (isFav) Color(0xFFFF4D8D) else Color.White.copy(alpha = 0.3f),
+                                            CircleShape
+                                        )
+                                        .clickable {
+                                            val nowFav = PremiumStickerPrefs.toggleFavorite(context, premiumId)
+                                            Toast.makeText(
+                                                context,
+                                                context.getString(
+                                                    if (nowFav) R.string.sticker_favorite_added else R.string.sticker_favorite_removed
+                                                ),
+                                                Toast.LENGTH_SHORT
+                                            ).show()
+                                        }
+                                        .testTag("studio_preview_favorite_btn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = if (isFav) Icons.Filled.Favorite else Icons.Outlined.FavoriteBorder,
+                                        contentDescription = if (isFav) "Remove favorite" else "Add favorite",
+                                        tint = if (isFav) Color(0xFFFF4D8D) else Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (artifact.isCustomGalleryImage) {
+                            Text(
+                                text = "⭐ Custom Gallery Sticker • Ready to Share",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = RoyalGold,
+                                textAlign = TextAlign.Center
+                            )
+                        } else if (premiumId != null) {
+                            Text(
+                                text = artifact.subtitleLabel ?: "✨ Die-Cut 3D Cartoon Sticker • Transparent",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NeonCyan,
+                                textAlign = TextAlign.Center
+                            )
+                        } else if (artifact.style.isTransparentTextOnly) {
+                            Text(
+                                text = "✨ শুধুমাত্র রঙিন লেখা • 100% Transparent (No Box)",
+                                fontFamily = NotoSansBengaliFamily,
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = NeonCyan,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            NeonGlassActionButton(
+                                text = stringResource(R.string.sticker_close_btn),
+                                isPrimary = false,
+                                isVipAccent = false,
+                                onClick = { previewSticker = null },
+                                modifier = Modifier.weight(1f)
+                            )
+                            NeonGlassActionButton(
+                                text = stringResource(R.string.sticker_share_btn),
+                                isPrimary = true,
+                                isVipAccent = false,
+                                onClick = {
+                                    RgbStickerGenerator.shareStickerFallback(context, artifact)
+                                    previewSticker = null
+                                },
+                                modifier = Modifier.weight(1f)
+                            )
+                        }
                     }
                 }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        RgbStickerGenerator.shareStickerFallback(context, artifact)
-                        previewSticker = null
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonMagenta,
-                        contentColor = Color.White
-                    )
-                ) {
-                    Text(
-                        text = stringResource(R.string.sticker_share_btn),
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            },
-            dismissButton = {
-                OutlinedButton(
-                    onClick = { previewSticker = null },
-                    shape = RoundedCornerShape(12.dp)
-                ) {
-                    Text(
-                        text = stringResource(R.string.sticker_close_btn),
-                        color = TextSecondary
-                    )
-                }
             }
-        )
+        }
     }
 
     Column(
@@ -520,10 +836,20 @@ fun StudioScreen(
             HeroStatusCard(
                 imeStatus = imeStatus,
                 licenseState = licenseState,
-                onOpenUnlockScreen = onOpenUnlockScreen,
-                onOpenBanglishVip = onOpenBanglishVip,
-                onOpenSetupSection = { selectedHomeSectionName = HomeTopSection.SETUP.name }
+                isEffectiveVip = resolvedVip,
+                onOpenUnlockScreen = onOpenUnlockScreen
             )
+
+            VipOfferOrActiveBanner(
+                isVip = resolvedVip,
+                rules = appRules,
+                onUpgradeClick = onOpenUnlockScreen
+            )
+
+            val isThreeDayTrialVisible = remember(claimRefreshTick, resolvedVip) {
+                !resolvedVip && isWithinInitialThreeDayTrial(context)
+            }
+            ThreeDayFreeTrialBanner(isVisible = isThreeDayTrialVisible)
 
             // Large Top Selector Tabs (Tapping an option displays ONLY that selected section below)
             HomeTopSelectorBar(
@@ -561,17 +887,19 @@ fun StudioScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Text(
                                     text = appStrings.quickLanguageLabel,
-                                    fontFamily = uiBodyFont,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = Color.White
+                                    style = MaterialTheme.typography.titleSmall.copy(
+                                        fontFamily = uiBodyFont,
+                                        fontSize = 14.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        brush = FlagshipHeroTitleBrush
+                                    )
                                 )
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                                     contentPadding = PaddingValues(end = 8.dp)
                                 ) {
                                     items(enabledLanguages, key = { it.catalog.id }) { pack ->
-                                        val isVipLocked = pack.catalog.isVipOnly && !licenseState.isBanglishUnlocked
+                                        val isVipLocked = pack.catalog.isVipOnly && !resolvedBanglishUnlocked
                                         val selected = pack.isActive && !isVipLocked
                                         val pillLabel = when (pack.catalog.id) {
                                             LanguageCatalog.ENGLISH_ID -> "EN"
@@ -597,26 +925,28 @@ fun StudioScreen(
                                             modifier = Modifier
                                                 .heightIn(min = 48.dp)
                                                 .shadow(
-                                                    elevation = if (selected || isVipLocked) 10.dp else 4.dp,
+                                                    elevation = if (selected || isVipLocked) 8.dp else 5.dp,
                                                     shape = pillShape,
-                                                    ambientColor = pillGlowColor.copy(alpha = 0.35f),
-                                                    spotColor = pillGlowColor.copy(alpha = 0.45f)
+                                                    ambientColor = pillGlowColor.copy(alpha = 0.24f),
+                                                    spotColor = pillGlowColor.copy(alpha = 0.24f)
                                                 )
                                                 .clip(pillShape)
                                                 .background(
                                                     if (selected) GlassCardSelected else GlassCardSurface
                                                 )
                                                 .border(
-                                                    width = if (selected || isVipLocked) 1.5.dp else 1.dp,
+                                                    width = if (selected || isVipLocked) 1.4.dp else 1.dp,
                                                     brush = pillBorderBrush,
                                                     shape = pillShape
                                                 )
                                                 .clickable {
                                                     if (isVipLocked) {
-                                                        if (pack.catalog.id == LanguageCatalog.BANGLISH_ID) {
-                                                            onOpenBanglishVip()
-                                                        } else {
-                                                            onOpenUnlockScreen()
+                                                        onPreloadRewardedAd()
+                                                        onClaimAndApply(
+                                                            MonetizationKeys.BANGLISH_ITEM_ID,
+                                                            SectionCategory.ROMANCE_BENGALI
+                                                        ) {
+                                                            onSelectLanguageById(pack.catalog.id)
                                                         }
                                                     } else {
                                                         onSelectLanguageById(pack.catalog.id)
@@ -632,13 +962,20 @@ fun StudioScreen(
                                                 fontFamily = pillFont,
                                                 fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                color = if (selected) NeonCyan else TextPrimary,
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
                                             if (isVipLocked) {
+                                                val banglishClaim = remember(claimRefreshTick, resolvedBanglishUnlocked) {
+                                                    onGetItemClaimState(
+                                                        MonetizationKeys.BANGLISH_ITEM_ID,
+                                                        SectionCategory.ROMANCE_BENGALI,
+                                                        false
+                                                    )
+                                                }
                                                 Text(
-                                                    text = "🔒 VIP",
+                                                    text = "🔒 ${banglishClaim.watchedAds}/${banglishClaim.requiredAds} Ads",
                                                     fontFamily = JetBrainsMonoFamily,
                                                     fontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
@@ -647,8 +984,8 @@ fun StudioScreen(
                                                     softWrap = false,
                                                     modifier = Modifier
                                                         .clip(RoundedCornerShape(999.dp))
-                                                        .background(RoyalGold.copy(alpha = 0.18f))
-                                                        .border(0.9.dp, RoyalGold.copy(alpha = 0.78f), RoundedCornerShape(999.dp))
+                                                        .background(NeonAmberContainer)
+                                                        .border(0.9.dp, RoyalGold.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
                                                         .padding(horizontal = 6.dp, vertical = 2.dp)
                                                 )
                                             }
@@ -666,7 +1003,7 @@ fun StudioScreen(
                                                     shape = RoundedCornerShape(16.dp),
                                                     borderBrush = FlagshipGlassRimGoldSubtle,
                                                     borderWidth = 1.dp,
-                                                    glowColor = NeonCyan,
+                                                    glowColor = RoyalGold,
                                                     glowElevation = 6.dp
                                                 )
                                                 .clickable(onClick = onOpenLanguagesTab)
@@ -679,7 +1016,7 @@ fun StudioScreen(
                                                 fontFamily = uiBodyFont,
                                                 style = MaterialTheme.typography.labelLarge,
                                                 fontWeight = FontWeight.Bold,
-                                                color = Color.White,
+                                                color = TextPrimary,
                                                 maxLines = 1,
                                                 softWrap = false
                                             )
@@ -691,6 +1028,7 @@ fun StudioScreen(
                             // Live Playground OLED Output Display
                             PlaygroundReadoutCard(
                                 playgroundText = playgroundText,
+                                playgroundCursorPos = playgroundCursorPos,
                                 activeFontOption = activeFontOption,
                                 showSystemImeTester = showSystemImeTester,
                                 systemTestText = systemTestText,
@@ -701,7 +1039,7 @@ fun StudioScreen(
                             )
                         }
 
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
 
         // Embedded Gboard-Layout Live Keyboard Deck with Touch Spark RGB, Custom Photo BG & Dynamic JSON Layouts
         val isFiveRowLayout = settings.activeLanguageId == "bn" ||
@@ -714,353 +1052,416 @@ fun StudioScreen(
             KeyboardHeightPreset.TALL -> 260.dp + extraRowHeight
         }
 
-        // Free In-App Live VIP Demo Preview + Save / Apply to Keyboard Strip (shown when RGB Themes are locked)
-        if (!licenseState.isRgbThemesUnlocked) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 680.dp)
-                    .padding(horizontal = 16.dp, vertical = 2.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(ObsidianSurfaceVariant)
-                    .border(
-                        width = 1.25.dp,
-                        brush = Brush.horizontalGradient(listOf(NeonMagenta, NeonAmber, NeonCyan)),
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                    .testTag("studio_live_demo_apply_bar"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val demoStrings = LocalAppStrings.current
-                val demoBodyFont = if (demoStrings.language == AppUiLanguage.BENGALI) NotoSansBengaliFamily else FontFamily.Default
-                Text(
-                    text = demoStrings.demoPreviewTag,
-                    fontFamily = demoBodyFont,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = NeonCyan,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Brush.horizontalGradient(listOf(NeonMagenta, NeonAmber)))
-                        .clickable(onClick = onOpenUnlockScreen)
-                        .padding(horizontal = 11.dp, vertical = 6.dp)
-                        .testTag("btn_studio_apply_vip_to_keyboard"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = demoStrings.btnApplyToKeyboard,
-                        fontFamily = demoBodyFont,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                }
+        val visualState = resolveKeyboardVisualState(
+            hasLifetimeVip = resolvedVip && (isEffectiveVip || licenseState.isRgbThemesUnlocked),
+            isSevenDayTrialActive = licenseState.isVipActive && !licenseState.isTrialExpired && licenseState.isRgbThemesUnlocked,
+            requestedTouchAnimationEnabled = settings.touchEffect != TouchTypingEffect.NONE
+        )
+        val effectivePlaygroundSettings = remember(settings, visualState) {
+            visualState.toEffectiveSettings(settings)
+        }
+        val effectivePlaygroundPhoto = remember(customPhotoTheme, visualState.isVipUnlocked) {
+            if (visualState.isVipUnlocked || customPhotoTheme.hasCustomGalleryPhoto) {
+                customPhotoTheme
+            } else {
+                CustomPhotoTheme()
             }
         }
 
-        Surface(
+        ReferenceNeonKeyboardContainer(
+            isOnlyBlackMode = false,
             modifier = Modifier
                 .fillMaxWidth()
                 .widthIn(max = 680.dp)
-                .padding(horizontal = 6.dp, vertical = 4.dp),
-            shape = RoundedCornerShape(18.dp),
-            color = Color(0xFF121418),
-            tonalElevation = 0.dp
+                .padding(horizontal = 6.dp, vertical = 4.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .border(1.dp, Color(0xFF282C34), RoundedCornerShape(18.dp))
-                    .padding(horizontal = 4.dp, vertical = 6.dp)
-            ) {
-                // Ultra-Clean Single-Button Top Toolbar: Rakib official (Permanent Free) | 😊 | 📋 | Aa | 🎙 | ✨ AI
-                if (settings.showToolbar) {
-                    Row(
+            Box(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    var micAnchorCenterXPx by remember { mutableFloatStateOf(-1f) }
+                    // Existing Top Toolbar slot (56dp): expands neon capsule from mic icon without adding keyboard height
+                    NeonVoiceCapsuleToolbarOverlay(
+                        animationState = voiceState.animationState,
+                        audioAmplitudeFlow = voiceController.audioAmplitudeFlow,
+                        micAnchorCenterXPx = micAnchorCenterXPx,
+                        onToggleVoice = {
+                            onKeyFeedback(true)
+                            voiceController.stopListening()
+                            showVoiceBanner = false
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
-                            .padding(horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .zIndex(3f)
                     ) {
-                        Box(
-                            modifier = Modifier
-                                .padding(end = 6.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(BrandObsidianPill)
-                                .border(
-                                    width = 1.dp,
-                                    brush = Brush.horizontalGradient(
-                                        listOf(LuxuryPinkStroke, LuxuryCyanStroke)
-                                    ),
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag("studio_kb_brand_badge"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = stringResource(R.string.brand_header_title),
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontFamily = OrbitronFamily,
-                                    fontSize = 10.sp,
+                        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                            val isCompactToolbar = maxWidth < 360.dp
+                            val toolSlotSize = if (isCompactToolbar) 32.dp else 34.dp
+                            val toolIconSize = if (isCompactToolbar) 30.dp else 32.dp
+                            val toolbarMinContentWidth = (maxWidth - 20.dp).coerceAtLeast(0.dp)
+                            val toolbarScroll = rememberScrollState()
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(46.dp)
+                                    .padding(horizontal = 4.dp, vertical = 2.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color(0xFF05070D)),
+                                contentAlignment = Alignment.CenterStart
+                            ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(toolbarScroll)
+                                    .widthIn(min = toolbarMinContentWidth)
+                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                            // 1. Rakib Official branding — preserved
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF101736))
+                                    .border(
+                                        width = 1.2.dp,
+                                        brush = Brush.horizontalGradient(
+                                            listOf(
+                                                Color(0xFF00E5FF),
+                                                Color(0xFF7C3AED),
+                                                Color(0xFFF41E9C),
+                                                Color(0xFFF5C84C)
+                                            )
+                                        ),
+                                        shape = CircleShape
+                                    )
+                                    .clickable { onKeyFeedback(true) }
+                                    .padding(horizontal = if (isCompactToolbar) 8.dp else 10.dp, vertical = 5.dp)
+                                    .testTag("studio_kb_brand_badge"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.brand_header_title),
+                                    color = Color.White,
+                                    fontSize = if (isCompactToolbar) 10.sp else 11.sp,
                                     fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.35.sp,
-                                    color = Color.White
-                                ),
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
 
-                        // 1. Emoji (😊)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    if (activeOverlay == StudioOverlayMode.EMOJI) Color(0xFF2A1636) else Color.Transparent
-                                )
-                                .border(
-                                    width = if (activeOverlay == StudioOverlayMode.EMOJI) 1.dp else 0.dp,
-                                    color = if (activeOverlay == StudioOverlayMode.EMOJI) NeonMagenta else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable {
-                                    onKeyFeedback(true)
-                                    activeOverlay = if (activeOverlay == StudioOverlayMode.EMOJI) {
-                                        StudioOverlayMode.NONE
-                                    } else {
-                                        StudioOverlayMode.EMOJI
-                                    }
-                                }
-                                .testTag("studio_kb_emoji"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(text = "😊", fontSize = 18.sp)
-                        }
-
-                        // 2. Clipboard (📋)
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .onGloballyPositioned { coords ->
-                                    featureTourCoordinates?.registerClipboard(coords.boundsInRoot())
-                                }
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(
-                                    if (activeOverlay == StudioOverlayMode.CLIPBOARD) Color(0xFF132838) else Color.Transparent
-                                )
-                                .border(
-                                    width = if (activeOverlay == StudioOverlayMode.CLIPBOARD) 1.dp else 0.dp,
-                                    color = if (activeOverlay == StudioOverlayMode.CLIPBOARD) NeonCyan else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable {
-                                    onKeyFeedback(true)
-                                    onRefreshClipboard()
-                                    activeOverlay = if (activeOverlay == StudioOverlayMode.CLIPBOARD) {
-                                        StudioOverlayMode.NONE
-                                    } else {
-                                        StudioOverlayMode.CLIPBOARD
-                                    }
-                                }
-                                .testTag("studio_kb_menu"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(text = "📋", fontSize = 17.sp)
-                        }
-
-                        // 3. Stylish Fonts (Aa — VIP-gated after trial)
-                        val isVipFonts = licenseState.isStylishFontsUnlocked
-                        val fontsActive = isVipFonts && (activeOverlay == StudioOverlayMode.FONTS || !StylishFontEngine.isDefaultFont(activeFontId))
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(36.dp)
-                                .onGloballyPositioned { coords ->
-                                    featureTourCoordinates?.registerFonts(coords.boundsInRoot())
-                                }
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(if (fontsActive) Color(0xFF132838) else Color.Transparent)
-                                .border(
-                                    width = if (fontsActive) 1.dp else 0.dp,
-                                    color = if (fontsActive) NeonCyan else Color.Transparent,
-                                    shape = RoundedCornerShape(9.dp)
-                                )
-                                .clickable {
-                                    onKeyFeedback(true)
-                                    if (!isVipFonts) {
-                                        onOpenUnlockScreen()
-                                    } else {
-                                        activeOverlay = if (activeOverlay == StudioOverlayMode.FONTS) {
+                            // 2. Emoji Icon (Electric Cyan)
+                            val emojiActive = activeOverlay == StudioOverlayMode.EMOJI
+                            val emojiCd = stringResource(R.string.cd_emoji)
+                            Box(
+                                modifier = Modifier
+                                    .size(toolSlotSize)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .semantics { contentDescription = emojiCd }
+                                    .clickable {
+                                        onKeyFeedback(true)
+                                        activeOverlay = if (emojiActive) {
                                             StudioOverlayMode.NONE
                                         } else {
-                                            StudioOverlayMode.FONTS
+                                            StudioOverlayMode.EMOJI
                                         }
                                     }
-                                }
-                                .testTag("studio_kb_fonts"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isVipFonts) {
-                                    stringResource(R.string.toolbar_stylish_fonts)
-                                } else {
-                                    stringResource(R.string.toolbar_stylish_fonts_locked)
-                                },
-                                fontSize = if (isVipFonts) 14.5.sp else 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = when {
-                                    !isVipFonts -> Color(0xFFFFCF70)
-                                    fontsActive -> NeonCyan
-                                    else -> Color.White
-                                }
-                            )
-                        }
-
-                        // 4. Voice Mic icon — Tap (< 600ms) for single sentence, Hold (>= 600ms) for Hands-Free Lock
-                        val micActiveColor = if (voiceState.isLockedContinuous) RoyalGoldAccent else NeonEmerald
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(40.dp)
-                                .onGloballyPositioned { coords ->
-                                    featureTourCoordinates?.register(FeatureTourTarget.VOICE_AND_GLOBE, coords.boundsInRoot())
-                                }
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (voiceState.isListening) Color(0xFF1D2434) else Color.Transparent)
-                                .pointerInput(voiceController) {
-                                    awaitEachGesture {
-                                        awaitFirstDown(requireUnconsumed = false)
-                                        val wasListening = voiceController.isCurrentlyListening()
-                                        if (wasListening) {
-                                            val up = waitForUpOrCancellation()
-                                            if (up != null) {
-                                                latestFeedback(true)
-                                                voiceController.stopListening()
-                                                showVoiceBanner = false
-                                            }
-                                            return@awaitEachGesture
-                                        }
-                                        val upBeforeLock = withTimeoutOrNull(600L) {
-                                            waitForUpOrCancellation()
-                                        }
-                                        if (upBeforeLock != null) {
-                                            // Quick Single Tap (< 600ms): single-sentence voice typing
-                                            latestFeedback(true)
-                                            if (!voiceController.hasAudioPermission()) {
-                                                pendingLockedVoiceAfterPermission = false
-                                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    .testTag("studio_kb_emoji"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ExactEmojiGlyphIcon(
+                                    tint = Color(0xFF00DFFF),
+                                    modifier = Modifier
+                                        .size(toolIconSize)
+                                        .then(
+                                            if (emojiActive) {
+                                                Modifier.border(
+                                                    width = 1.4.dp,
+                                                    color = Color(0xFF00DFFF),
+                                                    shape = RoundedCornerShape(8.5.dp)
+                                                )
                                             } else {
-                                                val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
-                                                showVoiceBanner = true
-                                                voiceController.startListening(locale, lockedContinuous = false)
+                                                Modifier
+                                            }
+                                        )
+                                )
+                            }
+
+                            // 3. Sticker Icon (True Circular Peeling Sticker in Neon Pink/Purple — NOT a file icon)
+                            val stickerActive = activeOverlay == StudioOverlayMode.STICKER_SELECTOR
+                            val stickerCd = stringResource(R.string.cd_stickers)
+                            Box(
+                                modifier = Modifier
+                                    .size(toolSlotSize)
+                                    .onGloballyPositioned { coords ->
+                                        featureTourCoordinates?.register(FeatureTourTarget.RGB_STICKER, coords.boundsInRoot())
+                                    }
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .semantics { contentDescription = stickerCd }
+                                    .clickable {
+                                        onKeyFeedback(true)
+                                        if (stickerActive) {
+                                            activeOverlay = StudioOverlayMode.NONE
+                                        } else {
+                                            val tail = playgroundText.substringAfterLast('\n').trim()
+                                            pendingStickerPhrase = if (tail.isNotEmpty()) tail.takeLast(40).trim() else ""
+                                            stickerOpenedFromToolbar = true
+                                            activeOverlay = StudioOverlayMode.STICKER_SELECTOR
+                                        }
+                                    }
+                                    .testTag("studio_kb_sticker"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ExactStickerGlyphIcon(
+                                    tint = Color(0xFFFF5CA8),
+                                    modifier = Modifier
+                                        .size(toolIconSize)
+                                        .then(
+                                            if (stickerActive) {
+                                                Modifier.border(
+                                                    width = 1.4.dp,
+                                                    color = Color(0xFFFF5CA8),
+                                                    shape = RoundedCornerShape(8.5.dp)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                )
+                            }
+
+                            // 4. Clipboard Icon (Electric Blue Neon Tile)
+                            val clipboardActive = activeOverlay == StudioOverlayMode.CLIPBOARD
+                            Box(
+                                modifier = Modifier
+                                    .size(toolSlotSize)
+                                    .onGloballyPositioned { coords ->
+                                        featureTourCoordinates?.registerClipboard(coords.boundsInRoot())
+                                    }
+                                    .clickable {
+                                        onKeyFeedback(true)
+                                        onRefreshClipboard()
+                                        activeOverlay = if (clipboardActive) {
+                                            StudioOverlayMode.NONE
+                                        } else {
+                                            StudioOverlayMode.CLIPBOARD
+                                        }
+                                    }
+                                    .testTag("studio_kb_menu"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(toolIconSize)
+                                        .clip(RoundedCornerShape(8.5.dp))
+                                        .background(if (clipboardActive) Color(0xFF162B54) else Color(0xFF0D1324))
+                                        .border(
+                                            width = if (clipboardActive) 1.4.dp else 1.05.dp,
+                                            color = if (clipboardActive) Color(0xFF00DFFF) else Color(0x883B82F6),
+                                            shape = RoundedCornerShape(8.5.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ContentPaste,
+                                        contentDescription = stringResource(R.string.cd_clipboard),
+                                        tint = if (clipboardActive) Color(0xFF00E5FF) else Color(0xFF60A5FA),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+
+                            // 5. Microphone / Voice Icon (Neon Purple idle; Emerald/Gold ring when listening)
+                            val micActiveColor = if (voiceState.isLockedContinuous) LuxuryGold else NeonEmerald
+                            val micCd = stringResource(R.string.cd_voice_mic)
+                            Box(
+                                modifier = Modifier
+                                    .size(toolSlotSize)
+                                    .onGloballyPositioned { coords ->
+                                        micAnchorCenterXPx = coords.positionInParent().x + coords.size.width * 0.5f
+                                        featureTourCoordinates?.register(FeatureTourTarget.VOICE_AND_GLOBE, coords.boundsInRoot())
+                                    }
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .semantics { contentDescription = micCd }
+                                    .pointerInput(voiceController) {
+                                        awaitEachGesture {
+                                            awaitFirstDown(requireUnconsumed = false)
+                                            val wasListening = voiceController.isCurrentlyListening()
+                                            if (wasListening) {
+                                                val up = waitForUpOrCancellation()
+                                                if (up != null) {
+                                                    latestFeedback(true)
+                                                    voiceController.stopListening()
+                                                    showVoiceBanner = false
+                                                }
+                                                return@awaitEachGesture
+                                            }
+                                            val upBeforeLock = withTimeoutOrNull(600L) {
+                                                waitForUpOrCancellation()
+                                            }
+                                            if (upBeforeLock != null) {
+                                                latestFeedback(true)
+                                                if (!voiceController.hasAudioPermission()) {
+                                                    pendingVoiceLockRequested = false
+                                                    showMicPermissionDialog = true
+                                                } else {
+                                                    val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
+                                                    showVoiceBanner = true
+                                                    voiceController.startListening(locale, lockedContinuous = false)
+                                                }
+                                            } else {
+                                                val continuousMode = latestVoiceLockEnabled
+                                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                                latestFeedback(true)
+                                                if (!voiceController.hasAudioPermission()) {
+                                                    pendingVoiceLockRequested = continuousMode
+                                                    showMicPermissionDialog = true
+                                                } else {
+                                                    val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
+                                                    showVoiceBanner = true
+                                                    voiceController.startListening(locale, lockedContinuous = continuousMode)
+                                                }
+                                                waitForUpOrCancellation()
+                                            }
+                                        }
+                                    }
+                                    .testTag("studio_kb_mic"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                ExactVoiceGlyphIcon(
+                                    tint = Color(0xFF00DFFF),
+                                    modifier = Modifier
+                                        .size(toolIconSize)
+                                        .then(
+                                            if (voiceState.isListening) {
+                                                Modifier.border(
+                                                    width = 1.4.dp,
+                                                    color = micActiveColor,
+                                                    shape = RoundedCornerShape(8.5.dp)
+                                                )
+                                            } else {
+                                                Modifier
+                                            }
+                                        )
+                                )
+                            }
+
+                            // 6. Uniquely Highlighted AI Pill Button with Sparkle Icon
+                            val isAiUnlocked = resolvedAiUnlocked
+                            val aiActive = activeOverlay == StudioOverlayMode.AI_HUB
+                            Box(
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        featureTourCoordinates?.register(FeatureTourTarget.AI_HUB, coords.boundsInRoot())
+                                    }
+                                    .clip(CircleShape)
+                                    .background(
+                                        Brush.horizontalGradient(
+                                            if (aiActive) {
+                                                listOf(Color(0xFF3B1558), Color(0xFF11345C))
+                                            } else {
+                                                listOf(Color(0xFF28124B), Color(0xFF10254D))
+                                            }
+                                        )
+                                    )
+                                    .border(
+                                        width = if (aiActive) 1.55.dp else 1.35.dp,
+                                        brush = Brush.horizontalGradient(
+                                            listOf(Color(0xFFFF5CA8), Color(0xFFA855F7), Color(0xFF00DFFF))
+                                        ),
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        onKeyFeedback(true)
+                                        if (!isAiUnlocked) {
+                                            onPreloadRewardedAd()
+                                            onClaimAndApply(
+                                                MonetizationKeys.AI_HUB_ITEM_ID,
+                                                SectionCategory.AI_FEATURE
+                                            ) {
+                                                activeOverlay = StudioOverlayMode.AI_HUB
                                             }
                                         } else {
-                                            // Hold (>= 600ms): Hands-Free Continuous Voice Lock
-                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                            latestFeedback(true)
-                                            if (!voiceController.hasAudioPermission()) {
-                                                pendingLockedVoiceAfterPermission = true
-                                                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                            } else {
-                                                val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
-                                                showVoiceBanner = true
-                                                voiceController.startListening(locale, lockedContinuous = true)
-                                            }
-                                            waitForUpOrCancellation()
+                                            activeOverlay = if (aiActive) StudioOverlayMode.NONE else StudioOverlayMode.AI_HUB
                                         }
                                     }
-                                }
-                                .testTag("studio_kb_mic"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                painter = painterResource(id = R.drawable.ic_kb_mic),
-                                contentDescription = stringResource(R.string.cd_voice_mic),
-                                tint = if (voiceState.isListening) micActiveColor else Color(0xFFD5DCEF),
-                                modifier = Modifier.size(21.dp)
-                            )
-                        }
-
-                        // 5. Single Unified ✨ AI Hub Button (Respects remote aiHub free/device overrides)
-                        val isVip = licenseState.isAiHubUnlocked
-                        val aiActive = activeOverlay == StudioOverlayMode.AI_HUB
-                        Box(
-                            modifier = Modifier
-                                .padding(start = 4.dp)
-                                .height(30.dp)
-                                .onGloballyPositioned { coords ->
-                                    featureTourCoordinates?.register(FeatureTourTarget.AI_HUB, coords.boundsInRoot())
-                                }
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(
-                                    Brush.horizontalGradient(
-                                        when {
-                                            !isVip -> listOf(Color(0xFF2E1528), Color(0xFF2A1D12))
-                                            aiActive -> listOf(NeonMagenta, Color(0xFF00B4D8))
-                                            else -> listOf(Color(0xFFD81B60), NeonAmber)
-                                        }
+                                    .padding(horizontal = if (isCompactToolbar) 7.dp else 9.dp, vertical = 4.dp)
+                                    .testTag("studio_kb_ai_hub"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = stringResource(R.string.cd_ai_hub),
+                                        tint = Color(0xFF66F5FF),
+                                        modifier = Modifier.size(12.dp)
                                     )
-                                )
-                                .border(
-                                    width = 1.2.dp,
-                                    color = when {
-                                        !isVip -> NeonAmber
-                                        aiActive -> NeonCyan
-                                        else -> Color(0xFFFF79B0)
-                                    },
-                                    shape = RoundedCornerShape(999.dp)
-                                )
-                                .clickable {
-                                    onKeyFeedback(true)
-                                    if (!isVip) {
-                                        onOpenUnlockScreen()
-                                    } else {
-                                        activeOverlay = if (aiActive) StudioOverlayMode.NONE else StudioOverlayMode.AI_HUB
-                                    }
+                                    Text(
+                                        text = "AI",
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
                                 }
-                                .padding(horizontal = 11.dp)
-                                .testTag("studio_kb_ai_hub"),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = if (isVip) {
-                                    stringResource(R.string.toolbar_ai_hub)
-                                } else {
-                                    stringResource(R.string.toolbar_ai_hub_locked)
-                                },
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = if (isVip) Color.White else Color(0xFFFFCF70),
-                                maxLines = 1,
-                                softWrap = false
-                            )
+                            }
+
+                            // 7. Settings Gear Icon (Cyan-Blue Neon Outline)
+                            val settingsActive = activeOverlay == StudioOverlayMode.SETTINGS
+                            Box(
+                                modifier = Modifier
+                                    .size(toolSlotSize)
+                                    .clickable {
+                                        onKeyFeedback(true)
+                                        activeOverlay = if (settingsActive) {
+                                            StudioOverlayMode.NONE
+                                        } else {
+                                            StudioOverlayMode.SETTINGS
+                                        }
+                                    }
+                                    .testTag("studio_kb_settings"),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(toolIconSize)
+                                        .clip(RoundedCornerShape(8.5.dp))
+                                        .background(if (settingsActive) Color(0xFF183254) else Color(0xFF0D1324))
+                                        .border(
+                                            width = if (settingsActive) 1.4.dp else 1.05.dp,
+                                            brush = Brush.linearGradient(
+                                                listOf(Color(0xFF00DFFF), Color(0xFF66F5FF))
+                                            ),
+                                            shape = RoundedCornerShape(8.5.dp)
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Settings,
+                                        contentDescription = stringResource(R.string.cd_keyboard_settings),
+                                        tint = if (settingsActive) Color(0xFF66F5FF) else Color(0xFF00DFFF),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            }
+                            }
                         }
                     }
-                }
 
-                // Inline Direct Same-Language Voice Typing Bar (bn-BD / en-IN / hi-IN — no auto-translation toggle)
-                AnimatedVisibility(visible = showVoiceBanner) {
+                // Inline Direct Same-Language Voice Typing Error / Permission Banner (hidden while capsule visualizer is active)
+                AnimatedVisibility(visible = showVoiceBanner && !voiceState.isVisualizerActive && !voiceState.errorMessage.isNullOrBlank()) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 4.dp, vertical = 4.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF171128))
+                            .background(GlassCardInner)
                             .border(
                                 1.dp,
-                                if (voiceState.isListening) NeonCyan.copy(alpha = 0.65f) else NeonAmber.copy(alpha = 0.5f),
+                                if (voiceState.isListening) NeonCyan.copy(alpha = 0.65f) else LuxuryGold.copy(alpha = 0.55f),
                                 RoundedCornerShape(10.dp)
                             )
                             .padding(horizontal = 10.dp, vertical = 7.dp),
@@ -1075,7 +1476,7 @@ fun StudioScreen(
                             color = NeonCyan,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(Color(0xFF261B47))
+                                .background(GlassCardHighlight)
                                 .padding(horizontal = 7.dp, vertical = 3.dp)
                         )
                         Icon(
@@ -1133,11 +1534,20 @@ fun StudioScreen(
 
                 // Scrollable Smart Word Prediction, "বাংলা → বাংলিশ" Converter & Glowing "✨ RGB Sticker" Strip inside Live Playground
                 if (activeOverlay == StudioOverlayMode.NONE) {
-                    val prediction = remember(playgroundText, settings.activeLanguageId) {
-                        SmartWordPredictor.predict(playgroundText, settings.activeLanguageId, context)
+                    val safeCursorPos = playgroundCursorPos.coerceIn(0, playgroundText.length)
+                    val textBeforeCursor = playgroundText.substring(0, safeCursorPos)
+                    val suggestionRowState = rememberLazyListState()
+                    LaunchedEffect(playgroundPendingUndoText) {
+                        if (playgroundPendingUndoText.isNotEmpty()) {
+                            suggestionRowState.animateScrollToItem(0)
+                        }
+                    }
+                    val learningRev = MultilingualSuggestionEngine.learningRevision
+                    val prediction = remember(textBeforeCursor, settings.activeLanguageId, learningRev) {
+                        SmartWordPredictor.predict(textBeforeCursor, settings.activeLanguageId, context)
                     }
                     val isBanglishMode = settings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
-                        licenseState.isBanglishUnlocked
+                        resolvedBanglishUnlocked
                     val topBanglaClip = remember(clipboardClips, isBanglishMode) {
                         if (isBanglishMode) {
                             clipboardClips.firstOrNull { BengaliTransliterator.containsBengaliScript(it) }.orEmpty()
@@ -1152,14 +1562,55 @@ fun StudioScreen(
                             ""
                         }
                     }
-                    LazyRow(
+                    Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 4.dp)
-                            .testTag("studio_suggestion_strip"),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                            .zIndex(2f)
+                            .background(Color(0xFF17181C))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        LazyRow(
+                            state = suggestionRowState,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("studio_suggestion_strip"),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                        if (playgroundPendingUndoText.isNotEmpty()) {
+                            item(key = "line_delete_undo_chip") {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                listOf(GlassCardSelected, GlassCardHighlight)
+                                            )
+                                        )
+                                        .border(1.3.dp, LuxuryGold, RoundedCornerShape(999.dp))
+                                        .clickable {
+                                            onKeyFeedback(true)
+                                            showAllClearPopup = false
+                                            onPlaygroundUndoDeletedLine()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        .testTag("studio_chip_line_undo"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "↩ ${stringResource(R.string.action_undo_line)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = RoyalGold,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                        }
+
                         if (isBanglishMode) {
                             item(key = "bangla_to_banglish_chip") {
                                 val hasLiveConvert = prediction.banglaConvertPreview.isNotEmpty()
@@ -1183,9 +1634,9 @@ fun StudioScreen(
                                         .background(
                                             Brush.horizontalGradient(
                                                 if (isHighlighted) {
-                                                    listOf(Color(0xFF0D2F26), Color(0xFF10293B))
+                                                    listOf(Color(0xFF0C2629), GlassCardSelected)
                                                 } else {
-                                                    listOf(Color(0xFF132035), Color(0xFF1A1734))
+                                                    listOf(GlassCardSurface, GlassCardHighlight)
                                                 }
                                             )
                                         )
@@ -1196,8 +1647,14 @@ fun StudioScreen(
                                         )
                                         .clickable {
                                             onKeyFeedback(true)
-                                            if (!licenseState.isBanglishUnlocked) {
-                                                onOpenBanglishVip()
+                                            if (!resolvedBanglishUnlocked) {
+                                                onPreloadRewardedAd()
+                                                onClaimAndApply(
+                                                    MonetizationKeys.BANGLISH_ITEM_ID,
+                                                    SectionCategory.ROMANCE_BENGALI
+                                                ) {
+                                                    onSelectLanguageById(LanguageCatalog.BANGLISH_ID)
+                                                }
                                                 return@clickable
                                             }
                                             when {
@@ -1212,8 +1669,8 @@ fun StudioScreen(
                                                 }
                                                 else -> {
                                                     if (!voiceController.hasAudioPermission()) {
-                                                        pendingLockedVoiceAfterPermission = false
-                                                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                                        pendingVoiceLockRequested = false
+                                                        showMicPermissionDialog = true
                                                     } else {
                                                         val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
                                                         showVoiceBanner = true
@@ -1231,7 +1688,7 @@ fun StudioScreen(
                                         fontFamily = NotoSansBengaliFamily,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isHighlighted) NeonEmerald else Color(0xFF7CEEFF),
+                                        color = if (isHighlighted) NeonEmerald else NeonCyan,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -1239,105 +1696,7 @@ fun StudioScreen(
                             }
                         }
 
-                        val effectiveStickerPhrase = prediction.stickerPhrase.ifEmpty {
-                            if (isFeatureTourActive) "ভালোবাসা" else ""
-                        }
-                        if (effectiveStickerPhrase.isNotEmpty()) {
-                            item(key = "rgb_sticker_chip") {
-                                val isVip = licenseState.isRgbStickerUnlocked
-                                Box(
-                                    modifier = Modifier
-                                        .onGloballyPositioned { coords ->
-                                            featureTourCoordinates?.register(FeatureTourTarget.RGB_STICKER, coords.boundsInRoot())
-                                        }
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(
-                                            Brush.horizontalGradient(
-                                                if (isVip) {
-                                                    listOf(Color(0xFF3D1039), Color(0xFF112D3C))
-                                                } else {
-                                                    listOf(Color(0xFF2E1426), Color(0xFF2A1D12))
-                                                }
-                                            )
-                                        )
-                                        .border(
-                                            width = 1.25.dp,
-                                            brush = Brush.horizontalGradient(
-                                                if (isVip) listOf(NeonMagenta, NeonAmber, NeonCyan)
-                                                else listOf(NeonAmber, NeonMagenta)
-                                            ),
-                                            shape = RoundedCornerShape(999.dp)
-                                        )
-                                        .clickable {
-                                            onKeyFeedback(true)
-                                            if (!isVip) {
-                                                onOpenUnlockScreen()
-                                            } else {
-                                                pendingStickerPhrase = effectiveStickerPhrase
-                                                activeOverlay = StudioOverlayMode.STICKER_SELECTOR
-                                            }
-                                        }
-                                        .padding(horizontal = 11.dp, vertical = 5.dp)
-                                        .testTag("studio_chip_rgb_sticker"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = if (isVip) {
-                                            stringResource(R.string.chip_rgb_sticker)
-                                        } else {
-                                            stringResource(R.string.chip_rgb_sticker_vip_locked)
-                                        },
-                                        fontFamily = NotoSansBengaliFamily,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isVip) NeonCyan else NeonAmber,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
-
-                        val topFreshClip = if (hasFreshTextClip) clipboardClips.firstOrNull().orEmpty() else ""
-                        if (topFreshClip.isNotEmpty()) {
-                            item(key = "fresh_clipboard_paste_chip") {
-                                val shortClip = if (topFreshClip.length > 16) {
-                                    topFreshClip.take(16).trimEnd() + "…"
-                                } else {
-                                    topFreshClip
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFF102A36))
-                                        .border(1.2.dp, NeonCyan, RoundedCornerShape(999.dp))
-                                        .clickable {
-                                            onKeyFeedback(false)
-                                            val outClip = if (isBanglishMode &&
-                                                BengaliTransliterator.containsBengaliScript(topFreshClip)
-                                            ) {
-                                                BengaliTransliterator.transliterate(topFreshClip, capitalizeSentences = true)
-                                            } else {
-                                                topFreshClip
-                                            }
-                                            onPlaygroundCommit(outClip)
-                                            onMarkClipboardPasted(topFreshClip)
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                        .testTag("studio_chip_clipboard_paste"),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = "📋 Paste: $shortClip",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = NeonCyan,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
-                            }
-                        }
+                        // Smart clipboard & screenshot popup renders above as a floating legendary dual-side glowing pill (dismissed immediately on typing & never repeats)
 
                         if (prediction.suggestedEmojis.isNotEmpty()) {
                             itemsIndexed(
@@ -1347,8 +1706,8 @@ fun StudioScreen(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFF231738))
-                                        .border(1.dp, NeonMagenta.copy(alpha = 0.65f), RoundedCornerShape(999.dp))
+                                        .background(Color(0xFF0B1226))
+                                        .border(1.dp, NeonCyan.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
                                         .clickable {
                                             onKeyFeedback(false)
                                             onPlaygroundCommit("$emoji ")
@@ -1368,12 +1727,25 @@ fun StudioScreen(
                         }
 
                         if (settings.smartSuggestionsEnabled) {
-                            items(prediction.suggestions, key = { it }) { suggestion ->
+                            val topThree = prediction.suggestions.take(3)
+                            itemsIndexed(
+                                items = topThree,
+                                key = { idx, suggestion -> "rank_${idx}_$suggestion" }
+                            ) { rankIndex, suggestion ->
+                                val isPrimary = rankIndex == 0
+                                val isBengaliChip = LanguageDetector.containsBengali(suggestion) ||
+                                    settings.activeLanguageId == "bn"
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(Color(0xFF19132B))
-                                        .border(1.dp, Color(0xFF2F2352), RoundedCornerShape(999.dp))
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(
+                                            if (isPrimary) Color(0xFF0B162E) else Color(0xFF111726)
+                                        )
+                                        .border(
+                                            width = if (isPrimary) 1.3.dp else 1.dp,
+                                            color = if (isPrimary) NeonCyan else Color(0xFF2A4166),
+                                            shape = RoundedCornerShape(9.dp)
+                                        )
                                         .clickable {
                                             onKeyFeedback(false)
                                             onPlaygroundApplySuggestion(suggestion, prediction.currentTokenLength)
@@ -1384,24 +1756,46 @@ fun StudioScreen(
                                 ) {
                                     Text(
                                         text = suggestion,
-                                        fontFamily = if (settings.activeLanguageId == "bn") {
+                                        fontFamily = if (isBengaliChip) {
                                             NotoSansBengaliFamily
                                         } else {
                                             FontFamily.Default
                                         },
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = TextPrimary,
+                                        fontSize = 13.5.sp,
+                                        fontWeight = if (isPrimary && !isBengaliChip) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isPrimary) Color(0xFFF8FAFC) else Color(0xFFD5E3F7),
                                         maxLines = 1,
                                         softWrap = false
                                     )
                                 }
                             }
                         }
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = showAllClearPopup && playgroundText.isNotEmpty()
+                        ) {
+                            LegendaryElevatedAllClearButton(
+                                onAllClear = {
+                                    latestFeedback(true)
+                                    showAllClearPopup = false
+                                    latestClearPlayground()
+                                },
+                                modifier = Modifier.testTag("studio_floating_all_clear")
+                            )
+                        }
                     }
                 }
 
-                when (activeOverlay) {
+                AnimatedContent(
+                    targetState = activeOverlay,
+                    transitionSpec = {
+                        (fadeIn(tween(180)) + scaleIn(initialScale = 0.985f, animationSpec = tween(180)))
+                            .togetherWith(fadeOut(tween(130)))
+                    },
+                    label = "studio_overlay_transition"
+                ) { overlayMode ->
+                when (overlayMode) {
                     StudioOverlayMode.CLIPBOARD -> {
                         StudioClipboardPanel(
                             clips = clipboardClips,
@@ -1430,27 +1824,10 @@ fun StudioScreen(
                         )
                     }
 
-                    StudioOverlayMode.FONTS -> {
-                        StudioStylishFontPanel(
-                            activeLanguageId = settings.activeLanguageId,
-                            activeEnglishFontId = settings.englishFontId,
-                            activeBengaliFontId = settings.bengaliFontId,
-                            height = deckHeightDp,
-                            onSelectFont = { option ->
-                                onKeyFeedback(false)
-                                onSelectKeyboardFont(option)
-                                activeOverlay = StudioOverlayMode.NONE
-                            },
-                            onClose = {
-                                onKeyFeedback(true)
-                                activeOverlay = StudioOverlayMode.NONE
-                            }
-                        )
-                    }
-
                     StudioOverlayMode.AI_HUB -> {
                         StudioAiHubPanel(
                             height = deckHeightDp,
+                            activeLanguageId = settings.activeLanguageId,
                             onInsertText = { text ->
                                 onKeyFeedback(false)
                                 onPlaygroundCommit("$text ")
@@ -1463,39 +1840,128 @@ fun StudioScreen(
                     }
 
                     StudioOverlayMode.EMOJI -> {
-                        StudioEmojiPanel(
-                            height = deckHeightDp,
-                            isBengaliActive = settings.activeLanguageId == "bn" ||
-                                settings.activeLanguageId == LanguageCatalog.BANGLISH_ID,
-                            onSelectEmoji = { emoji ->
-                                onKeyFeedback(false)
+                        ModernEmojiLibraryPanel(
+                            emojiUsageState = emojiUsageState,
+                            selectedSkinTone = settings.emojiSkinTone,
+                            showRecents = settings.showEmojiRecents,
+                            showFrequent = settings.showEmojiFrequent,
+                            panelHeight = deckHeightDp,
+                            activeLanguageId = settings.activeLanguageId,
+                            onEmojiSelect = { emoji ->
+                                emojiBackspaceTapDetector.onNonBackspaceKey()
+                                showAllClearPopup = false
+                                onRecordEmojiUsage(emoji)
                                 onPlaygroundCommit(emoji)
                             },
-                            onBackspace = {
-                                onKeyFeedback(true)
-                                onPlaygroundBackspace()
-                            },
-                            onClose = {
-                                onKeyFeedback(true)
+                            onSelectSkinTone = onSelectEmojiSkinTone,
+                            onBackToText = {
+                                emojiBackspaceTapDetector.reset()
                                 activeOverlay = StudioOverlayMode.NONE
-                            }
+                            },
+                            onBackspace = {
+                                onDeleteKeyFeedback()
+                                val isDoubleTap = emojiBackspaceTapDetector.onBackspaceDown(android.os.SystemClock.uptimeMillis())
+                                onPlaygroundBackspace()
+                                if (isDoubleTap && playgroundText.isNotEmpty()) {
+                                    showAllClearPopup = true
+                                }
+                            },
+                            onFeedback = onKeyFeedback
+                        )
+                    }
+
+                    StudioOverlayMode.SETTINGS -> {
+                        KeyboardSettingsPanel(
+                            settings = settings,
+                            imeStatus = imeStatus,
+                            languagePacks = languagePacks,
+                            emojiUsageState = emojiUsageState,
+                            clipboardCount = clipboardClips.size,
+                            panelHeight = deckHeightDp,
+                            onClose = { activeOverlay = StudioOverlayMode.NONE },
+                            onFeedback = onKeyFeedback,
+                            onShowKeyBordersChange = onShowKeyBordersChange,
+                            onChassisAuraChange = onChassisAuraChange,
+                            onSelectEffect = onSelectEffect,
+                            onOpenThemeCustomizer = onOpenThemeCustomizer,
+                            onSelectSwitchSound = onSelectSwitchSound,
+                            onSoundVolumeChange = onSoundVolumeChange,
+                            onAuditionSoundVolume = onAuditionSoundVolume,
+                            onMuteSoundOnDeleteChange = onMuteSoundOnDeleteChange,
+                            onHapticEnabledChange = onHapticEnabledChange,
+                            onHapticStrengthChange = onHapticStrengthChange,
+                            onAutoCapitalizeChange = onAutoCapitalizeChange,
+                            onDoubleSpacePeriodChange = onDoubleSpacePeriodChange,
+                            onSmartSuggestionsChange = onSmartSuggestionsChange,
+                            onShowNumberRowChange = onShowNumberRowChange,
+                            onHeightPresetChange = onHeightPresetChange,
+                            onSelectLanguageById = onSelectLanguageById,
+                            onOpenLanguagesTab = onOpenLanguagesTab,
+                            onSelectEmojiSkinTone = onSelectEmojiSkinTone,
+                            onShowEmojiRecentsChange = onShowEmojiRecentsChange,
+                            onShowEmojiFrequentChange = onShowEmojiFrequentChange,
+                            onClearEmojiHistory = onClearEmojiUsageHistory,
+                            onVoiceAutoPunctuationChange = onVoiceAutoPunctuationChange,
+                            onVoiceContinuousLockChange = onVoiceContinuousLockChange,
+                            onClearClipboard = onClearClipboard,
+                            onOpenImeSettings = onOpenImeSettings,
+                            onShowImePicker = onShowImePicker,
+                            onResetDefaults = onResetDefaults
                         )
                     }
 
                     StudioOverlayMode.STICKER_SELECTOR -> {
                         StudioStickerSelectorPanel(
                             phrase = pendingStickerPhrase,
+                            openedFromToolbar = stickerOpenedFromToolbar,
+                            isVipStickersUnlocked = licenseState.isRgbStickerUnlocked,
                             height = deckHeightDp,
-                            onSelectStyle = { style ->
+                            onOpenUnlockScreen = onShowVipRequiredPrompt,
+                            onSelectPremiumSticker = { item ->
                                 onKeyFeedback(false)
-                                val artifact = RgbStickerGenerator.generateSticker(
-                                    context = context,
-                                    rawPhrase = pendingStickerPhrase,
-                                    style = style
-                                )
-                                activeOverlay = StudioOverlayMode.NONE
-                                if (artifact != null) {
-                                    previewSticker = artifact
+                                PremiumStickerPrefs.recordRecent(context, item.id)
+                                coroutineScope.launch {
+                                    val artifact = withContext(Dispatchers.IO) {
+                                        RgbStickerGenerator.generatePremiumAssetSticker(
+                                            context = context,
+                                            item = item
+                                        )
+                                    }
+                                    activeOverlay = StudioOverlayMode.NONE
+                                    if (artifact != null) {
+                                        previewSticker = artifact
+                                    }
+                                }
+                            },
+                            onSelectCustomSticker = { entry ->
+                                onKeyFeedback(false)
+                                coroutineScope.launch {
+                                    val artifact = withContext(Dispatchers.IO) {
+                                        RgbStickerGenerator.generateCustomImageSticker(
+                                            context = context,
+                                            entry = entry
+                                        )
+                                    }
+                                    activeOverlay = StudioOverlayMode.NONE
+                                    if (artifact != null) {
+                                        previewSticker = artifact
+                                    }
+                                }
+                            },
+                            onSelectTextSticker = { chosenPhrase, style ->
+                                onKeyFeedback(false)
+                                coroutineScope.launch {
+                                    val artifact = withContext(Dispatchers.Default) {
+                                        RgbStickerGenerator.generateSticker(
+                                            context = context,
+                                            rawPhrase = chosenPhrase,
+                                            style = style
+                                        )
+                                    }
+                                    activeOverlay = StudioOverlayMode.NONE
+                                    if (artifact != null) {
+                                        previewSticker = artifact
+                                    }
                                 }
                             },
                             onClose = {
@@ -1506,79 +1972,319 @@ fun StudioScreen(
                     }
 
                     StudioOverlayMode.NONE -> {
-                        AndroidView(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(deckHeightDp)
-                                .onGloballyPositioned { coords ->
-                                    featureTourCoordinates?.register(FeatureTourTarget.TOUCH_SPARK_DECK, coords.boundsInRoot())
-                                }
-                                .testTag("native_rgb_keyboard_preview"),
-                            factory = { ctx ->
-                                NativeRgbKeyboardView(ctx).apply {
-                                    layoutParams = ViewGroup.LayoutParams(
-                                        ViewGroup.LayoutParams.MATCH_PARENT,
-                                        ViewGroup.LayoutParams.MATCH_PARENT
-                                    )
-                                    allowTopOverflow = false
-                                    onKeyAction = { key ->
-                                        when (key) {
-                                            "DEL" -> latestBackspace()
-                                            "ENTER" -> latestEnter()
-                                            " " -> latestSpace()
-                                            else -> latestCommit(StylishFontEngine.transformKeyOutput(key, latestFontId))
-                                        }
+                                .clipToBounds()
+                        ) {
+                            AndroidView(
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .onGloballyPositioned { coords ->
+                                        featureTourCoordinates?.register(FeatureTourTarget.TOUCH_SPARK_DECK, coords.boundsInRoot())
                                     }
-                                    this.onDeleteWordAction = { latestDeleteWord() }
-                                    this.onKeyFeedback = { isMod -> latestFeedback(isMod) }
-                                    this.onLanguageToggleRequested = { latestToggleLanguage() }
-                                    this.onEmojiOpenRequested = { activeOverlay = StudioOverlayMode.EMOJI }
-                                    // Always enable full VIP visuals in the in-app Live Playground so users can test every effect & photo freely!
-                                    setVipVisualsEnabled(true)
-                                    updateSettings(settings)
-                                    updatePhotoTheme(customPhotoTheme)
+                                    .testTag("native_rgb_keyboard_preview"),
+                                factory = { ctx ->
+                                    NativeRgbKeyboardView(ctx).apply {
+                                        playgroundNativeKeyboardView = this
+                                        layoutParams = ViewGroup.LayoutParams(
+                                            ViewGroup.LayoutParams.MATCH_PARENT,
+                                            ViewGroup.LayoutParams.MATCH_PARENT
+                                        )
+                                        allowTopOverflow = false
+                                        onKeyAction = { key ->
+                                            when (key) {
+                                                "DEL" -> latestBackspace()
+                                                "ENTER" -> latestEnter()
+                                                " " -> latestSpace()
+                                                else -> latestCommit(StylishFontEngine.transformKeyOutput(key, latestFontId))
+                                            }
+                                        }
+                                        this.onDeleteWordAction = { latestDeleteWord() }
+                                        this.onBackspaceQuickDoubleTap = {
+                                            if (latestPlaygroundText.isNotEmpty()) {
+                                                showAllClearPopup = true
+                                            }
+                                        }
+                                        this.onNonBackspaceKeyDown = { showAllClearPopup = false }
+                                        this.onCursorMove = { steps ->
+                                            showAllClearPopup = false
+                                            latestCursorMove(steps)
+                                        }
+                                        this.onSpaceCursorSessionChanged = { active, touchX, viewWidthPx, density ->
+                                            showAllClearPopup = false
+                                            if (active) {
+                                                val (rawText, startCursor) = latestBeginCursorSession()
+                                                val clean = rawText.replace('\n', ' ').replace('\r', ' ')
+                                                val measured = studioTextMeasurer.measure(
+                                                    text = AnnotatedString(clean),
+                                                    style = TextStyle(
+                                                        fontSize = (19f * 1.32f).sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        letterSpacing = (0.3f * 1.32f).sp
+                                                    ),
+                                                    softWrap = false,
+                                                    maxLines = 1
+                                                )
+                                                val initial = studioCursorEngine.beginSession(
+                                                    text = clean,
+                                                    initialCursorOffset = startCursor,
+                                                    anchorTouchX = touchX,
+                                                    density = density,
+                                                    layout = ComposeCursorTextLayout(clean, measured),
+                                                    uptimeMs = android.os.SystemClock.uptimeMillis()
+                                                )
+                                                if (initial != latestPlaygroundCursorPos) {
+                                                    latestCursorSet(initial)
+                                                }
+                                                isSpaceCursorDragging = true
+                                                spaceCursorDragOffsetPx = 0f
+                                            } else {
+                                                if (studioCursorEngine.isActive) {
+                                                    val finalCursor = studioCursorEngine.finishSession(
+                                                        finalTouchX = touchX,
+                                                        viewWidthPx = viewWidthPx,
+                                                        uptimeMs = android.os.SystemClock.uptimeMillis()
+                                                    )
+                                                    if (finalCursor != latestPlaygroundCursorPos) {
+                                                        latestCursorSet(finalCursor)
+                                                    }
+                                                }
+                                                isSpaceCursorDragging = false
+                                                spaceCursorDragOffsetPx = 0f
+                                            }
+                                        }
+                                        this.onSpaceCursorDragPosition = { touchX, viewWidthPx, _, uptimeMs ->
+                                            if (studioCursorEngine.isActive) {
+                                                val next = studioCursorEngine.updateDrag(touchX, viewWidthPx, uptimeMs)
+                                                if (next != latestPlaygroundCursorPos) {
+                                                    latestCursorSet(next)
+                                                }
+                                            }
+                                        }
+                                        this.onSpaceCursorDragChanged = { dragging, offsetX ->
+                                            if (!studioCursorEngine.isActive) {
+                                                isSpaceCursorDragging = dragging
+                                            }
+                                            spaceCursorDragOffsetPx = offsetX
+                                        }
+                                        this.onKeyFeedback = { isMod -> latestFeedback(isMod) }
+                                        this.onDeleteKeyFeedback = { latestDeleteFeedback() }
+                                        this.onLanguageToggleRequested = { latestToggleLanguage() }
+                                        this.onEmojiOpenRequested = { activeOverlay = StudioOverlayMode.EMOJI }
+                                        this.onNumberPadChanged = { active -> isNumberPadOpen = active }
+                                        // Enable live touch response effects in Touch FX mode and keep them off in Theme/RGB mode
+                                        setVipVisualsEnabled(true)
+                                        setTouchResponseBlocked(visualState.isTouchResponseBlocked)
+                                        updateSettings(effectivePlaygroundSettings)
+                                        setNumberPadMode(isNumberPadOpen)
+                                        updatePhotoTheme(effectivePlaygroundPhoto)
+                                    }
+                                },
+                                update = { view ->
+                                    playgroundNativeKeyboardView = view
+                                    view.setVipVisualsEnabled(true)
+                                    view.setTouchResponseBlocked(visualState.isTouchResponseBlocked)
+                                    view.updateSettings(effectivePlaygroundSettings)
+                                    view.updatePhotoTheme(effectivePlaygroundPhoto)
                                 }
-                            },
-                            update = { view ->
-                                view.setVipVisualsEnabled(true)
-                                view.updateSettings(settings)
-                                view.updatePhotoTheme(customPhotoTheme)
-                            }
+                            )
+                        }
+                    }
+                }
+                }
+                }
+
+                // Floating Smart Clipboard & Screenshot Pill Popup (auto-hides on typing & never repeats dismissed keys)
+                if (activeOverlay == StudioOverlayMode.NONE && !showVoiceBanner && !voiceState.isVisualizerActive) {
+                    val smartPopupCandidate = remember(
+                        hasFreshTextClip,
+                        clipboardClips,
+                        freshTextClipTimestampMs,
+                        latestScreenshotClip,
+                        dismissedSmartClipKeys
+                    ) {
+                        val freshCopy = if (hasFreshTextClip) clipboardClips.firstOrNull() else null
+                        buildSmartClipPopupCandidate(
+                            copiedText = freshCopy,
+                            copiedAtMs = freshTextClipTimestampMs,
+                            screenshotUri = latestScreenshotClip?.uri?.toString(),
+                            screenshotAtMs = latestScreenshotClip?.timestampMs ?: 0L,
+                            dismissedKeys = dismissedSmartClipKeys
                         )
                     }
+                    FinalSmartClipboardAndScreenshotPopup(
+                        candidate = smartPopupCandidate,
+                        activeLanguageId = settings.activeLanguageId,
+                        dismissedKeys = dismissedSmartClipKeys,
+                        onDismissPopup = { dismissed ->
+                            dismissedSmartClipKeys = dismissedSmartClipKeys + dismissed.key
+                            if (dismissed.isScreenshot) {
+                                onDismissScreenshotClip()
+                            } else {
+                                onDismissFreshTextClip()
+                            }
+                        },
+                        onPasteText = { clipText ->
+                            onKeyFeedback(false)
+                            val isBanglish = settings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
+                                resolvedBanglishUnlocked
+                            val outClip = if (isBanglish &&
+                                BengaliTransliterator.containsBengaliScript(clipText)
+                            ) {
+                                BengaliTransliterator.transliterate(clipText, capitalizeSentences = true)
+                            } else {
+                                clipText
+                            }
+                            onMarkClipboardPasted(clipText)
+                            onPlaygroundCommit(outClip)
+                        },
+                        onPasteScreenshot = { shotUriStr ->
+                            onKeyFeedback(true)
+                            onDismissScreenshotClip()
+                            runCatching {
+                                val shotUri = Uri.parse(shotUriStr)
+                                val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                    type = latestScreenshotClip?.mimeType ?: "image/png"
+                                    putExtra(android.content.Intent.EXTRA_STREAM, shotUri)
+                                    addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                                }
+                                context.startActivity(
+                                    android.content.Intent.createChooser(shareIntent, "Share Screenshot")
+                                )
+                            }.onFailure {
+                                Toast.makeText(context, "Screenshot ready in clipboard", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        typedTextLength = playgroundText.length,
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 48.dp)
+                            .zIndex(9f)
+                    )
+                }
+
+                // Top Animated "Zoom View" Spacebar Cursor Loupe (slides in from right, pans text on #7AA2F7 cursor, exits left)
+                val loupeVisible = isSpaceCursorDragging && activeOverlay == StudioOverlayMode.NONE
+                SpacebarZoomLoupeCard(
+                    text = playgroundText,
+                    cursorIndex = playgroundCursorPos,
+                    isLoupeVisible = loupeVisible,
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 42.dp, start = 10.dp, end = 10.dp)
+                        .widthIn(max = 360.dp)
+                        .zIndex(12f)
+                        .testTag("studio_cursor_zoom_loupe")
+                )
+
+                // Elevated Legendary "All Clear" Badge popup inside non-QWERTY overlays (e.g. Emoji Backspace double-tap)
+                androidx.compose.animation.AnimatedVisibility(
+                    visible = showAllClearPopup && playgroundText.isNotEmpty() && activeOverlay != StudioOverlayMode.NONE,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(
+                            top = 50.dp,
+                            end = 6.dp
+                        )
+                        .zIndex(8f)
+                ) {
+                    LegendaryElevatedAllClearButton(
+                        onAllClear = {
+                            latestFeedback(true)
+                            showAllClearPopup = false
+                            latestClearPlayground()
+                        },
+                        modifier = Modifier.testTag("studio_floating_all_clear_overlay")
+                    )
                 }
             }
         }
                     }
 
                     HomeTopSection.THEMES_RGB -> {
+                        LaunchedEffect(homeRgbPagerState.currentPage) {
+                            if (homeRgbPagerState.currentPage == 1 || homeRgbPagerState.currentPage == 2) {
+                                onSelectTouchEffect(TouchTypingEffect.NONE)
+                            }
+                        }
                         HomeUnifiedRgbThemesTouchSection(
                             settings = settings,
                             customPhotoTheme = customPhotoTheme,
                             licenseState = licenseState,
+                            isEffectiveVip = resolvedVip,
+                            claimRefreshTick = claimRefreshTick,
+                            onGetItemClaimState = onGetItemClaimState,
                             downloadedThemeIds = downloadedThemeIds,
                             downloadingThemeIds = downloadingThemeIds,
                             timeProvider = { homeTimeSec },
                             pagerState = homeRgbPagerState,
                             onSelectPage = { pageIdx ->
+                                if (pageIdx == 1 || pageIdx == 2) {
+                                    onSelectTouchEffect(TouchTypingEffect.NONE)
+                                }
                                 coroutineScope.launch { homeRgbPagerState.animateScrollToPage(pageIdx) }
                             },
                             onApplyDefaultBlack = onApplyDefaultBlack,
+                            onApplyKeyboardTheme = { kbTheme ->
+                                val key = MonetizationKeys.studioThemeKey(kbTheme.id)
+                                val cs = onGetItemClaimState(key, SectionCategory.THEME, false)
+                                if (cs.isUnlocked || resolvedVip) {
+                                    onApplyKeyboardTheme(kbTheme)
+                                } else {
+                                    onClaimAndApply(key, SectionCategory.THEME) {
+                                        onApplyKeyboardTheme(kbTheme)
+                                    }
+                                }
+                            },
                             onSelectTouchEffect = { fx ->
-                                val isLocked = !licenseState.isThemeItemUnlocked(fx.id, !fx.isVipEffect)
-                                if (isLocked) onOpenUnlockScreen() else onSelectTouchEffect(fx)
+                                if (fx == TouchTypingEffect.NONE) {
+                                    onSelectTouchEffect(fx)
+                                } else {
+                                    val key = MonetizationKeys.touchEffectKey(fx)
+                                    val cat = MonetizationKeys.touchEffectCategory(fx)
+                                    val cs = onGetItemClaimState(key, cat, false)
+                                    if (cs.isUnlocked || resolvedVip) {
+                                        onSelectTouchEffect(fx)
+                                    } else {
+                                        onClaimAndApply(key, cat) {
+                                            onSelectTouchEffect(fx)
+                                        }
+                                    }
+                                }
                             },
                             onSelectEffect = { fx ->
-                                val isLocked = !licenseState.isThemeItemUnlocked(fx.id, !fx.isVipEffect)
-                                if (isLocked) onOpenUnlockScreen() else onSelectEffect(fx)
+                                val key = MonetizationKeys.rgbEffectKey(fx)
+                                val cat = if (fx == RgbEffect.NORMAL_DEFAULT) {
+                                    SectionCategory.CUSTOM_BACKGROUND
+                                } else {
+                                    SectionCategory.RGB_EFFECT
+                                }
+                                val cs = onGetItemClaimState(key, cat, false)
+                                if (cs.isUnlocked || resolvedVip) {
+                                    onSelectEffect(fx)
+                                } else {
+                                    onClaimAndApply(key, cat) {
+                                        onSelectEffect(fx)
+                                    }
+                                }
                             },
                             onSelectPalette = onSelectPalette,
                             onQuickApplyCombo = { combo ->
-                                val isLocked = !licenseState.isThemeItemUnlocked(combo.id, combo.isCloudFree)
-                                if (isLocked) {
-                                    onOpenUnlockScreen()
+                                val key = MonetizationKeys.comboThemeKey(combo.id)
+                                val cat = if (combo.isCloudFree) {
+                                    SectionCategory.CUSTOM_BACKGROUND
                                 } else {
+                                    SectionCategory.THEME
+                                }
+                                val cs = onGetItemClaimState(key, cat, false)
+                                if (cs.isUnlocked || resolvedVip) {
                                     onApplyComboTheme(combo)
+                                } else {
+                                    onClaimAndApply(key, cat) {
+                                        onApplyComboTheme(combo)
+                                    }
                                 }
                             },
                             onPickGalleryPhoto = {
@@ -1587,11 +2293,15 @@ fun StudioScreen(
                                 )
                             },
                             onSelectHdPhoto = { preset ->
-                                val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
-                                if (isLocked) {
-                                    onOpenUnlockScreen()
-                                } else {
+                                val key = MonetizationKeys.bannerPresetKey(preset.id)
+                                val cat = MonetizationKeys.bannerPresetCategory(preset.id)
+                                val cs = onGetItemClaimState(key, cat, false)
+                                if (cs.isUnlocked || resolvedVip) {
                                     onApplyBannerPhotoPreservingTouch(preset.id)
+                                } else {
+                                    onClaimAndApply(key, cat) {
+                                        onApplyBannerPhotoPreservingTouch(preset.id)
+                                    }
                                 }
                             },
                             onOpenFullStudio = { cat -> onOpenEffectsCategory(cat) }
@@ -1609,8 +2319,8 @@ fun StudioScreen(
                             PromoBannerCarousel(
                                 banners = licenseState.adminConfig.banners,
                                 onBannerClick = {
-                                    if (!licenseState.isPaidOrAdminVip) {
-                                        onOpenUnlockScreen()
+                                    if (!resolvedVip) {
+                                        onShowVipRequiredPrompt()
                                     }
                                 }
                             )
@@ -1627,7 +2337,7 @@ fun StudioScreen(
                                 bannersBadge = "$homeBannersCount Featured",
                                 animationsBadge = "${RgbEffect.ambientPhysicsEffects.size} Live RGB",
                                 touchResponsesBadge = "${TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size} AI FX",
-                                themesBadge = "${ComboThemeCatalog.byCategory(ComboCategory.ALL, licenseState.adminConfig.cloudThemes).size} Packs",
+                                themesBadge = "${KeyboardThemesCatalog.allThemes.size + ComboThemeCatalog.byCategory(ComboCategory.ALL, licenseState.adminConfig.cloudThemes).size} Themes",
                                 onSelectCategory = onOpenEffectsCategory
                             )
                         }
@@ -1638,8 +2348,6 @@ fun StudioScreen(
                             imeStatus = imeStatus,
                             onOpenImeSettings = onOpenImeSettings,
                             onShowImePicker = onShowImePicker,
-                            onOpenEasyGuide = { showEasyGuideDialog = true },
-                            onOpenLanguagesTab = onOpenLanguagesTab,
                             featureTourCoordinates = featureTourCoordinates
                         )
                     }
@@ -1647,7 +2355,7 @@ fun StudioScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(22.dp))
+        Spacer(modifier = Modifier.height(8.dp))
     }
 
     homeBackdropEditTarget?.let { editTarget ->
@@ -1661,12 +2369,18 @@ fun StudioScreen(
                 onSaveCroppedPhotoBitmap(bmp, dimAlpha, showBorders)
                 homeBackdropEditTarget = null
             },
-            onApplyBannerPreset = { presetId, _, _ ->
+            onApplyBannerPreset = { presetId, dimAlpha, showBorders ->
+                CustomBackgroundManager.getInstance(context).selectPresetWithDim(presetId, dimAlpha)
+                onShowKeyBordersChange(showBorders)
                 onApplyBannerPhotoPreservingTouch(presetId)
                 homeBackdropEditTarget = null
             },
-            onApplyRemoteBanner = { _, _, _ ->
-                homeBackdropEditTarget = null
+            onApplyRemoteBanner = { imageSource, dimAlpha, showBorders ->
+                coroutineScope.launch {
+                    CustomBackgroundManager.getInstance(context).saveRemoteBannerImage(imageSource, dimAlpha)
+                    onShowKeyBordersChange(showBorders)
+                    homeBackdropEditTarget = null
+                }
             }
         )
     }
@@ -1675,10 +2389,67 @@ fun StudioScreen(
 @Composable
 private fun StudioStickerSelectorPanel(
     phrase: String,
+    openedFromToolbar: Boolean,
+    isVipStickersUnlocked: Boolean,
     height: androidx.compose.ui.unit.Dp,
-    onSelectStyle: (RgbStickerStyle) -> Unit,
+    onOpenUnlockScreen: () -> Unit,
+    onSelectPremiumSticker: (PremiumStickerItem) -> Unit,
+    onSelectCustomSticker: (RgbStickerGenerator.CustomStickerEntry) -> Unit,
+    onSelectTextSticker: (String, RgbStickerStyle) -> Unit,
     onClose: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(Unit) {
+        PremiumStickerPrefs.ensureLoaded(context.applicationContext)
+    }
+
+    val customStickersVersion by RgbStickerGenerator.customStickersVersion.collectAsStateWithLifecycle()
+    val favoriteIds by PremiumStickerPrefs.favoriteIds.collectAsStateWithLifecycle()
+    val recentIds by PremiumStickerPrefs.recentIds.collectAsStateWithLifecycle()
+    val myStickers = remember(customStickersVersion) {
+        RgbStickerGenerator.listCustomStickers(context.applicationContext)
+    }
+
+    val isContextualChip = !openedFromToolbar && phrase.isNotBlank()
+    var activeFilter by remember(openedFromToolbar, phrase) {
+        mutableStateOf(if (isContextualChip) StickerGalleryFilter.RGB_TEXT else StickerGalleryFilter.ALL)
+    }
+    var searchQuery by remember { mutableStateOf("") }
+
+    val addStickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { selectedUri ->
+        if (selectedUri != null) {
+            scope.launch {
+                val added = withContext(Dispatchers.IO) {
+                    RgbStickerGenerator.importCustomStickerFromUri(context.applicationContext, selectedUri)
+                }
+                if (added != null) {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.sticker_added_toast),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                    activeFilter = StickerGalleryFilter.ALL
+                    searchQuery = ""
+                } else {
+                    Toast.makeText(
+                        context,
+                        context.getString(R.string.sticker_add_failed_toast),
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+    }
+
+    val launchGalleryStickerPicker: () -> Unit = {
+        addStickerLauncher.launch(
+            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+        )
+    }
+
     val pulseTransition = rememberInfiniteTransition(label = "sticker_style_pulse")
     val pulseAlpha by pulseTransition.animateFloat(
         initialValue = 0.72f,
@@ -1690,323 +2461,528 @@ private fun StudioStickerSelectorPanel(
         label = "sticker_pulse_alpha"
     )
 
+    val filteredStickers = remember(searchQuery, activeFilter, favoriteIds, recentIds) {
+        PremiumStickerCatalog.filterStickers(
+            query = searchQuery,
+            filter = activeFilter,
+            favoriteIds = favoriteIds,
+            recentIds = recentIds
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0C0818))
-            .padding(10.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(GlassCardSurface)
+            .border(1.dp, FlagshipGlassRimSubtle, RoundedCornerShape(18.dp))
+            .padding(horizontal = 8.dp, vertical = 6.dp)
             .testTag("studio_sticker_selector_panel"),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
+        verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
+        // Header row: Title + "+ Add Sticker" + Close
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "✨ \"$phrase\"",
+                text = if (isContextualChip) {
+                    "✨ \"$phrase\""
+                } else {
+                    stringResource(R.string.sticker_picker_title)
+                },
                 fontFamily = NotoSansBengaliFamily,
-                fontSize = 12.5.sp,
+                fontSize = 13.sp,
                 fontWeight = FontWeight.Bold,
                 color = NeonCyan,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Text(
-                text = "⌨",
-                fontSize = 14.sp,
-                color = TextPrimary,
-                modifier = Modifier
-                    .padding(start = 8.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1D2030))
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
-                    .testTag("studio_sticker_selector_close")
-            )
-        }
-
-        Text(
-            text = stringResource(R.string.sticker_selector_tap_hint),
-            fontFamily = NotoSansBengaliFamily,
-            fontSize = 10.5.sp,
-            color = TextMuted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
-        ) {
-            // #1 Default Featured Option: Box-Free Transparent RGB Text Sticker (শুধুমাত্র রঙিন লেখা)
-            item(key = "transparent_text_only_default") {
-                val style = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
-                Row(
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
+                        .heightIn(min = 28.dp)
+                        .clip(RoundedCornerShape(999.dp))
                         .background(
                             Brush.horizontalGradient(
-                                listOf(Color(0xFF18122B), Color(0xFF0D1F2C))
+                                listOf(Color(0xFF1D63FF), Color(0xFF00E5FF))
                             )
                         )
-                        .border(
-                            width = 1.6.dp,
-                            brush = Brush.horizontalGradient(
-                                listOf(
-                                    NeonCyan.copy(alpha = pulseAlpha),
-                                    NeonMagenta.copy(alpha = pulseAlpha),
-                                    NeonAmber.copy(alpha = pulseAlpha)
-                                )
-                            ),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable { onSelectStyle(style) }
-                        .padding(horizontal = 12.dp, vertical = 9.dp)
-                        .testTag("studio_sticker_style_${style.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "${style.badgeIcon} ${style.displayName}",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonCyan,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = style.subtitle,
-                            fontFamily = NotoSansBengaliFamily,
-                            fontSize = 10.5.sp,
-                            color = TextPrimary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Box(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(Brush.horizontalGradient(listOf(NeonCyan, NeonMagenta)))
-                            .padding(horizontal = 8.dp, vertical = 3.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "DEFAULT",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = Color(0xFF0A0D18)
-                        )
-                    }
-                }
-            }
-
-            // Optional 6 Framed Neon Box Styles
-            val framedStyles = RgbStickerStyle.entries.filter { !it.isTransparentTextOnly }
-            items(framedStyles.chunked(2)) { pair ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)
-                ) {
-                    pair.forEachIndexed { idx, style ->
-                        val primaryColor = Color(style.accentPrimary)
-                        val secondaryColor = Color(style.accentSecondary)
-                        val borderAlpha = if (idx % 2 == 0) pulseAlpha else (1.72f - pulseAlpha).coerceIn(0.72f, 1f)
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(
-                                    Brush.linearGradient(
-                                        listOf(
-                                            Color(style.cardBgColors.first()),
-                                            Color(style.cardBgColors.last())
-                                        )
-                                    )
-                                )
-                                .border(
-                                    width = 1.4.dp,
-                                    brush = Brush.horizontalGradient(
-                                        listOf(
-                                            primaryColor.copy(alpha = borderAlpha),
-                                            secondaryColor.copy(alpha = borderAlpha)
-                                        )
-                                    ),
-                                    shape = RoundedCornerShape(12.dp)
-                                )
-                                .clickable { onSelectStyle(style) }
-                                .padding(horizontal = 10.dp, vertical = 9.dp)
-                                .testTag("studio_sticker_style_${style.id}"),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
-                        ) {
-                            Text(
-                                text = "${style.badgeIcon} ${style.displayName}",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = primaryColor,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = style.subtitle,
-                                fontSize = 10.sp,
-                                color = TextSecondary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    if (pair.size == 1) {
-                        Spacer(modifier = Modifier.weight(1f))
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StudioEmojiPanel(
-    height: androidx.compose.ui.unit.Dp,
-    isBengaliActive: Boolean,
-    onSelectEmoji: (String) -> Unit,
-    onBackspace: () -> Unit,
-    onClose: () -> Unit
-) {
-    var selectedCategoryIdx by remember { mutableIntStateOf(0) }
-    val activeCategory = EmojiCatalog.categories[selectedCategoryIdx.coerceIn(0, EmojiCatalog.categories.lastIndex)]
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(height)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0D0F17))
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-            .testTag("studio_emoji_panel"),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
-    ) {
-        // 9 Category Tabs
-        LazyRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(34.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            itemsIndexed(EmojiCatalog.categories, key = { _, cat -> cat.id }) { idx, category ->
-                val selected = idx == selectedCategoryIdx
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(if (selected) Color(0xFF24314A) else Color.Transparent)
-                        .border(
-                            width = if (selected) 1.dp else 0.dp,
-                            color = if (selected) NeonCyan else Color.Transparent,
-                            shape = RoundedCornerShape(8.dp)
-                        )
-                        .clickable { selectedCategoryIdx = idx }
-                        .padding(horizontal = 9.dp, vertical = 4.dp)
-                        .testTag("studio_emoji_tab_${category.id}"),
+                        .border(1.dp, Color.White.copy(alpha = 0.45f), RoundedCornerShape(999.dp))
+                        .clickable(onClick = launchGalleryStickerPicker)
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                        .testTag("studio_sticker_add_btn"),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = category.icon,
-                        fontSize = 18.sp
-                    )
-                }
-            }
-        }
-
-        // Scrollable Emoji Grid (5 cols for wide Unique AI Emojis combos, 8 cols for standard emojis)
-        val isAiUniqueTab = activeCategory.id == "ai_unique"
-        LazyVerticalGrid(
-            columns = GridCells.Fixed(if (isAiUniqueTab) 5 else 8),
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-            horizontalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            items(activeCategory.emojis) { emoji ->
-                Box(
-                    modifier = Modifier
-                        .height(38.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable { onSelectEmoji(emoji) },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = emoji,
-                        fontSize = if (emoji.length > 4) 15.sp else if (emoji.length > 2) 17.sp else 22.sp,
-                        textAlign = TextAlign.Center,
+                        text = stringResource(R.string.sticker_add_btn),
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                         maxLines = 1,
                         softWrap = false
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 28.dp)
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(GlassCardInner)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(9.dp))
+                        .clickable(onClick = onClose)
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
+                        .testTag("studio_sticker_selector_close"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "⌨",
+                        fontSize = 13.sp,
+                        color = TextPrimary
+                    )
+                }
             }
         }
 
-        // Bottom Bar: ABC / কখগ + Category Name + Backspace
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(36.dp)
-                .padding(horizontal = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF1E2434))
-                    .clickable(onClick = onClose)
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
-                    .testTag("studio_emoji_close"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (isBengaliActive) "কখগ" else "ABC",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = TextPrimary
-                )
+        if (!isContextualChip) {
+            // Search bar (live filtering across all 50 stickers)
+            if (activeFilter != StickerGalleryFilter.RGB_TEXT) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF0B1026))
+                        .border(1.dp, Color(0xFF263569), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = NeonCyan,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart
+                    ) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = stringResource(R.string.sticker_search_hint),
+                                fontSize = 10.5.sp,
+                                color = Color(0xFF7D8BB0),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            singleLine = true,
+                            textStyle = TextStyle(
+                                color = Color.White,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Medium
+                            ),
+                            cursorBrush = SolidColor(NeonCyan),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("studio_sticker_search_input")
+                        )
+                    }
+                    if (searchQuery.isNotEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .size(20.dp)
+                                .clip(CircleShape)
+                                .background(Color(0xFF1A2246))
+                                .clickable { searchQuery = "" }
+                                .testTag("studio_sticker_search_clear"),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Close,
+                                contentDescription = "Clear search",
+                                tint = Color.White,
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
+                }
             }
 
-            Text(
-                text = "${activeCategory.title} (${activeCategory.emojis.size})",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextMuted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0xFF252A3B))
-                    .clickable(onClick = onBackspace)
-                    .padding(horizontal = 16.dp, vertical = 5.dp)
-                    .testTag("studio_emoji_backspace"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "⌫",
-                    fontSize = 16.sp,
-                    color = TextPrimary
+            // Category Navigation Pills
+            val filterTabs = remember(recentIds.size, favoriteIds.size) {
+                listOf(
+                    Triple(StickerGalleryFilter.ALL, "✨ All (${PremiumStickerCatalog.totalCount})", "all"),
+                    Triple(StickerGalleryFilter.RECENT, "🕒 Recent${if (recentIds.isNotEmpty()) " (${recentIds.size})" else ""}", "recent"),
+                    Triple(StickerGalleryFilter.FAVORITES, "❤️ Favorites${if (favoriteIds.isNotEmpty()) " (${favoriteIds.size})" else ""}", "favorites"),
+                    Triple(StickerGalleryFilter.FUNNY_HAPPY, "😂 Funny & Happy", "funny_happy"),
+                    Triple(StickerGalleryFilter.LOVE_ROMANTIC, "❤️ Love & Romantic", "love_romantic"),
+                    Triple(StickerGalleryFilter.ANGRY_ATTITUDE, "😤 Angry & Attitude", "angry_attitude"),
+                    Triple(StickerGalleryFilter.SAD_EMOTIONAL, "🥺 Sad & Emotional", "sad_emotional"),
+                    Triple(StickerGalleryFilter.OMG_SURPRISE, "😱 OMG & Surprise", "omg_surprise"),
+                    Triple(StickerGalleryFilter.FASHION_SPECIAL, "👑 Fashion & Special", "fashion_special"),
+                    Triple(StickerGalleryFilter.SCHOOL_STUDY, "🎒 School & Study", "school_study"),
+                    Triple(StickerGalleryFilter.DAILY_LIFE, "☕ Daily Life", "daily_life"),
+                    Triple(StickerGalleryFilter.FRIENDSHIP_FUN, "🤝 Friendship & Fun", "friendship_fun"),
+                    Triple(StickerGalleryFilter.RGB_TEXT, "🌈 RGB Text", "rgb_text")
                 )
+            }
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                items(filterTabs, key = { it.third }) { (filter, label, tagSuffix) ->
+                    val isSelected = activeFilter == filter
+                    val isRgbText = filter == StickerGalleryFilter.RGB_TEXT
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(
+                                when {
+                                    isSelected && isRgbText -> NeonVioletContainer
+                                    isSelected -> Color(0xFF1A2966)
+                                    else -> Color(0xFF0D1433)
+                                }
+                            )
+                            .border(
+                                width = if (isSelected) 1.3.dp else 1.dp,
+                                color = when {
+                                    isSelected && isRgbText -> NeonMagenta
+                                    isSelected -> Color(0xFF00E5FF)
+                                    else -> Color(0xFF263569)
+                                },
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                            .clickable { activeFilter = filter }
+                            .padding(horizontal = 9.dp, vertical = 4.dp)
+                            .testTag("studio_sticker_cat_$tagSuffix")
+                    ) {
+                        Text(
+                            text = label,
+                            fontFamily = NotoSansBengaliFamily,
+                            fontSize = 10.5.sp,
+                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                            color = when {
+                                isSelected && isRgbText -> LuxuryPinkStroke
+                                isSelected -> Color.White
+                                else -> Color(0xFFA7B7DC)
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        }
+
+        val showRgbTextMode = isContextualChip || activeFilter == StickerGalleryFilter.RGB_TEXT
+        AnimatedContent(
+            targetState = showRgbTextMode,
+            transitionSpec = {
+                fadeIn(animationSpec = tween(160)) togetherWith fadeOut(animationSpec = tween(140))
+            },
+            label = "sticker_panel_mode",
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f)
+        ) { rgbMode ->
+            if (!rgbMode) {
+                val showCustomInGrid = activeFilter == StickerGalleryFilter.ALL && searchQuery.isBlank() && myStickers.isNotEmpty()
+                if (filteredStickers.isEmpty() && !showCustomInGrid) {
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            text = when {
+                                searchQuery.isNotBlank() -> stringResource(R.string.sticker_empty_search)
+                                activeFilter == StickerGalleryFilter.RECENT -> stringResource(R.string.sticker_empty_recent)
+                                activeFilter == StickerGalleryFilter.FAVORITES -> stringResource(R.string.sticker_empty_favorites)
+                                else -> stringResource(R.string.sticker_empty_search)
+                            },
+                            fontSize = 11.5.sp,
+                            color = TextSecondary,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(horizontal = 18.dp)
+                        )
+                        if (searchQuery.isNotBlank() || activeFilter != StickerGalleryFilter.ALL) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Color(0xFF1A2966))
+                                    .border(1.dp, NeonCyan, RoundedCornerShape(999.dp))
+                                    .clickable {
+                                        searchQuery = ""
+                                        activeFilter = StickerGalleryFilter.ALL
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "Show All ${PremiumStickerCatalog.totalCount} Stickers",
+                                    fontSize = 10.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    LazyVerticalGrid(
+                        columns = GridCells.Fixed(4),
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(bottom = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (showCustomInGrid) {
+                            items(myStickers, key = { "custom_${it.id}" }) { entry ->
+                                var customThumb by remember(entry.id, entry.createdAtMs) {
+                                    mutableStateOf<android.graphics.Bitmap?>(null)
+                                }
+                                LaunchedEffect(entry.id, entry.createdAtMs) {
+                                    customThumb = withContext(Dispatchers.IO) {
+                                        RgbStickerGenerator.getCustomStickerThumbnail(context.applicationContext, entry)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .animateItem()
+                                        .fillMaxWidth()
+                                        .height(78.dp)
+                                        .clip(RoundedCornerShape(13.dp))
+                                        .background(GlassCardInner)
+                                        .border(1.dp, RoyalViolet.copy(alpha = 0.72f), RoundedCornerShape(13.dp))
+                                        .clickable { onSelectCustomSticker(entry) }
+                                        .padding(4.dp)
+                                        .testTag("studio_my_sticker_${entry.id}")
+                                ) {
+                                    val bmp = customThumb
+                                    if (bmp != null && !bmp.isRecycled) {
+                                        Image(
+                                            bitmap = bmp.asImageBitmap(),
+                                            contentDescription = entry.id,
+                                            contentScale = ContentScale.Fit,
+                                            modifier = Modifier.fillMaxSize()
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(Color(0xD9060713))
+                                            .border(0.9.dp, NeonMagenta.copy(alpha = 0.85f), CircleShape)
+                                            .clickable {
+                                                RgbStickerGenerator.deleteCustomSticker(context.applicationContext, entry)
+                                                Toast.makeText(
+                                                    context,
+                                                    context.getString(R.string.sticker_deleted_toast),
+                                                    Toast.LENGTH_SHORT
+                                                ).show()
+                                            }
+                                            .testTag("studio_my_sticker_delete_${entry.id}"),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Close,
+                                            contentDescription = stringResource(R.string.cd_delete_sticker),
+                                            tint = Color.White,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        items(filteredStickers, key = { it.id }) { item ->
+                            val isFav = item.id in favoriteIds
+                            Premium3DStickerTile(
+                                item = item,
+                                isFavorite = isFav,
+                                onSelect = { onSelectPremiumSticker(item) },
+                                onToggleFavorite = {
+                                    val nowFav = PremiumStickerPrefs.toggleFavorite(context, item.id)
+                                    Toast.makeText(
+                                        context,
+                                        context.getString(
+                                            if (nowFav) R.string.sticker_favorite_added else R.string.sticker_favorite_removed
+                                        ),
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                },
+                                modifier = Modifier.animateItem()
+                            )
+                        }
+                    }
+                }
+            } else {
+                // RGB Neon Text Sticker Styles
+                val activePhrase = phrase.trim()
+                val targetPhrase = activePhrase.ifBlank { SocialStickerCatalog.defaultQuickPhrase }
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.spacedBy(7.dp)
+                ) {
+                    if (activePhrase.isBlank()) {
+                        item(key = "custom_hint_banner") {
+                            Text(
+                                text = stringResource(R.string.sticker_custom_mascot_hint),
+                                fontFamily = NotoSansBengaliFamily,
+                                fontSize = 11.sp,
+                                color = TextSecondary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlassCardInner)
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 10.dp, vertical = 7.dp)
+                            )
+                        }
+                    }
+
+                    // Default Box-Free Transparent RGB Text Sticker
+                    item(key = "transparent_text_only_default") {
+                        val style = RgbStickerStyle.TEXT_ONLY_TRANSPARENT
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        listOf(GlassCardSelected, NeonVioletContainer)
+                                    )
+                                )
+                                .border(
+                                    width = 1.6.dp,
+                                    brush = Brush.horizontalGradient(
+                                        listOf(
+                                            NeonCyan.copy(alpha = pulseAlpha),
+                                            RoyalGold.copy(alpha = pulseAlpha),
+                                            NeonMagenta.copy(alpha = pulseAlpha)
+                                        )
+                                    ),
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable { onSelectTextSticker(targetPhrase, style) }
+                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                .testTag("studio_sticker_style_${style.id}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f),
+                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "${style.badgeIcon} ${style.displayName}",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = LuxuryCyanStroke,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = if (activePhrase.isNotBlank()) "\"$activePhrase\" • No Box" else style.subtitle,
+                                    fontFamily = NotoSansBengaliFamily,
+                                    fontSize = 10.5.sp,
+                                    color = Color.White,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(Brush.horizontalGradient(listOf(NeonCyan, RoyalGold)))
+                                    .padding(horizontal = 9.dp, vertical = 3.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "SEND",
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = OnNeonCyan
+                                )
+                            }
+                        }
+                    }
+
+                    // Optional 6 Framed Neon Box Styles
+                    val framedStyles = RgbStickerStyle.entries.filter { !it.isTransparentTextOnly }
+                    items(framedStyles.chunked(2)) { pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        ) {
+                            pair.forEachIndexed { idx, style ->
+                                val unlocked = isVipStickersUnlocked
+                                val primaryColor = Color(style.accentPrimary)
+                                val secondaryColor = Color(style.accentSecondary)
+                                val borderAlpha = if (idx % 2 == 0) pulseAlpha else (1.72f - pulseAlpha).coerceIn(0.72f, 1f)
+                                Column(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(
+                                            Brush.linearGradient(
+                                                listOf(
+                                                    Color(style.cardBgColors.first()),
+                                                    Color(style.cardBgColors.last())
+                                                )
+                                            )
+                                        )
+                                        .border(
+                                            width = 1.4.dp,
+                                            brush = Brush.horizontalGradient(
+                                                listOf(
+                                                    primaryColor.copy(alpha = borderAlpha),
+                                                    secondaryColor.copy(alpha = borderAlpha)
+                                                )
+                                            ),
+                                            shape = RoundedCornerShape(12.dp)
+                                        )
+                                        .clickable {
+                                            if (!unlocked) onOpenUnlockScreen() else onSelectTextSticker(targetPhrase, style)
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 9.dp)
+                                        .testTag("studio_sticker_style_${style.id}"),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = "${if (unlocked) "" else "🔒 "}${style.badgeIcon} ${style.displayName}",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (unlocked) primaryColor else RoyalGold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = style.subtitle,
+                                        fontSize = 10.sp,
+                                        color = Color(0xFFE2E8F0),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) {
+                                Spacer(modifier = Modifier.weight(1f))
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -2019,14 +2995,14 @@ private fun GboardToolbarIcon(
     active: Boolean,
     testTag: String,
     modifier: Modifier = Modifier,
-    activeColor: Color = Color(0xFF60A5FA),
+    activeColor: Color = NeonCyan,
     onClick: () -> Unit
 ) {
     Box(
         modifier = modifier
             .height(40.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(if (active) Color(0xFF1D2434) else Color.Transparent)
+            .background(if (active) GlassCardHighlight else Color.Transparent)
             .clickable(onClick = onClick)
             .testTag(testTag),
         contentAlignment = Alignment.Center
@@ -2034,7 +3010,7 @@ private fun GboardToolbarIcon(
         Icon(
             painter = painterResource(id = iconRes),
             contentDescription = contentDescription,
-            tint = if (active) activeColor else Color(0xFFC9D1DE),
+            tint = if (active) activeColor else TextSecondary,
             modifier = Modifier.size(21.dp)
         )
     }
@@ -2054,8 +3030,9 @@ private fun StudioClipboardPanel(
         modifier = Modifier
             .fillMaxWidth()
             .height(height)
-            .clip(RoundedCornerShape(12.dp))
-            .background(Color(0xFF0D0F17))
+            .clip(RoundedCornerShape(18.dp))
+            .background(GlassCardSurface)
+            .border(1.dp, FlagshipGlassRimSubtle, RoundedCornerShape(18.dp))
             .padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -2067,7 +3044,7 @@ private fun StudioClipboardPanel(
             Text(
                 text = stringResource(R.string.clipboard_title),
                 style = MaterialTheme.typography.titleSmall,
-                color = NeonCyan
+                color = LuxuryCyanStroke
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (clips.isNotEmpty()) {
@@ -2076,8 +3053,9 @@ private fun StudioClipboardPanel(
                         style = MaterialTheme.typography.labelLarge,
                         color = NeonError,
                         modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(Color(0xFF1D2030))
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(GlassCardInner)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
                             .clickable(onClick = onClearAll)
                             .padding(horizontal = 10.dp, vertical = 5.dp)
                             .testTag("studio_clipboard_clear")
@@ -2088,8 +3066,9 @@ private fun StudioClipboardPanel(
                     fontSize = 14.sp,
                     color = TextPrimary,
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF1D2030))
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(GlassCardInner)
+                        .border(1.dp, GlassBorder, RoundedCornerShape(10.dp))
                         .clickable(onClick = onClose)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                         .testTag("studio_clipboard_close")
@@ -2123,9 +3102,9 @@ private fun StudioClipboardPanel(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFF161926))
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(10.dp))
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(GlassCardInner)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
                             .clickable { onSelectClip(snippet) }
                             .padding(horizontal = 12.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2133,7 +3112,7 @@ private fun StudioClipboardPanel(
                         Text(
                             text = snippet,
                             style = MaterialTheme.typography.bodyMedium,
-                            color = TextPrimary,
+                            color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f)
@@ -2145,7 +3124,7 @@ private fun StudioClipboardPanel(
                             Icon(
                                 imageVector = Icons.Filled.DeleteOutline,
                                 contentDescription = stringResource(R.string.clipboard_clear_all),
-                                tint = TextMuted,
+                                tint = Color(0xFF94A3B8),
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -2160,323 +3139,48 @@ private fun StudioClipboardPanel(
 private fun HeroStatusCard(
     imeStatus: ImeStatus,
     licenseState: LicenseUiState,
-    onOpenUnlockScreen: () -> Unit,
-    onOpenBanglishVip: () -> Unit,
-    onOpenSetupSection: () -> Unit
+    isEffectiveVip: Boolean = false,
+    onOpenUnlockScreen: () -> Unit
 ) {
-    val glassShape = RoundedCornerShape(24.dp)
-
     val isDeviceBlocked = licenseState.isDeviceBlocked
-    val isTrueLifetimeDisplay = licenseState.isTrueLifetimeDisplay
+    val isTrueLifetimeDisplay = isEffectiveVip || licenseState.isTrueLifetimeDisplay
     val isAdminGrantedVip = !isDeviceBlocked && !isTrueLifetimeDisplay &&
         (licenseState.isAdminGrantedVip || licenseState.deviceOverrides.hasFullAdminFreeAccess)
     val isTimedVip = !isDeviceBlocked && !isTrueLifetimeDisplay && !isAdminGrantedVip &&
         (licenseState.isMonthlyActive || licenseState.isWeeklyActive)
     val isPaidOrAdminOrGlobalVip = isTrueLifetimeDisplay || isAdminGrantedVip || isTimedVip
-    val isActiveFreeTrial = !isDeviceBlocked && !isPaidOrAdminOrGlobalVip && !licenseState.isTrialExpired
     val isExpiredFreeMode = isDeviceBlocked || (!isPaidOrAdminOrGlobalVip && licenseState.isTrialExpired)
 
-    val pillBorderBrush = when {
-        isDeviceBlocked -> FlagshipCyanMagentaBrush
-        isPaidOrAdminOrGlobalVip -> FlagshipEmeraldCyanBrush
-        isExpiredFreeMode -> FlagshipCyanMagentaBrush
-        else -> FlagshipGoldAmberBrush
+    val compactVipBadgeText = when {
+        isDeviceBlocked -> "Blocked"
+        isTrueLifetimeDisplay || isAdminGrantedVip -> "VIP ✓"
+        else -> "VIP"
     }
-    val pillBg = when {
-        isDeviceBlocked -> Color(0xCC2A1026)
-        isPaidOrAdminOrGlobalVip -> Color(0xCC0A2E22)
-        isExpiredFreeMode -> Color(0xCC2A1026)
-        else -> Color(0xCC221909)
+    val badgeTag = when {
+        isTrueLifetimeDisplay || isAdminGrantedVip -> "badge_lifetime_unlocked"
+        isExpiredFreeMode -> "badge_free_standard_mode"
+        else -> "badge_free_trial_timer"
     }
-    val strings = LocalAppStrings.current
-    val heroBodyFont = if (strings.language == AppUiLanguage.BENGALI) NotoSansBengaliFamily else FontFamily.Default
-    val pillText = licenseState.formattedVipPillText
 
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .luminousGlassCard(
-                shape = glassShape,
-                borderBrush = FlagshipGoldCyanBrush,
-                borderWidth = 1.6.dp,
-                glowColor = RoyalGold,
-                glowElevation = 18.dp,
-                surfaceColor = GlassCardSurface
-            )
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 15.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            // Header Row: Glowing Crown Badge + "Rakib official" + Live Trial/VIP Countdown Pill
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("hero_brand_pill"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    // Glowing Golden Crown Emblem Badge
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .shadow(
-                                elevation = 12.dp,
-                                shape = CircleShape,
-                                ambientColor = RoyalGold.copy(alpha = 0.72f),
-                                spotColor = RoyalGold.copy(alpha = 0.85f)
-                            )
-                            .clip(CircleShape)
-                            .background(
-                                Brush.radialGradient(
-                                    colors = listOf(
-                                        Color(0xFF3A2A0A),
-                                        Color(0xFF171324),
-                                        Color(0xFF090D1F)
-                                    )
-                                )
-                            )
-                            .border(
-                                width = 1.5.dp,
-                                brush = FlagshipGoldAmberBrush,
-                                shape = CircleShape
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "👑",
-                            fontSize = 20.sp
-                        )
-                    }
-
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Text(
-                                text = stringResource(R.string.studio_title),
-                                style = MaterialTheme.typography.titleMedium.copy(
-                                    fontFamily = OrbitronFamily,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    letterSpacing = 0.55.sp,
-                                    color = Color.White,
-                                    shadow = Shadow(
-                                        color = NeonCyan.copy(alpha = 0.6f),
-                                        offset = Offset(0f, 1f),
-                                        blurRadius = 8f
-                                    )
-                                ),
-                                maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            BlueVerifiedBadge(
-                                size = 17.dp,
-                                contentDescription = "Verified Official Badge"
-                            )
-                        }
-                        Text(
-                            text = when {
-                                isDeviceBlocked -> "🔒 ACCESS RESTRICTED BY ADMIN"
-                                isTrueLifetimeDisplay -> strings.vipBannerUnlocked
-                                isAdminGrantedVip -> "✓ ADMIN VIP UNLOCKED · ALL EFFECTS ACTIVE"
-                                isTimedVip -> "✓ ${licenseState.formattedCompactEnglish} VIP ACTIVE"
-                                isActiveFreeTrial -> "👑 VIP TRIAL • ${licenseState.formattedCompactEnglish}"
-                                else -> "NORMAL BLACK • FREE STANDARD MODE"
-                            },
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 9.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.6.sp,
-                            color = when {
-                                isDeviceBlocked -> NeonMagenta
-                                isPaidOrAdminOrGlobalVip -> NeonEmerald
-                                isActiveFreeTrial -> RoyalGold
-                                else -> NeonCyan.copy(alpha = 0.88f)
-                            },
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+        // Standalone Deep Neon Header Card ("Rakib official" + Verified Badge + "Developer" + VIP Badge)
+        RakibHomeHeaderNeonCard(
+            brandTitle = stringResource(R.string.studio_title),
+            subtitleText = if (isDeviceBlocked) "🔒 ACCESS RESTRICTED BY ADMIN" else "Developer",
+            badgeText = compactVipBadgeText,
+            badgeEnabled = !isPaidOrAdminOrGlobalVip && !isDeviceBlocked,
+            onHeaderClick = {
+                if (!isPaidOrAdminOrGlobalVip && !isDeviceBlocked) {
+                    onOpenUnlockScreen()
                 }
-
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Live Trial / VIP Countdown Pill
-                Row(
-                    modifier = Modifier
-                        .shadow(
-                            elevation = 10.dp,
-                            shape = RoundedCornerShape(999.dp),
-                            ambientColor = RoyalGold.copy(alpha = 0.45f),
-                            spotColor = NeonCyan.copy(alpha = 0.45f)
-                        )
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(pillBg)
-                        .border(1.3.dp, pillBorderBrush, RoundedCornerShape(999.dp))
-                        .clickable(
-                            enabled = !licenseState.isAllUnlocked && !isDeviceBlocked,
-                            onClick = {
-                                if (isPaidOrAdminOrGlobalVip && !licenseState.isBanglishUnlocked) {
-                                    onOpenBanglishVip()
-                                } else {
-                                    onOpenUnlockScreen()
-                                }
-                            }
-                        )
-                        .padding(horizontal = 11.dp, vertical = 7.dp)
-                        .testTag(
-                            when {
-                                isTrueLifetimeDisplay || isAdminGrantedVip -> "badge_lifetime_unlocked"
-                                isExpiredFreeMode -> "badge_free_standard_mode"
-                                else -> "badge_free_trial_timer"
-                            }
-                        ),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                ) {
-                    if (licenseState.isVipActive) {
-                        BlueVerifiedBadge(
-                            size = 15.dp,
-                            contentDescription = "VIP Verified"
-                        )
-                    } else {
-                        Icon(
-                            imageVector = Icons.Filled.Lock,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = 0.85f),
-                            modifier = Modifier.size(13.dp)
-                        )
-                    }
-                    Text(
-                        text = pillText,
-                        fontFamily = FontFamily.Default,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = 0.25.sp,
-                        color = Color.White,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-
-            // Slim non-intrusive status strip when IME isn't active yet
-            if (!(imeStatus.isEnabled && imeStatus.isSelected)) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0x521C142B))
-                        .border(1.dp, FlagshipGoldAmberBrush, RoundedCornerShape(12.dp))
-                        .clickable(onClick = onOpenSetupSection)
-                        .padding(horizontal = 12.dp, vertical = 8.dp)
-                        .testTag("home_quick_setup_banner"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "⚡ Finish 2-step keyboard setup to type anywhere",
-                        fontFamily = PlusJakartaSansFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowForward,
-                        contentDescription = "Open Setup",
-                        tint = RoyalGold,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-            }
-
-            // Prominent Full-Width VIP Unlock / Plans CTA Button
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 48.dp)
-                    .shadow(
-                        elevation = 12.dp,
-                        shape = RoundedCornerShape(14.dp),
-                        ambientColor = if (isPaidOrAdminOrGlobalVip) NeonEmerald.copy(alpha = 0.42f) else RoyalGold.copy(alpha = 0.55f),
-                        spotColor = if (isPaidOrAdminOrGlobalVip) NeonCyan.copy(alpha = 0.48f) else NeonCyan.copy(alpha = 0.42f)
-                    )
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isPaidOrAdminOrGlobalVip) {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xFF0A3327),
-                                    Color(0xFF0D4438),
-                                    Color(0xFF092D3A)
-                                )
-                            )
-                        } else {
-                            Brush.horizontalGradient(
-                                listOf(
-                                    Color(0xFFFFC107),
-                                    Color(0xFFFF9800),
-                                    Color(0xFF00E5FF)
-                                )
-                            )
-                        }
-                    )
-                    .border(
-                        width = 1.2.dp,
-                        brush = if (isPaidOrAdminOrGlobalVip) FlagshipEmeraldCyanBrush else FlagshipGoldCyanBrush,
-                        shape = RoundedCornerShape(14.dp)
-                    )
-                    .clickable(
-                        enabled = !licenseState.isAllUnlocked && !isDeviceBlocked,
-                        onClick = {
-                            if (isPaidOrAdminOrGlobalVip && !licenseState.isBanglishUnlocked) {
-                                onOpenBanglishVip()
-                            } else {
-                                onOpenUnlockScreen()
-                            }
-                        }
-                    )
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
-                    .testTag("hero_lifetime_vip_banner"),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = when {
-                        isDeviceBlocked -> "🔒 অ্যাক্সেস সীমিত (Admin Blocked)"
-                        isTrueLifetimeDisplay -> "👑 ${strings.vipBannerUnlocked}"
-                        isAdminGrantedVip -> "👑 ADMIN VIP UNLOCKED · ALL EFFECTS"
-                        isTimedVip -> "👑 VIP ACTIVE • ${licenseState.formattedCompactEnglish}"
-                        isActiveFreeTrial -> "👑 VIP ট্রায়াল (${licenseState.formattedCompactEnglish}) • প্ল্যান দেখুন"
-                        else -> "👑 VIP আনলক / প্ল্যান দেখুন"
-                    },
-                    fontFamily = if (isPaidOrAdminOrGlobalVip) heroBodyFont else NotoSansBengaliFamily,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 0.35.sp,
-                    color = if (isPaidOrAdminOrGlobalVip) Color.White else Color(0xFF060A18),
-                    maxLines = 1,
-                    softWrap = false,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
+            },
+            onBadgeClick = onOpenUnlockScreen,
+            brandTestTag = "hero_brand_pill",
+            badgeTestTag = badgeTag
+        )
     }
 }
 
@@ -2497,7 +3201,7 @@ private fun HomeTopSelectorBar(
             HomeTopSelectorTile(
                 section = HomeTopSection.KEYBOARD,
                 icon = Icons.Filled.Keyboard,
-                accentColor = NeonCyan,
+                accentColor = TrueReferencePalette.TileIconKeyboardCyan,
                 selected = selectedSection == HomeTopSection.KEYBOARD,
                 onClick = { onSelectSection(HomeTopSection.KEYBOARD) },
                 modifier = Modifier.weight(1f)
@@ -2505,7 +3209,7 @@ private fun HomeTopSelectorBar(
             HomeTopSelectorTile(
                 section = HomeTopSection.THEMES_RGB,
                 icon = Icons.Filled.AutoAwesome,
-                accentColor = NeonMagenta,
+                accentColor = TrueReferencePalette.TileIconThemesPink,
                 selected = selectedSection == HomeTopSection.THEMES_RGB,
                 onClick = { onSelectSection(HomeTopSection.THEMES_RGB) },
                 modifier = Modifier.weight(1f)
@@ -2518,7 +3222,7 @@ private fun HomeTopSelectorBar(
             HomeTopSelectorTile(
                 section = HomeTopSection.STYLES,
                 icon = Icons.Filled.Collections,
-                accentColor = RoyalGold,
+                accentColor = TrueReferencePalette.TileIconPhotosAmber,
                 selected = selectedSection == HomeTopSection.STYLES,
                 onClick = { onSelectSection(HomeTopSection.STYLES) },
                 modifier = Modifier.weight(1f)
@@ -2526,7 +3230,7 @@ private fun HomeTopSelectorBar(
             HomeTopSelectorTile(
                 section = HomeTopSection.SETUP,
                 icon = if (imeReady) Icons.Filled.CheckCircle else Icons.Filled.Settings,
-                accentColor = if (imeReady) NeonEmerald else NeonAmber,
+                accentColor = TrueReferencePalette.TileIconSetupBlue,
                 selected = selectedSection == HomeTopSection.SETUP,
                 onClick = { onSelectSection(HomeTopSection.SETUP) },
                 modifier = Modifier.weight(1f)
@@ -2544,58 +3248,16 @@ private fun HomeTopSelectorTile(
     onClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = modifier
-            .heightIn(min = 60.dp)
-            .luminousGlassCard(
-                shape = RoundedCornerShape(18.dp),
-                borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                borderWidth = if (selected) 1.7.dp else 1.dp,
-                glowColor = accentColor,
-                glowElevation = if (selected) 14.dp else 6.dp,
-                surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp)
-            .testTag(section.testTag),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(10.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(36.dp)
-                .clip(RoundedCornerShape(11.dp))
-                .background(accentColor.copy(alpha = if (selected) 0.24f else 0.14f))
-                .border(1.dp, accentColor.copy(alpha = 0.7f), RoundedCornerShape(11.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = section.title,
-                tint = accentColor,
-                modifier = Modifier.size(19.dp)
-            )
-        }
-        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(1.dp)) {
-            Text(
-                text = section.title,
-                fontFamily = SpaceGroteskFamily,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = section.subtitle,
-                fontFamily = PlusJakartaSansFamily,
-                fontSize = 10.5.sp,
-                color = Color.White.copy(alpha = 0.78f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
+    DeepNeonFeatureCard(
+        title = section.title,
+        subtitle = section.subtitle,
+        icon = icon,
+        iconTint = accentColor,
+        useGradientTitle = selected,
+        selected = selected,
+        onClick = onClick,
+        modifier = modifier.testTag(section.testTag)
+    )
 }
 
 @Composable
@@ -2603,12 +3265,16 @@ private fun HomeUnifiedRgbThemesTouchSection(
     settings: KeyboardSettings,
     customPhotoTheme: CustomPhotoTheme,
     licenseState: LicenseUiState,
+    isEffectiveVip: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
     downloadedThemeIds: Set<String>,
     downloadingThemeIds: Set<String>,
     timeProvider: () -> Float,
     pagerState: androidx.compose.foundation.pager.PagerState,
     onSelectPage: (Int) -> Unit,
     onApplyDefaultBlack: () -> Unit,
+    onApplyKeyboardTheme: (KeyboardThemeItem) -> Unit,
     onSelectTouchEffect: (TouchTypingEffect) -> Unit,
     onSelectEffect: (RgbEffect) -> Unit,
     onSelectPalette: (RgbPalette) -> Unit,
@@ -2618,10 +3284,12 @@ private fun HomeUnifiedRgbThemesTouchSection(
     onOpenFullStudio: (StudioEffectsCategory) -> Unit
 ) {
     val touchEffects = remember { TouchTypingEffect.byCategory(TouchEffectCategory.ALL).take(16) }
+    val featuredStudioThemes = remember { KeyboardThemesCatalog.allThemes.take(15) }
     val featuredCombos = remember(licenseState.adminConfig.cloudThemes) {
         ComboThemeCatalog.byCategory(ComboCategory.ALL, licenseState.adminConfig.cloudThemes).take(12)
     }
     val featuredPhotos = remember { BannerPresetCatalog.staticBannerPresets.take(12) }
+    val activeKbTheme = customPhotoTheme.resolvedKeyboardTheme
     val isClassicBlack = !customPhotoTheme.hasPhoto && settings.effect == RgbEffect.NORMAL_DEFAULT
 
     Column(
@@ -2640,7 +3308,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
                     borderBrush = FlagshipGlassRimSubtle,
                     borderWidth = 1.dp,
                     glowColor = NeonCyan,
-                    glowElevation = 8.dp
+                    glowElevation = 7.dp
                 )
                 .padding(horizontal = 14.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2648,7 +3316,11 @@ private fun HomeUnifiedRgbThemesTouchSection(
         ) {
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = if (isClassicBlack) "Classic Black • ${settings.touchEffect.shortLabel}" else "${settings.effect.shortLabel} • ${settings.touchEffect.shortLabel}",
+                    text = when {
+                        activeKbTheme != null -> "${activeKbTheme.name} • ${activeKbTheme.category}"
+                        isClassicBlack -> "Classic Black • ${settings.touchEffect.shortLabel}"
+                        else -> "${settings.effect.shortLabel} • ${settings.touchEffect.shortLabel}"
+                    },
                     fontFamily = SpaceGroteskFamily,
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.Bold,
@@ -2660,53 +3332,52 @@ private fun HomeUnifiedRgbThemesTouchSection(
                     text = "Swipe or tap tabs below to customize live",
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 11.sp,
-                    color = Color.White.copy(alpha = 0.78f)
+                    color = TextSecondary
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Box(
+                RoyalIndigoActionButton(
+                    onClick = onApplyDefaultBlack,
+                    emphasized = isClassicBlack,
+                    shape = RoundedCornerShape(10.dp),
+                    horizontalPadding = 10.dp,
+                    verticalPadding = 8.dp,
                     modifier = Modifier
                         .heightIn(min = 38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(if (isClassicBlack) GlassCardSelected else GlassCardInner)
-                        .border(1.dp, if (isClassicBlack) NeonCyan else GlassBorder, RoundedCornerShape(10.dp))
-                        .clickable(onClick = onApplyDefaultBlack)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .testTag("home_btn_classic_black"),
-                    contentAlignment = Alignment.Center
+                        .testTag("home_btn_classic_black")
                 ) {
                     Text(
                         text = "Classic Black",
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = if (isClassicBlack) PillIceBlueText else ActionTextSoftWhite
                     )
                 }
-                Box(
+                RoyalIndigoActionButton(
+                    onClick = {
+                        val targetCat = when (pagerState.currentPage) {
+                            1 -> StudioEffectsCategory.THEMES
+                            2 -> StudioEffectsCategory.ANIMATIONS
+                            3 -> StudioEffectsCategory.PHOTOS
+                            else -> StudioEffectsCategory.TOUCH_RESPONSES
+                        }
+                        onOpenFullStudio(targetCat)
+                    },
+                    emphasized = true,
+                    shape = RoundedCornerShape(10.dp),
+                    horizontalPadding = 10.dp,
+                    verticalPadding = 8.dp,
                     modifier = Modifier
                         .heightIn(min = 38.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(NeonCyan)
-                        .clickable {
-                            val targetCat = when (pagerState.currentPage) {
-                                1 -> StudioEffectsCategory.THEMES
-                                2 -> StudioEffectsCategory.ANIMATIONS
-                                3 -> StudioEffectsCategory.PHOTOS
-                                else -> StudioEffectsCategory.TOUCH_RESPONSES
-                            }
-                            onOpenFullStudio(targetCat)
-                        }
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .testTag("home_btn_open_full_studio"),
-                    contentAlignment = Alignment.Center
+                        .testTag("home_btn_open_full_studio")
                 ) {
                     Text(
                         text = "All →",
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF061020)
+                        color = PillIceBlueText
                     )
                 }
             }
@@ -2725,6 +3396,17 @@ private fun HomeUnifiedRgbThemesTouchSection(
         ) {
             tabTitles.forEachIndexed { idx, label ->
                 val selected = pagerState.currentPage == idx
+                val tabAccent = when (idx) {
+                    1 -> RoyalGold
+                    2 -> NeonMagenta
+                    3 -> LuxuryCyanStroke
+                    else -> NeonCyan
+                }
+                val tabBrush = when (idx) {
+                    1 -> FlagshipGoldAmberBrush
+                    2 -> FlagshipVioletPinkBrush
+                    else -> FlagshipCyanIndigoBrush
+                }
                 Box(
                     modifier = Modifier
                         .weight(1f)
@@ -2732,8 +3414,8 @@ private fun HomeUnifiedRgbThemesTouchSection(
                         .clip(RoundedCornerShape(12.dp))
                         .background(if (selected) GlassCardSelected else Color.Transparent)
                         .border(
-                            width = if (selected) 1.2.dp else 0.dp,
-                            brush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
+                            width = if (selected) 1.1.dp else 0.dp,
+                            brush = if (selected) tabBrush else FlagshipGlassRimSubtle,
                             shape = RoundedCornerShape(12.dp)
                         )
                         .clickable { onSelectPage(idx) }
@@ -2746,7 +3428,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
                         fontFamily = SpaceGroteskFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.ExtraBold,
-                        color = if (selected) NeonCyan else Color.White.copy(alpha = 0.80f),
+                        color = if (selected) tabAccent else TextSecondary,
                         maxLines = 1,
                         softWrap = false,
                         overflow = TextOverflow.Ellipsis
@@ -2755,7 +3437,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
             }
         }
 
-        // Swipeable HorizontalPager for Touch FX / Themes / RGB Design
+        // Swipeable HorizontalPager for Touch FX / Themes / RGB Design / Photos
         HorizontalPager(
             state = pagerState,
             beyondViewportPageCount = 1,
@@ -2776,54 +3458,41 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 ) {
                                     pair.forEach { fx ->
                                         val selected = settings.touchEffect == fx
-                                        val isLocked = !licenseState.isThemeItemUnlocked(fx.id, !fx.isVipEffect)
-                                        Column(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .luminousGlassCard(
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                                                    borderWidth = if (selected) 1.6.dp else 1.dp,
-                                                    glowColor = Color(fx.primaryHex),
-                                                    glowElevation = if (selected) 12.dp else 6.dp,
-                                                    surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                                                )
-                                                .clickable { onSelectTouchEffect(fx) }
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            MiniKeyboardEffectPreview(
-                                                touchEffect = fx,
-                                                palette = settings.palette,
-                                                glowIntensity = settings.glowIntensity,
-                                                timeProvider = timeProvider,
-                                                showKeyBorders = settings.showKeyBorders,
-                                                bannerPresetId = BannerPresetCatalog.defaultBannerForTouchEffect(fx),
-                                                dimAlpha = 0.44f,
-                                                showTopStrip = false,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(54.dp)
-                                            )
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = if (isLocked) "🔒 ${fx.shortLabel}" else fx.shortLabel,
-                                                    fontFamily = SpaceGroteskFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = if (selected) "Active ✓" else fx.badge,
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 9.5.sp,
-                                                    color = if (selected) NeonEmerald else NeonCyan,
-                                                    maxLines = 1
+                                        val claimState = remember(claimRefreshTick, selected, isEffectiveVip, fx) {
+                                            if (fx == TouchTypingEffect.NONE) {
+                                                defaultItemClaimState(SectionCategory.CUSTOM_BACKGROUND, selected, isVip = isEffectiveVip)
+                                            } else {
+                                                onGetItemClaimState(
+                                                    MonetizationKeys.touchEffectKey(fx),
+                                                    MonetizationKeys.touchEffectCategory(fx),
+                                                    selected
                                                 )
                                             }
                                         }
+                                        AdClaimableItemCard(
+                                            title = fx.shortLabel,
+                                            subtitle = fx.badge,
+                                            claimState = claimState,
+                                            onWatchAdOrApply = { onSelectTouchEffect(fx) },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("touch_effect_card_${fx.id}"),
+                                            previewSlot = {
+                                                MiniKeyboardEffectPreview(
+                                                    touchEffect = fx,
+                                                    palette = settings.palette,
+                                                    glowIntensity = settings.glowIntensity,
+                                                    timeProvider = timeProvider,
+                                                    showKeyBorders = settings.showKeyBorders,
+                                                    bannerPresetId = BannerPresetCatalog.defaultBannerForTouchEffect(fx),
+                                                    dimAlpha = CustomBackgroundManager.DEFAULT_DIM_ALPHA,
+                                                    showTopStrip = false,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(54.dp)
+                                                )
+                                            }
+                                        )
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -2833,6 +3502,64 @@ private fun HomeUnifiedRgbThemesTouchSection(
 
                     1 -> {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = "Studio & Glass Themes (${KeyboardThemesCatalog.allThemes.size})",
+                                    fontFamily = SpaceGroteskFamily,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = RoyalGold
+                                )
+                                Text(
+                                    text = "See all 51 →",
+                                    fontFamily = SpaceGroteskFamily,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NeonCyan,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable { onOpenFullStudio(StudioEffectsCategory.THEMES) }
+                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                        .testTag("home_btn_see_all_51_themes")
+                                )
+                            }
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(featuredStudioThemes, key = { "home_kb_theme_${it.id}" }) { kbTheme ->
+                                    val isActive = customPhotoTheme.keyboardThemeId == kbTheme.id &&
+                                        settings.effect == RgbEffect.NORMAL_DEFAULT
+                                    val claimState = remember(claimRefreshTick, isActive, isEffectiveVip, kbTheme.id) {
+                                        onGetItemClaimState(
+                                            MonetizationKeys.studioThemeKey(kbTheme.id),
+                                            SectionCategory.THEME,
+                                            isActive
+                                        )
+                                    }
+                                    AdClaimableItemCard(
+                                        title = kbTheme.name,
+                                        subtitle = kbTheme.category,
+                                        claimState = claimState,
+                                        onWatchAdOrApply = { onApplyKeyboardTheme(kbTheme) },
+                                        modifier = Modifier
+                                            .width(176.dp)
+                                            .testTag("home_kb_theme_${kbTheme.id}"),
+                                        previewSlot = {
+                                            MiniKeyboardEffectPreview(
+                                                keyboardTheme = kbTheme,
+                                                showKeyBorders = settings.showKeyBorders,
+                                                timeProvider = timeProvider,
+                                                showTopStrip = false,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(54.dp)
+                                            )
+                                        }
+                                    )
+                                }
+                            }
                             featuredCombos.chunked(2).forEach { pair ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -2842,63 +3569,42 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                         val isActive = (customPhotoTheme.downloadedThemeId == combo.id ||
                                             (!combo.bannerPresetId.isNullOrBlank() && customPhotoTheme.presetId == combo.bannerPresetId)) &&
                                             settings.effect == combo.effect
-                                        val isLocked = !licenseState.isThemeItemUnlocked(combo.id, combo.isCloudFree)
                                         val isDownloading = combo.id in downloadingThemeIds
-                                        Column(
+                                        val claimState = remember(claimRefreshTick, isActive, isEffectiveVip, combo.id) {
+                                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
+                                            onGetItemClaimState(
+                                                MonetizationKeys.comboThemeKey(combo.id),
+                                                cat,
+                                                isActive
+                                            )
+                                        }
+                                        AdClaimableItemCard(
+                                            title = combo.title,
+                                            subtitle = if (isDownloading) "Applying…" else combo.subtitle,
+                                            claimState = claimState,
+                                            onWatchAdOrApply = { onQuickApplyCombo(combo) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .luminousGlassCard(
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    borderBrush = if (isActive) FlagshipGoldCyanBrush else FlagshipGlassRimSubtle,
-                                                    borderWidth = if (isActive) 1.6.dp else 1.dp,
-                                                    glowColor = RoyalGold,
-                                                    glowElevation = if (isActive) 12.dp else 6.dp,
-                                                    surfaceColor = if (isActive) GlassCardSelected else GlassCardSurface
-                                                )
-                                                .clickable { onQuickApplyCombo(combo) }
-                                                .padding(10.dp),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            MiniKeyboardEffectPreview(
-                                                effect = combo.effect,
-                                                palette = combo.palette,
-                                                keycapStyle = settings.keycapStyle,
-                                                glowIntensity = settings.glowIntensity,
-                                                animationSpeed = settings.animationSpeed,
-                                                timeProvider = timeProvider,
-                                                showKeyBorders = settings.showKeyBorders,
-                                                bannerPresetId = combo.bannerPresetId,
-                                                remoteImageUrl = combo.remoteImageUrl,
-                                                gradientColors = combo.previewColors,
-                                                showTopStrip = false,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(56.dp)
-                                            )
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = if (isLocked) "🔒 ${combo.title}" else combo.title,
-                                                    fontFamily = SpaceGroteskFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = when {
-                                                        isDownloading -> "Applying…"
-                                                        isActive -> "Active ✓"
-                                                        combo.isCloudFree -> "FREE • Tap"
-                                                        else -> "Tap to Apply"
-                                                    },
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 9.5.sp,
-                                                    color = if (isActive) NeonEmerald else NeonCyan,
-                                                    maxLines = 1
+                                                .testTag("combo_card_${combo.id}"),
+                                            previewSlot = {
+                                                MiniKeyboardEffectPreview(
+                                                    effect = combo.effect,
+                                                    palette = combo.palette,
+                                                    keycapStyle = settings.keycapStyle,
+                                                    glowIntensity = settings.glowIntensity,
+                                                    animationSpeed = settings.animationSpeed,
+                                                    timeProvider = timeProvider,
+                                                    showKeyBorders = settings.showKeyBorders,
+                                                    bannerPresetId = combo.bannerPresetId,
+                                                    remoteImageUrl = combo.remoteImageUrl,
+                                                    gradientColors = combo.previewColors,
+                                                    showTopStrip = false,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(56.dp)
                                                 )
                                             }
-                                        }
+                                        )
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -2917,7 +3623,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                             .clip(RoundedCornerShape(999.dp))
                                             .background(if (selected) GlassCardSelected else GlassCardInner)
                                             .border(
-                                                width = if (selected) 1.5.dp else 1.dp,
+                                                width = if (selected) 1.4.dp else 1.dp,
                                                 brush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
                                                 shape = RoundedCornerShape(999.dp)
                                             )
@@ -2937,7 +3643,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                             fontFamily = SpaceGroteskFamily,
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White
+                                            color = if (selected) NeonCyan else TextPrimary
                                         )
                                     }
                                 }
@@ -2950,56 +3656,43 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 ) {
                                     pair.forEach { effect ->
                                         val selected = settings.effect == effect
-                                        val isLocked = !licenseState.isRgbThemesUnlocked && effect.isVipEffect
-                                        Column(
+                                        val claimState = remember(claimRefreshTick, selected, isEffectiveVip, effect) {
+                                            val cat = if (effect == RgbEffect.NORMAL_DEFAULT) {
+                                                SectionCategory.CUSTOM_BACKGROUND
+                                            } else {
+                                                SectionCategory.RGB_EFFECT
+                                            }
+                                            onGetItemClaimState(
+                                                MonetizationKeys.rgbEffectKey(effect),
+                                                cat,
+                                                selected
+                                            )
+                                        }
+                                        AdClaimableItemCard(
+                                            title = effect.shortLabel,
+                                            subtitle = if (effect == RgbEffect.NORMAL_DEFAULT) "Classic Free" else "Ambient RGB",
+                                            claimState = claimState,
+                                            onWatchAdOrApply = { onSelectEffect(effect) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .luminousGlassCard(
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                                                    borderWidth = if (selected) 1.6.dp else 1.dp,
-                                                    glowColor = NeonCyan,
-                                                    glowElevation = if (selected) 12.dp else 6.dp,
-                                                    surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                                                )
-                                                .clickable { onSelectEffect(effect) }
-                                                .padding(10.dp)
                                                 .testTag("quick_effect_${effect.name.lowercase()}"),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            MiniKeyboardEffectPreview(
-                                                effect = effect,
-                                                palette = settings.palette,
-                                                keycapStyle = settings.keycapStyle,
-                                                glowIntensity = settings.glowIntensity,
-                                                animationSpeed = settings.animationSpeed,
-                                                timeProvider = timeProvider,
-                                                showKeyBorders = settings.showKeyBorders,
-                                                forceDefaultBlack = effect == RgbEffect.NORMAL_DEFAULT,
-                                                showTopStrip = false,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(54.dp)
-                                            )
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = if (isLocked) "🔒 ${effect.shortLabel}" else effect.shortLabel,
-                                                    fontFamily = SpaceGroteskFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = if (selected) "Active ✓" else "Ambient RGB",
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 9.5.sp,
-                                                    color = if (selected) NeonEmerald else NeonCyan,
-                                                    maxLines = 1
+                                            previewSlot = {
+                                                MiniKeyboardEffectPreview(
+                                                    effect = effect,
+                                                    palette = settings.palette,
+                                                    keycapStyle = settings.keycapStyle,
+                                                    glowIntensity = settings.glowIntensity,
+                                                    animationSpeed = settings.animationSpeed,
+                                                    timeProvider = timeProvider,
+                                                    showKeyBorders = settings.showKeyBorders,
+                                                    forceDefaultBlack = effect == RgbEffect.NORMAL_DEFAULT,
+                                                    showTopStrip = false,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(54.dp)
                                                 )
                                             }
-                                        }
+                                        )
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -3016,13 +3709,13 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 52.dp)
                                         .luminousGlassCard(
-                                            shape = RoundedCornerShape(14.dp),
+                                            shape = RoundedCornerShape(16.dp),
                                             borderBrush = if (customPhotoTheme.hasCustomGalleryPhoto) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
                                             borderWidth = if (customPhotoTheme.hasCustomGalleryPhoto) 1.5.dp else 1.dp,
                                             glowColor = NeonCyan,
-                                            glowElevation = 8.dp,
+                                            glowElevation = 7.dp,
                                             surfaceColor = if (customPhotoTheme.hasCustomGalleryPhoto) GlassCardSelected else GlassCardSurface
                                         )
                                         .clickable(onClick = onPickGalleryPhoto)
@@ -3031,26 +3724,35 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Filled.AddPhotoAlternate,
-                                        contentDescription = "Pick Gallery Photo",
-                                        tint = NeonCyan,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Column {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(NeonCyanContainer),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.AddPhotoAlternate,
+                                            contentDescription = "Pick Gallery Photo",
+                                            tint = NeonCyan,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
                                         Text(
                                             text = if (customPhotoTheme.hasCustomGalleryPhoto) "Change Photo" else "Pick Gallery Photo",
                                             fontFamily = SpaceGroteskFamily,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.ExtraBold,
-                                            color = Color.White,
+                                            color = TextPrimary,
                                             maxLines = 1
                                         )
                                         Text(
                                             text = "FREE • Works with Touch FX",
                                             fontFamily = JetBrainsMonoFamily,
                                             fontSize = 9.5.sp,
-                                            color = NeonEmerald,
+                                            fontWeight = FontWeight.Bold,
+                                            color = PillIceBlueText,
                                             maxLines = 1
                                         )
                                     }
@@ -3064,51 +3766,33 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 ) {
                                     pair.forEach { preset ->
                                         val selected = customPhotoTheme.presetId == preset.id
-                                        val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
-                                        Column(
+                                        val claimState = remember(claimRefreshTick, selected, isEffectiveVip, preset.id) {
+                                            onGetItemClaimState(
+                                                MonetizationKeys.bannerPresetKey(preset.id),
+                                                MonetizationKeys.bannerPresetCategory(preset.id),
+                                                selected
+                                            )
+                                        }
+                                        AdClaimableItemCard(
+                                            title = preset.title,
+                                            subtitle = "HD Photo",
+                                            claimState = claimState,
+                                            onWatchAdOrApply = { onSelectHdPhoto(preset) },
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .luminousGlassCard(
-                                                    shape = RoundedCornerShape(16.dp),
-                                                    borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                                                    borderWidth = if (selected) 1.6.dp else 1.dp,
-                                                    glowColor = NeonCyan,
-                                                    glowElevation = if (selected) 12.dp else 6.dp,
-                                                    surfaceColor = if (selected) GlassCardSelected else GlassCardSurface
-                                                )
-                                                .clickable { onSelectHdPhoto(preset) }
-                                                .padding(10.dp)
                                                 .testTag("home_photo_${preset.id}"),
-                                            verticalArrangement = Arrangement.spacedBy(7.dp)
-                                        ) {
-                                            MiniKeyboardEffectPreview(
-                                                bannerPresetId = preset.id,
-                                                gradientColors = preset.previewColors,
-                                                showKeyBorders = settings.showKeyBorders,
-                                                showTopStrip = false,
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(54.dp)
-                                            )
-                                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                                Text(
-                                                    text = if (isLocked) "🔒 ${preset.title}" else preset.title,
-                                                    fontFamily = SpaceGroteskFamily,
-                                                    fontSize = 12.5.sp,
-                                                    fontWeight = FontWeight.Bold,
-                                                    color = Color.White,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = if (selected) "Active ✓" else "HD Photo • Touch Ready",
-                                                    fontFamily = JetBrainsMonoFamily,
-                                                    fontSize = 9.5.sp,
-                                                    color = if (selected) NeonEmerald else NeonCyan,
-                                                    maxLines = 1
+                                            previewSlot = {
+                                                MiniKeyboardEffectPreview(
+                                                    bannerPresetId = preset.id,
+                                                    gradientColors = preset.previewColors,
+                                                    showKeyBorders = settings.showKeyBorders,
+                                                    showTopStrip = false,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(54.dp)
                                                 )
                                             }
-                                        }
+                                        )
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -3126,12 +3810,9 @@ private fun HomeSetupAndGuideSection(
     imeStatus: ImeStatus,
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
-    onOpenEasyGuide: () -> Unit,
-    onOpenLanguagesTab: () -> Unit,
     featureTourCoordinates: FeatureTourCoordinates? = null
 ) {
     val strings = LocalAppStrings.current
-    val bodyFont = if (strings.language == AppUiLanguage.BENGALI) NotoSansBengaliFamily else FontFamily.Default
 
     Column(
         modifier = Modifier
@@ -3145,9 +3826,9 @@ private fun HomeSetupAndGuideSection(
             subtitle = if (imeStatus.isEnabled) strings.setupStep1Done else strings.setupStep1Subtitle,
             isComplete = imeStatus.isEnabled,
             completeBadgeText = strings.badgeEnabledShort,
-            completeColor = NeonEmerald,
-            completeContainer = Color(0x520B3829),
-            idleAccent = NeonCyan,
+            completeColor = PillIceBlueText,
+            completeContainer = PillIceBlueBg,
+            idleAccent = PillIceBlueText,
             icon = Icons.Filled.Settings,
             onClick = onOpenImeSettings,
             testTag = "btn_enable_ime",
@@ -3161,9 +3842,9 @@ private fun HomeSetupAndGuideSection(
             subtitle = if (imeStatus.isSelected) strings.setupStep2Done else strings.setupStep2Subtitle,
             isComplete = imeStatus.isSelected,
             completeBadgeText = strings.badgeActiveShort,
-            completeColor = NeonEmerald,
-            completeContainer = Color(0x520B3829),
-            idleAccent = RoyalGold,
+            completeColor = PillIceBlueText,
+            completeContainer = PillIceBlueBg,
+            idleAccent = PillMutedGoldText,
             icon = Icons.Filled.SwapHoriz,
             onClick = onShowImePicker,
             testTag = "btn_select_ime",
@@ -3171,76 +3852,6 @@ private fun HomeSetupAndGuideSection(
                 featureTourCoordinates?.register(FeatureTourTarget.SELECT_KEYBOARD, coords.boundsInRoot())
             }
         )
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(16.dp),
-                    borderBrush = FlagshipCyanMagentaBrush,
-                    borderWidth = 1.2.dp,
-                    glowColor = NeonCyan,
-                    glowElevation = 8.dp
-                )
-                .clickable(onClick = onOpenEasyGuide)
-                .padding(horizontal = 16.dp, vertical = 11.dp)
-                .testTag("btn_bangla_easy_guide"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.HelpOutline,
-                contentDescription = null,
-                tint = NeonCyan,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.btnEasyGuide,
-                fontFamily = bodyFont,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .luminousGlassCard(
-                    shape = RoundedCornerShape(16.dp),
-                    borderBrush = FlagshipGoldAmberBrush,
-                    borderWidth = 1.1.dp,
-                    glowColor = RoyalGold,
-                    glowElevation = 8.dp
-                )
-                .clickable(onClick = onOpenLanguagesTab)
-                .padding(horizontal = 16.dp, vertical = 11.dp)
-                .testTag("btn_setup_manage_languages"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.Center
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Palette,
-                contentDescription = null,
-                tint = RoyalGold,
-                modifier = Modifier.size(18.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = strings.addLanguagesChip,
-                fontFamily = bodyFont,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
     }
 }
 
@@ -3258,52 +3869,62 @@ private fun MinimalistStepCard(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    val bgColor = if (isComplete) completeContainer else GlassCardSurface
-    val cardShape = RoundedCornerShape(16.dp)
-    val borderBrush = when {
-        isComplete -> FlagshipEmeraldCyanBrush
-        idleAccent == RoyalGold -> FlagshipGoldAmberBrush
-        else -> FlagshipCyanMagentaBrush
-    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val bgColor = if (isComplete) completeContainer else RakibNeonThemeTokens.GlassCardTop
+    val cardShape = RoundedCornerShape(18.dp)
+    val isGoldStyle = !isComplete && (idleAccent == RoyalGold || idleAccent == PillMutedGoldText)
+    val borderBrush = rememberNeonBorderBrush(
+        isVipGold = isGoldStyle,
+        minAlpha = 0.65f,
+        maxAlpha = 1.0f,
+        durationMillis = 2000
+    )
     val glowTint = if (isComplete) completeColor else idleAccent
 
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 68.dp)
+            .heightIn(min = 72.dp)
+            .glassPressScale(interactionSource)
             .luminousGlassCard(
                 shape = cardShape,
                 borderBrush = borderBrush,
-                borderWidth = 1.25.dp,
+                borderWidth = 1.5.dp,
                 glowColor = glowTint,
-                glowElevation = 10.dp,
+                glowElevation = 12.dp,
                 surfaceColor = bgColor
             )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 15.dp, vertical = 12.dp)
+            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(13.dp)
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Box(
             modifier = Modifier
-                .size(42.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(44.dp)
+                .shadow(
+                    elevation = 8.dp,
+                    shape = CircleShape,
+                    ambientColor = glowTint.copy(alpha = 0.45f),
+                    spotColor = glowTint.copy(alpha = 0.45f)
+                )
+                .clip(CircleShape)
                 .background(
-                    Brush.linearGradient(
+                    Brush.radialGradient(
                         listOf(
                             glowTint.copy(alpha = 0.28f),
-                            Color(0xFF0E142B).copy(alpha = 0.90f)
+                            RakibNeonThemeTokens.GlassChipBg
                         )
                     )
                 )
-                .border(1.2.dp, borderBrush, RoundedCornerShape(13.dp)),
+                .border(1.3.dp, borderBrush, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = if (isComplete) Icons.Filled.CheckCircle else icon,
-                contentDescription = null,
-                tint = if (isComplete) completeColor else Color.White,
+                contentDescription = title,
+                tint = glowTint,
                 modifier = Modifier.size(21.dp)
             )
         }
@@ -3317,7 +3938,7 @@ private fun MinimalistStepCard(
                 fontFamily = NotoSansBengaliFamily,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White,
+                color = TextPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -3325,7 +3946,7 @@ private fun MinimalistStepCard(
                 text = subtitle,
                 fontFamily = NotoSansBengaliFamily,
                 fontSize = 11.5.sp,
-                color = Color.White.copy(alpha = 0.88f),
+                color = TextSecondary,
                 maxLines = 2
             )
         }
@@ -3334,16 +3955,67 @@ private fun MinimalistStepCard(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(completeColor.copy(alpha = 0.24f))
-                    .border(1.1.dp, FlagshipEmeraldCyanBrush, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .background(PillIceBlueBg)
+                    .border(1.dp, PillIceBlueBorder, RoundedCornerShape(999.dp))
+                    .padding(horizontal = 11.dp, vertical = 6.dp)
             ) {
                 Text(
                     text = completeBadgeText,
                     fontFamily = NotoSansBengaliFamily,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    color = completeColor
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(
+                        if (isGoldStyle) {
+                            Brush.verticalGradient(
+                                listOf(
+                                    ExactReferenceNeonPalette.VipGlassTop,
+                                    ExactReferenceNeonPalette.VipGlassBottom
+                                )
+                            )
+                        } else {
+                            Brush.linearGradient(
+                                listOf(
+                                    ExactReferenceNeonPalette.ActionViolet,
+                                    ExactReferenceNeonPalette.ActionBlue,
+                                    ExactReferenceNeonPalette.ActionCyan
+                                )
+                            )
+                        }
+                    )
+                    .border(
+                        width = if (isGoldStyle) 1.4.dp else 1.dp,
+                        brush = if (isGoldStyle) {
+                            Brush.horizontalGradient(
+                                listOf(
+                                    ExactReferenceNeonPalette.MetallicGoldLight,
+                                    ExactReferenceNeonPalette.MetallicGoldDark,
+                                    ExactReferenceNeonPalette.MetallicGoldLight
+                                )
+                            )
+                        } else {
+                            Brush.horizontalGradient(
+                                listOf(
+                                    Color.White.copy(alpha = 0.45f),
+                                    Color.White.copy(alpha = 0.45f)
+                                )
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowForward,
+                    contentDescription = title,
+                    tint = if (isGoldStyle) ExactReferenceNeonPalette.ChampagneGoldText else ExactReferenceNeonPalette.PureWhiteText,
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
@@ -3354,63 +4026,62 @@ private fun MinimalistStepCard(
 private fun EasyBanglaGuideDialog(
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    Dialog(
         onDismissRequest = onDismiss,
-        containerColor = GlassDialogSurface,
-        titleContentColor = Color.White,
-        textContentColor = Color.White,
-        title = {
-            Text(
-                text = stringResource(R.string.bn_guide_dialog_title),
-                fontFamily = NotoSansBengaliFamily,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-        },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+        properties = DialogProperties(
+            dismissOnBackPress = true,
+            dismissOnClickOutside = true,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            NeonGlassModalCard(
+                title = stringResource(R.string.bn_guide_dialog_title),
+                subtitle = "Quick tips & typing shortcuts",
+                icon = Icons.Rounded.HelpOutline,
+                onDismiss = onDismiss,
+                isVipAccent = false,
+                modifier = Modifier.widthIn(max = 460.dp)
             ) {
-                GuideTipCard(
-                    title = stringResource(R.string.bn_guide_tip_globe_title),
-                    desc = stringResource(R.string.bn_guide_tip_globe_desc)
-                )
-                GuideTipCard(
-                    title = stringResource(R.string.bn_guide_tip_mic_title),
-                    desc = stringResource(R.string.bn_guide_tip_mic_desc)
-                )
-                GuideTipCard(
-                    title = stringResource(R.string.bn_guide_tip_caps_title),
-                    desc = stringResource(R.string.bn_guide_tip_caps_desc)
-                )
-                GuideTipCard(
-                    title = stringResource(R.string.bn_guide_tip_theme_title),
-                    desc = stringResource(R.string.bn_guide_tip_theme_desc)
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = onDismiss,
-                shape = RoundedCornerShape(10.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = Color.White,
-                    contentColor = RoyalBlueDeep
-                )
-            ) {
-                Text(
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 360.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    GuideTipCard(
+                        title = stringResource(R.string.bn_guide_tip_globe_title),
+                        desc = stringResource(R.string.bn_guide_tip_globe_desc)
+                    )
+                    GuideTipCard(
+                        title = stringResource(R.string.bn_guide_tip_mic_title),
+                        desc = stringResource(R.string.bn_guide_tip_mic_desc)
+                    )
+                    GuideTipCard(
+                        title = stringResource(R.string.bn_guide_tip_caps_title),
+                        desc = stringResource(R.string.bn_guide_tip_caps_desc)
+                    )
+                    GuideTipCard(
+                        title = stringResource(R.string.bn_guide_tip_theme_title),
+                        desc = stringResource(R.string.bn_guide_tip_theme_desc)
+                    )
+                }
+                NeonGlassActionButton(
                     text = stringResource(R.string.bn_guide_close),
-                    fontFamily = NotoSansBengaliFamily,
-                    fontWeight = FontWeight.Bold,
-                    color = RoyalBlueDeep
+                    isPrimary = true,
+                    isVipAccent = false,
+                    onClick = onDismiss,
+                    modifier = Modifier.fillMaxWidth()
                 )
             }
         }
-    )
+    }
 }
 
 @Composable
@@ -3422,7 +4093,7 @@ private fun GuideTipCard(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
-            .background(GlassCardSurface)
+            .background(GlassCardInner)
             .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
             .padding(11.dp),
         verticalArrangement = Arrangement.spacedBy(3.dp)
@@ -3432,14 +4103,14 @@ private fun GuideTipCard(
             fontFamily = NotoSansBengaliFamily,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = TextPrimary
         )
         Text(
             text = desc,
             fontFamily = NotoSansBengaliFamily,
             fontSize = 12.sp,
             lineHeight = 18.sp,
-            color = Color.White.copy(alpha = 0.90f)
+            color = TextSecondary
         )
     }
 }
@@ -3447,6 +4118,7 @@ private fun GuideTipCard(
 @Composable
 private fun PlaygroundReadoutCard(
     playgroundText: String,
+    playgroundCursorPos: Int = playgroundText.length,
     activeFontOption: KeyboardFontOption? = null,
     showSystemImeTester: Boolean,
     systemTestText: String,
@@ -3471,10 +4143,11 @@ private fun PlaygroundReadoutCard(
             .fillMaxWidth()
             .luminousGlassCard(
                 shape = RoundedCornerShape(18.dp),
-                borderBrush = FlagshipGlassRimSubtle,
-                borderWidth = 1.2.dp,
-                glowColor = NeonCyan,
-                glowElevation = 10.dp
+                borderBrush = FlagshipVioletCyanBrush,
+                borderWidth = 1.6.dp,
+                glowColor = DeepNeonLuxuryColors.DeepCyan,
+                glowElevation = 10.dp,
+                surfaceColor = DeepNeonLuxuryColors.RichCardTop
             )
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -3492,10 +4165,11 @@ private fun PlaygroundReadoutCard(
             ) {
                 Text(
                     text = playgroundStrings.playgroundTitle,
-                    fontFamily = playgroundBodyFont,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
+                    style = MaterialTheme.typography.labelMedium.copy(
+                        fontFamily = playgroundBodyFont,
+                        fontWeight = FontWeight.ExtraBold,
+                        brush = FlagshipHeroTitleBrush
+                    )
                 )
                 if (playgroundText.isNotEmpty()) {
                     Text(
@@ -3520,7 +4194,7 @@ private fun PlaygroundReadoutCard(
                         Icon(
                             imageVector = Icons.Filled.ContentCopy,
                             contentDescription = stringResource(R.string.clipboard_add_sample),
-                            tint = Color.White,
+                            tint = TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3533,7 +4207,7 @@ private fun PlaygroundReadoutCard(
                             if (showSystemImeTester) GlassCardSelected
                             else GlassCardInner
                         )
-                        .border(1.dp, GlassBorder, RoundedCornerShape(8.dp))
+                        .border(1.dp, if (showSystemImeTester) NeonCyan else GlassBorder, RoundedCornerShape(8.dp))
                         .clickable(onClick = onToggleSystemTester)
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                         .testTag("toggle_system_ime_field"),
@@ -3543,14 +4217,15 @@ private fun PlaygroundReadoutCard(
                     Icon(
                         imageVector = Icons.Filled.Keyboard,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = if (showSystemImeTester) NeonCyan else TextPrimary,
                         modifier = Modifier.size(14.dp)
                     )
                     Text(
                         text = playgroundStrings.playgroundSystemIme,
                         fontFamily = playgroundBodyFont,
                         style = MaterialTheme.typography.labelSmall,
-                        color = Color.White
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (showSystemImeTester) NeonCyan else TextPrimary
                     )
                 }
 
@@ -3564,7 +4239,7 @@ private fun PlaygroundReadoutCard(
                         Icon(
                             imageVector = Icons.Filled.Close,
                             contentDescription = stringResource(R.string.cd_clear_text),
-                            tint = Color.White,
+                            tint = TextPrimary,
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -3608,8 +4283,18 @@ private fun PlaygroundReadoutCard(
                         JetBrainsMonoFamily
                     }
                 }
+                val safeCursor = playgroundCursorPos.coerceIn(0, playgroundText.length)
+                val beforeCursor = playgroundText.substring(0, safeCursor)
+                val afterCursor = playgroundText.substring(safeCursor)
+                val annotatedText = buildAnnotatedString {
+                    append(beforeCursor)
+                    withStyle(SpanStyle(color = NeonCyan.copy(alpha = cursorAlpha))) {
+                        append("▎")
+                    }
+                    append(afterCursor)
+                }
                 Text(
-                    text = playgroundText + "▎",
+                    text = annotatedText,
                     fontFamily = activeFontFamily,
                     fontWeight = if (activeFontOption?.isBoldWeight == true) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if ((activeFontOption?.skewX ?: 0f) < -0.08f) androidx.compose.ui.text.font.FontStyle.Italic else androidx.compose.ui.text.font.FontStyle.Normal,

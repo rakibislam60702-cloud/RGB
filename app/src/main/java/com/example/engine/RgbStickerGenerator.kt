@@ -4,12 +4,16 @@ import android.content.ClipDescription
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.BlurMaskFilter
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ImageDecoder
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -18,6 +22,7 @@ import android.os.Build
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
+import android.util.Log
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputConnection
 import androidx.core.content.FileProvider
@@ -28,7 +33,12 @@ import androidx.core.view.inputmethod.InputContentInfoCompat
 import com.example.R
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
+import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
@@ -237,18 +247,125 @@ enum class RgbStickerStyle(
     )
 }
 
+data class SocialStickerCategory(
+    val id: String,
+    val icon: String,
+    val title: String,
+    val items: List<String>
+)
+
+object SocialStickerCatalog {
+    const val defaultQuickPhrase = "❤️ ভালোবাসা"
+
+    val categories: List<SocialStickerCategory> = listOf(
+        SocialStickerCategory(
+            id = "popular",
+            icon = "🔥",
+            title = "Popular",
+            items = listOf(
+                "❤️ ভালোবাসা",
+                "😂 হা হা",
+                "🔥 আগুন",
+                "🙏 ধন্যবাদ",
+                "😍 অসাধারণ",
+                "🎉 অভিনন্দন",
+                "😢 কষ্ট",
+                "👑 বস",
+                "💯 একদম ঠিক",
+                "💋 উম্মাহ",
+                "Love You ❤️",
+                "Good Night 🌙"
+            )
+        ),
+        SocialStickerCategory(
+            id = "bangla",
+            icon = "🇧🇩",
+            title = "বাংলা",
+            items = listOf(
+                "শুভ সকাল ☀️",
+                "শুভ রাত্রি 🌙",
+                "ভালো থেকো 💚",
+                "কেমন আছো? 😊",
+                "মিস করছি 🥺",
+                "অনেক ভালোবাসা ❤️",
+                "জন্মদিনের শুভেচ্ছা 🎂",
+                "ঈদ মোবারক 🌙",
+                "দারুণ হয়েছে 🔥",
+                "সরি 🙏",
+                "ওকে বস 👍",
+                "চলো আড্ডা দেই ☕"
+            )
+        ),
+        SocialStickerCategory(
+            id = "chat",
+            icon = "💬",
+            title = "Chat",
+            items = listOf(
+                "Love You ❤️",
+                "Miss You 🥺",
+                "Thank You 🙏",
+                "Congrats 🎉",
+                "Good Morning ☀️",
+                "Good Night 🌙",
+                "Happy Birthday 🎂",
+                "LOL 😂",
+                "OMG 😱",
+                "On My Way 🚗",
+                "Best Friends 🤝",
+                "Wait Please ⏳"
+            )
+        ),
+        SocialStickerCategory(
+            id = "emoji",
+            icon = "😍",
+            title = "Emoji",
+            items = listOf(
+                "❤️‍🔥",
+                "😂🤣",
+                "🥹🫶",
+                "🔥💯",
+                "🥳🎉",
+                "😍✨",
+                "👑⚡",
+                "🙏💐",
+                "😭💔",
+                "😎🔥",
+                "💋❤️",
+                "🫶✨"
+            )
+        )
+    )
+}
+
 /**
- * Generates high-resolution box-free transparent or framed RGB neon text stickers as
- * lossless WebP / PNG inside `cacheDir/stickers/` and commits them directly to WhatsApp,
- * Messenger, Telegram, Instagram, etc. via `InputConnectionCompat.commitContent()`
- * (with an `ACTION_SEND` fallback when an editor does not declare sticker MIME support).
+ * Loads the 50 bundled 3D cartoon stickers (`assets/stickers/sticker-001.png`..`sticker-050.png`),
+ * manages user-imported custom gallery stickers, and renders box-free/framed RGB neon text stickers,
+ * committing them directly to WhatsApp, Messenger, Telegram, Instagram, etc. via
+ * `InputConnectionCompat.commitContent()` (with an `ACTION_SEND` share-sheet fallback).
  */
 object RgbStickerGenerator {
 
+    private const val TAG = "RgbStickerGenerator"
     private const val STICKER_DIR = "stickers"
+    private const val CUSTOM_STICKER_DIR = "custom_stickers"
     private const val MAX_CACHED_STICKERS = 12
+    private const val MAX_CUSTOM_STICKERS = 60
     private const val STICKER_WIDTH = 512
     private const val STICKER_HEIGHT = 512
+    private const val THUMBNAIL_SIZE = 240
+    private const val PREFS_CUSTOM_STICKERS = "rakib_custom_stickers_prefs"
+    private const val KEY_JUST_ADDED_MS = "custom_sticker_just_added_ms"
+
+    private val thumbnailCache = android.util.LruCache<String, Bitmap>(80)
+
+    private val _customStickersVersion = MutableStateFlow(0)
+    val customStickersVersion: StateFlow<Int> = _customStickersVersion.asStateFlow()
+
+    data class CustomStickerEntry(
+        val id: String,
+        val file: File,
+        val createdAtMs: Long
+    )
 
     data class StickerArtifact(
         val file: File,
@@ -256,8 +373,299 @@ object RgbStickerGenerator {
         val bitmap: Bitmap,
         val phrase: String,
         val style: RgbStickerStyle,
-        val mimeType: String = "image/png"
+        val mimeType: String = "image/png",
+        val premiumStickerId: String? = null,
+        val subtitleLabel: String? = null,
+        val isCustomGalleryImage: Boolean = false
     )
+
+    fun listCustomStickers(context: Context): List<CustomStickerEntry> {
+        val dir = File(context.filesDir, CUSTOM_STICKER_DIR)
+        if (!dir.exists() || !dir.isDirectory) return emptyList()
+        return dir.listFiles()
+            ?.filter { it.isFile && it.length() > 0L && (it.name.endsWith(".png", true) || it.name.endsWith(".webp", true)) }
+            ?.sortedByDescending { it.lastModified() }
+            ?.map { file ->
+                CustomStickerEntry(
+                    id = file.nameWithoutExtension,
+                    file = file,
+                    createdAtMs = file.lastModified()
+                )
+            }
+            .orEmpty()
+    }
+
+    fun markCustomStickerJustAdded(context: Context) {
+        context.getSharedPreferences(PREFS_CUSTOM_STICKERS, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_JUST_ADDED_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun consumeCustomStickerJustAdded(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_CUSTOM_STICKERS, Context.MODE_PRIVATE)
+        val ts = prefs.getLong(KEY_JUST_ADDED_MS, 0L)
+        if (ts <= 0L) return false
+        prefs.edit().remove(KEY_JUST_ADDED_MS).apply()
+        return (System.currentTimeMillis() - ts) in 0L..120_000L
+    }
+
+    fun importCustomStickerFromUri(context: Context, uri: Uri): CustomStickerEntry? {
+        return runCatching {
+            val decoded = decodeScaledBitmapFromUri(context, uri, STICKER_WIDTH) ?: return@runCatching null
+            val normalized = normalizeToStickerCanvas(decoded, STICKER_WIDTH)
+            if (normalized !== decoded && !decoded.isRecycled) {
+                decoded.recycle()
+            }
+
+            val dir = File(context.filesDir, CUSTOM_STICKER_DIR).apply {
+                if (!exists()) mkdirs()
+            }
+            pruneOldCustomStickers(dir)
+
+            val id = "custom_${System.currentTimeMillis()}"
+            val outFile = File(dir, "$id.png")
+            FileOutputStream(outFile).use { fos ->
+                normalized.compress(Bitmap.CompressFormat.PNG, 100, fos)
+                fos.flush()
+            }
+            if (!normalized.isRecycled) {
+                normalized.recycle()
+            }
+            _customStickersVersion.value = _customStickersVersion.value + 1
+            CustomStickerEntry(
+                id = id,
+                file = outFile,
+                createdAtMs = outFile.lastModified()
+            )
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to import custom sticker from gallery URI", err)
+        }.getOrNull()
+    }
+
+    fun deleteCustomSticker(context: Context, entry: CustomStickerEntry): Boolean {
+        val deleted = runCatching { entry.file.delete() }.getOrDefault(false)
+        synchronized(thumbnailCache) {
+            thumbnailCache.remove("custom|${entry.id}|${entry.createdAtMs}")
+        }
+        if (deleted) {
+            _customStickersVersion.value = _customStickersVersion.value + 1
+        }
+        return deleted
+    }
+
+    fun getCustomStickerThumbnail(context: Context, entry: CustomStickerEntry): Bitmap? {
+        if (!entry.file.exists()) return null
+        val cacheKey = "custom|${entry.id}|${entry.createdAtMs}"
+        synchronized(thumbnailCache) {
+            thumbnailCache.get(cacheKey)?.let { cached ->
+                if (!cached.isRecycled) return cached
+            }
+        }
+        val decoded = runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(entry.file.absolutePath, boundsOpts)
+            val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, THUMBNAIL_SIZE)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = BitmapFactory.decodeFile(entry.file.absolutePath, decodeOpts) ?: return@runCatching null
+            if (raw.width > THUMBNAIL_SIZE || raw.height > THUMBNAIL_SIZE) {
+                val scale = THUMBNAIL_SIZE.toFloat() / max(raw.width, raw.height).coerceAtLeast(1)
+                val targetW = (raw.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (raw.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                if (scaled !== raw && !raw.isRecycled) raw.recycle()
+                scaled
+            } else {
+                raw
+            }
+        }.getOrNull() ?: return null
+
+        synchronized(thumbnailCache) {
+            thumbnailCache.put(cacheKey, decoded)
+        }
+        return decoded
+    }
+
+    fun generateCustomImageSticker(
+        context: Context,
+        entry: CustomStickerEntry,
+        editorInfo: EditorInfo? = null
+    ): StickerArtifact? {
+        if (!entry.file.exists()) return null
+        val bitmap = runCatching {
+            BitmapFactory.decodeFile(
+                entry.file.absolutePath,
+                BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+            )
+        }.getOrNull() ?: return null
+        return saveAndBuildArtifact(
+            context = context,
+            bitmap = bitmap,
+            phrase = "Custom Sticker",
+            style = RgbStickerStyle.TEXT_ONLY_TRANSPARENT,
+            filePrefix = entry.id,
+            editorInfo = editorInfo,
+            isCustomGalleryImage = true
+        )
+    }
+
+    private fun decodeScaledBitmapFromUri(context: Context, uri: Uri, maxDim: Int): Bitmap? {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val source = ImageDecoder.createSource(context.contentResolver, uri)
+            return ImageDecoder.decodeBitmap(source) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val w = info.size.width.coerceAtLeast(1)
+                val h = info.size.height.coerceAtLeast(1)
+                val largest = max(w, h)
+                if (largest > maxDim) {
+                    val scale = maxDim.toFloat() / largest.toFloat()
+                    decoder.setTargetSize(
+                        (w * scale).roundToInt().coerceAtLeast(1),
+                        (h * scale).roundToInt().coerceAtLeast(1)
+                    )
+                }
+            }
+        }
+
+        val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, boundsOpts)
+        }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return null
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, maxDim)
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+        }
+        return context.contentResolver.openInputStream(uri)?.use { stream ->
+            BitmapFactory.decodeStream(stream, null, decodeOpts)
+        }
+    }
+
+    private fun computeInSampleSize(width: Int, height: Int, reqMaxDim: Int): Int {
+        var inSampleSize = 1
+        val largest = max(width, height)
+        if (largest > reqMaxDim) {
+            while ((largest / inSampleSize) > reqMaxDim * 2) {
+                inSampleSize *= 2
+            }
+        }
+        return inSampleSize.coerceAtLeast(1)
+    }
+
+    private fun normalizeToStickerCanvas(source: Bitmap, targetSize: Int): Bitmap {
+        val canvasBitmap = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.ARGB_8888)
+        canvasBitmap.eraseColor(Color.TRANSPARENT)
+        val canvas = Canvas(canvasBitmap)
+
+        val srcW = source.width.coerceAtLeast(1)
+        val srcH = source.height.coerceAtLeast(1)
+        val margin = if (source.hasAlpha()) 12f else 22f
+        val maxContentSpan = (targetSize - margin * 2f).coerceAtLeast(64f)
+        val scale = maxContentSpan / max(srcW, srcH).toFloat()
+        val drawW = srcW * scale
+        val drawH = srcH * scale
+        val left = (targetSize - drawW) / 2f
+        val top = (targetSize - drawH) / 2f
+        val destRect = RectF(left, top, left + drawW, top + drawH)
+
+        if (!source.hasAlpha()) {
+            val corner = (minOf(drawW, drawH) * 0.14f).coerceIn(22f, 44f)
+            val saveLayer = canvas.saveLayer(destRect, null)
+            val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.WHITE }
+            canvas.drawRoundRect(destRect, corner, corner, maskPaint)
+            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+                xfermode = PorterDuffXfermode(PorterDuff.Mode.SRC_IN)
+            }
+            canvas.drawBitmap(source, null, destRect, imgPaint)
+            canvas.restoreToCount(saveLayer)
+        } else {
+            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+            canvas.drawBitmap(source, null, destRect, imgPaint)
+        }
+        return canvasBitmap
+    }
+
+    private fun pruneOldCustomStickers(dir: File) {
+        val files = dir.listFiles()?.sortedByDescending { it.lastModified() } ?: return
+        if (files.size >= MAX_CUSTOM_STICKERS) {
+            files.drop(MAX_CUSTOM_STICKERS - 1).forEach { runCatching { it.delete() } }
+        }
+    }
+
+    fun getPremiumStickerThumbnail(context: Context, item: PremiumStickerItem): Bitmap? {
+        val cacheKey = "premium|${item.id}"
+        synchronized(thumbnailCache) {
+            thumbnailCache.get(cacheKey)?.let { cached ->
+                if (!cached.isRecycled) return cached
+            }
+        }
+        val decoded = runCatching {
+            val boundsOpts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            context.assets.open(item.assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream, null, boundsOpts)
+            }
+            val sample = computeInSampleSize(boundsOpts.outWidth, boundsOpts.outHeight, THUMBNAIL_SIZE)
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val raw = context.assets.open(item.assetPath).use { stream ->
+                BitmapFactory.decodeStream(stream, null, decodeOpts)
+            } ?: return@runCatching null
+            if (raw.width > THUMBNAIL_SIZE || raw.height > THUMBNAIL_SIZE) {
+                val scale = THUMBNAIL_SIZE.toFloat() / max(raw.width, raw.height).coerceAtLeast(1)
+                val targetW = (raw.width * scale).roundToInt().coerceAtLeast(1)
+                val targetH = (raw.height * scale).roundToInt().coerceAtLeast(1)
+                val scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true)
+                if (scaled !== raw && !raw.isRecycled) raw.recycle()
+                scaled
+            } else {
+                raw
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load premium sticker thumbnail ${item.assetPath}", err)
+        }.getOrNull() ?: return null
+
+        synchronized(thumbnailCache) {
+            thumbnailCache.put(cacheKey, decoded)
+        }
+        return decoded
+    }
+
+    fun getPremiumStickerPreviewBitmap(context: Context, item: PremiumStickerItem): Bitmap? {
+        return runCatching {
+            context.assets.open(item.assetPath).use { stream ->
+                BitmapFactory.decodeStream(
+                    stream,
+                    null,
+                    BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.ARGB_8888 }
+                )
+            }
+        }.onFailure { err ->
+            Log.w(TAG, "Failed to load premium sticker preview ${item.assetPath}", err)
+        }.getOrNull()
+    }
+
+    fun generatePremiumAssetSticker(
+        context: Context,
+        item: PremiumStickerItem,
+        editorInfo: EditorInfo? = null
+    ): StickerArtifact? {
+        val bitmap = getPremiumStickerPreviewBitmap(context, item) ?: return null
+        return saveAndBuildArtifact(
+            context = context,
+            bitmap = bitmap,
+            phrase = item.title,
+            style = RgbStickerStyle.TEXT_ONLY_TRANSPARENT,
+            filePrefix = item.id,
+            editorInfo = editorInfo,
+            premiumStickerId = item.id,
+            subtitleLabel = "${item.category.badge} ${item.category.title} • ${item.outfitDescription}"
+        )
+    }
 
     fun generateSticker(
         context: Context,
@@ -269,6 +677,27 @@ object RgbStickerGenerator {
         if (phrase.isEmpty()) return null
 
         val bitmap = renderStickerBitmap(context, phrase, style)
+        return saveAndBuildArtifact(
+            context = context,
+            bitmap = bitmap,
+            phrase = phrase,
+            style = style,
+            filePrefix = "rgb_sticker_${style.id}",
+            editorInfo = editorInfo
+        )
+    }
+
+    private fun saveAndBuildArtifact(
+        context: Context,
+        bitmap: Bitmap,
+        phrase: String,
+        style: RgbStickerStyle,
+        filePrefix: String,
+        editorInfo: EditorInfo?,
+        premiumStickerId: String? = null,
+        subtitleLabel: String? = null,
+        isCustomGalleryImage: Boolean = false
+    ): StickerArtifact? {
         val stickersDir = File(context.cacheDir, STICKER_DIR).apply {
             if (!exists()) mkdirs()
         }
@@ -278,7 +707,7 @@ object RgbStickerGenerator {
         val preferWebp = shouldUseWebp(editorInfo)
         val ext = if (preferWebp) "webp" else "png"
         val mimeType = if (preferWebp) "image/webp" else "image/png"
-        val outFile = File(stickersDir, "rgb_sticker_${style.id}_${System.currentTimeMillis()}.$ext")
+        val outFile = File(stickersDir, "${filePrefix}_${System.currentTimeMillis()}.$ext")
 
         val saved = runCatching {
             FileOutputStream(outFile).use { fos ->
@@ -317,7 +746,10 @@ object RgbStickerGenerator {
             bitmap = bitmap,
             phrase = phrase,
             style = style,
-            mimeType = mimeType
+            mimeType = mimeType,
+            premiumStickerId = premiumStickerId,
+            subtitleLabel = subtitleLabel,
+            isCustomGalleryImage = isCustomGalleryImage
         )
     }
 
@@ -400,7 +832,7 @@ object RgbStickerGenerator {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
-        val chooser = Intent.createChooser(shareIntent, "Send RGB Neon Sticker").apply {
+        val chooser = Intent.createChooser(shareIntent, "Send 3D Sticker").apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         runCatching { context.startActivity(chooser) }
@@ -419,8 +851,6 @@ object RgbStickerGenerator {
             ResourcesCompat.getFont(context, R.font.noto_sans_bengali)
         }.getOrNull() ?: Typeface.DEFAULT_BOLD
 
-        // #1 Default Box-Free Transparent RGB Text Sticker (শুধুমাত্র রঙিন লেখা):
-        // 100% transparent background (Color.TRANSPARENT) — ZERO box, ZERO frame, ZERO dark backdrop!
         if (style.isTransparentTextOnly) {
             renderBoxFreeTransparentRgbText(canvas, phrase, typeface, style)
             return bitmap
@@ -465,7 +895,6 @@ object RgbStickerGenerator {
             Shader.TileMode.CLAMP
         )
 
-        // 1. Wide ambient outer RGB neon halo
         val outerGlowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.STROKE
             strokeWidth = 20f
@@ -474,7 +903,6 @@ object RgbStickerGenerator {
         }
         canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, outerGlowPaint)
 
-        // 2. Frosted dark glass card fill styled for this theme
         val cardFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.FILL
             shader = LinearGradient(
@@ -489,7 +917,6 @@ object RgbStickerGenerator {
         }
         canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, cardFillPaint)
 
-        // 3. Style-specific decorative backdrop inside clipped glass card
         canvas.save()
         val clipPath = Path().apply {
             addRoundRect(cardRect, cornerRadius, cornerRadius, Path.Direction.CW)
@@ -497,7 +924,6 @@ object RgbStickerGenerator {
         canvas.clipPath(clipPath)
         drawStyleBackdropArt(canvas, cardRect, style)
 
-        // Top glass specular sheen
         val glassSheenRect = RectF(
             cardRect.left + 8f,
             cardRect.top + 8f,
@@ -519,7 +945,6 @@ object RgbStickerGenerator {
         canvas.drawRoundRect(glassSheenRect, cornerRadius - 6f, cornerRadius - 6f, sheenPaint)
         canvas.restore()
 
-        // 4. Crisp glowing RGB neon border stroke
         val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             this.style = Paint.Style.STROKE
             strokeWidth = 7f
@@ -527,7 +952,6 @@ object RgbStickerGenerator {
         }
         canvas.drawRoundRect(cardRect, cornerRadius, cornerRadius, borderPaint)
 
-        // Optional luxury double inner hairline for Royal Gold & Matrix Pulse
         if (style == RgbStickerStyle.ROYAL_GOLD || style == RgbStickerStyle.MATRIX_PULSE) {
             val innerRect = RectF(
                 cardRect.left + 12f,
@@ -544,7 +968,6 @@ object RgbStickerGenerator {
             canvas.drawRoundRect(innerRect, (cornerRadius - 8f).coerceAtLeast(10f), (cornerRadius - 8f).coerceAtLeast(10f), innerStroke)
         }
 
-        // 5. Corner sparkle / theme accents
         val sparklePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 23f
             color = style.accentPrimary
@@ -555,7 +978,6 @@ object RgbStickerGenerator {
         sparklePaint.color = style.accentSecondary
         canvas.drawText(style.accentSymbol, cardRect.right - 32f, cardRect.bottom - 20f, sparklePaint)
 
-        // 6. Glowing neon gradient phrase text centered inside card
         val textOriginX = cardRect.left + (cardRect.width() - maxTextWidth) / 2f
         val textOriginY = cardRect.centerY() - textLayout.height / 2f - 4f
 
@@ -583,7 +1005,6 @@ object RgbStickerGenerator {
         gradientLayout.draw(canvas)
         canvas.restore()
 
-        // 7. Signature "RAKIB OFFICIAL" neon footer inside card
         val brandPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             textSize = 14.5f
             this.typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
@@ -597,10 +1018,12 @@ object RgbStickerGenerator {
         return bitmap
     }
 
-    /**
-     * Renders ONLY crisp, glowing multi-color RGB neon text on a 100% transparent canvas.
-     * No border box, no frame, no dark rectangle — floats cleanly over any chat wallpaper!
-     */
+    private fun isEmojiOnlyPhrase(phrase: String): Boolean {
+        return phrase.none { ch ->
+            Character.isLetterOrDigit(ch) || ch in '\u0980'..'\u09FF' || ch in '\u0900'..'\u097F'
+        }
+    }
+
     private fun renderBoxFreeTransparentRgbText(
         canvas: Canvas,
         phrase: String,
@@ -609,13 +1032,14 @@ object RgbStickerGenerator {
     ) {
         val horizontalMargin = 28
         val maxTextWidth = (STICKER_WIDTH - horizontalMargin * 2).coerceAtLeast(220)
+        val emojiOnly = isEmojiOnlyPhrase(phrase)
 
         val basePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             this.typeface = Typeface.create(typeface, Typeface.BOLD)
             color = Color.WHITE
         }
 
-        val chosenSize = pickOptimalTextSize(phrase, basePaint, maxTextWidth, isTransparent = true)
+        val chosenSize = pickOptimalTextSize(phrase, basePaint, maxTextWidth, isTransparent = true, emojiOnly = emojiOnly)
         basePaint.textSize = chosenSize
         val measureLayout = buildCenteredLayout(phrase, basePaint, maxTextWidth)
 
@@ -635,33 +1059,40 @@ object RgbStickerGenerator {
         canvas.save()
         canvas.translate(originX, originY)
 
-        // Layer 1: Wide multi-color RGB outer neon glow floating freely in transparent space
-        val outerGlowPaint = TextPaint(basePaint).apply {
-            this.style = Paint.Style.FILL_AND_STROKE
-            strokeWidth = (chosenSize * 0.14f).coerceIn(5f, 12f)
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            shader = rgbShader
-            alpha = 215
-            maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
-        }
-        buildCenteredLayout(phrase, outerGlowPaint, maxTextWidth).draw(canvas)
+        if (!emojiOnly) {
+            val outerGlowPaint = TextPaint(basePaint).apply {
+                this.style = Paint.Style.FILL_AND_STROKE
+                strokeWidth = (chosenSize * 0.14f).coerceIn(5f, 12f)
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+                shader = rgbShader
+                alpha = 215
+                maskFilter = BlurMaskFilter(18f, BlurMaskFilter.Blur.NORMAL)
+            }
+            buildCenteredLayout(phrase, outerGlowPaint, maxTextWidth).draw(canvas)
 
-        // Layer 2: Tight crisp dark edge stroke directly on letter contours for legibility on light & dark chat themes
-        val contourPaint = TextPaint(basePaint).apply {
-            this.style = Paint.Style.STROKE
-            strokeWidth = (chosenSize * 0.10f).coerceIn(4f, 8.5f)
-            strokeJoin = Paint.Join.ROUND
-            strokeCap = Paint.Cap.ROUND
-            shader = null
-            color = Color.parseColor("#E6090B14")
+            val contourPaint = TextPaint(basePaint).apply {
+                this.style = Paint.Style.STROKE
+                strokeWidth = (chosenSize * 0.10f).coerceIn(4f, 8.5f)
+                strokeJoin = Paint.Join.ROUND
+                strokeCap = Paint.Cap.ROUND
+                shader = null
+                color = Color.parseColor("#E6090B14")
+            }
+            buildCenteredLayout(phrase, contourPaint, maxTextWidth).draw(canvas)
+        } else {
+            val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                this.style = Paint.Style.FILL
+                color = style.haloColor
+                alpha = 110
+                maskFilter = BlurMaskFilter(34f, BlurMaskFilter.Blur.NORMAL)
+            }
+            canvas.drawCircle(maxTextWidth / 2f, measureLayout.height / 2f, chosenSize * 0.65f, auraPaint)
         }
-        buildCenteredLayout(phrase, contourPaint, maxTextWidth).draw(canvas)
 
-        // Layer 3: Razor-sharp vibrant multi-color RGB neon gradient fill
         val fillPaint = TextPaint(basePaint).apply {
             this.style = Paint.Style.FILL
-            shader = rgbShader
+            shader = if (emojiOnly) null else rgbShader
         }
         buildCenteredLayout(phrase, fillPaint, maxTextWidth).draw(canvas)
 
@@ -753,12 +1184,13 @@ object RgbStickerGenerator {
         phrase: String,
         paint: TextPaint,
         maxWidth: Int,
-        isTransparent: Boolean
+        isTransparent: Boolean,
+        emojiOnly: Boolean = false
     ): Float {
-        val candidates = if (isTransparent) {
-            floatArrayOf(92f, 80f, 70f, 62f, 54f, 46f, 38f, 32f)
-        } else {
-            floatArrayOf(68f, 60f, 52f, 46f, 40f, 34f, 29f)
+        val candidates = when {
+            emojiOnly && isTransparent -> floatArrayOf(156f, 136f, 118f, 96f, 80f, 64f)
+            isTransparent -> floatArrayOf(92f, 80f, 70f, 62f, 54f, 46f, 38f, 32f)
+            else -> floatArrayOf(68f, 60f, 52f, 46f, 40f, 34f, 29f)
         }
         val maxHeight = if (isTransparent) 380 else 270
         for (size in candidates) {

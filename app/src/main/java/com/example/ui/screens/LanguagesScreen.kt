@@ -39,6 +39,8 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,26 +54,50 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.graphics.Brush
 import com.example.R
+import com.example.data.FirebaseAppRules
+import com.example.data.ItemClaimState
 import com.example.data.LicenseUiState
+import com.example.data.MonetizationKeys
+import com.example.data.RemoteAdminConfig
+import com.example.data.SectionCategory
 import com.example.model.LanguageCatalog
 import com.example.model.LanguagePackUiState
-import com.example.ui.components.BanglishCountdownTimerBar
+import com.example.ui.components.AdClaimableItemCard
+import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.defaultItemClaimState
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipEmeraldCyanBrush
 import com.example.ui.theme.FlagshipGlassRimSubtle
 import com.example.ui.theme.FlagshipGoldAmberBrush
+import com.example.ui.theme.GlassBorder
+import com.example.ui.theme.GlassBorderStrong
+import com.example.ui.theme.GlassCardInner
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonAmberContainer
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonEmeraldContainer
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.ObsidianBorder
-import com.example.ui.theme.ObsidianCanvas
 import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
+import com.example.ui.theme.OnNeonCyan
+import com.example.ui.theme.ActionLavenderBorder
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.PillMutedGoldBg
+import com.example.ui.theme.PillMutedGoldBorder
+import com.example.ui.theme.PillMutedGoldText
+import com.example.ui.theme.PillVioletBg
+import com.example.ui.theme.PillVioletBorder
+import com.example.ui.theme.PillVioletText
 import com.example.ui.theme.RoyalGold
+import com.example.ui.theme.RoyalIndigoActionButton
+import com.example.ui.theme.FlagshipHeroTitleBrush
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
@@ -86,10 +112,26 @@ fun LanguagesScreen(
     onToggleEnabled: (String, Boolean) -> Unit,
     onSelectLanguage: (String) -> Unit,
     onOpenUnlockScreen: () -> Unit,
-    onOpenBanglishVip: () -> Unit = onOpenUnlockScreen,
+    onShowVipRequiredPrompt: () -> Unit = onOpenUnlockScreen,
     onDeletePack: (String) -> Unit,
+    isEffectiveVip: Boolean = false,
+    appRules: FirebaseAppRules = FirebaseAppRules(),
+    claimRefreshTick: Int = 0,
+    isBanglishUnlocked: Boolean = false,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
+        defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
+    },
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
+    onPreloadRewardedAd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
+    val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
+    val resolvedBanglishUnlocked = isBanglishUnlocked || resolvedVip || licenseState.isBanglishUnlocked
+
+    LaunchedEffect(Unit) {
+        onPreloadRewardedAd()
+    }
+
     val enabledPacks = languagePacks.filter { it.isEnabled }
     val downloadedBytes = languagePacks.filter { !it.catalog.isBuiltIn && it.isDownloaded }
         .sumOf { it.fileSizeBytes }
@@ -112,8 +154,7 @@ fun LanguagesScreen(
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = stringResource(R.string.languages_header),
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = TextPrimary
+                    style = MaterialTheme.typography.headlineMedium.copy(brush = FlagshipHeroTitleBrush)
                 )
                 Text(
                     text = stringResource(R.string.languages_subtitle),
@@ -121,6 +162,12 @@ fun LanguagesScreen(
                     color = TextSecondary
                 )
             }
+
+            VipOfferOrActiveBanner(
+                isVip = resolvedVip,
+                rules = appRules,
+                onUpgradeClick = onOpenUnlockScreen
+            )
 
             // Active Globe Key Cycle Card + Local JSON Storage Readout
             Column(
@@ -148,22 +195,22 @@ fun LanguagesScreen(
                         Icon(
                             imageVector = Icons.Filled.Language,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = NeonCyan,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
                             text = stringResource(R.string.section_active_languages),
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = TextPrimary
                         )
                     }
 
                     Row(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
-                            .background(ObsidianCanvas)
-                            .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                            .background(GlassCardInner)
+                            .border(1.dp, GlassBorder, RoundedCornerShape(999.dp))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -171,7 +218,7 @@ fun LanguagesScreen(
                         Icon(
                             imageVector = Icons.Filled.Storage,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = NeonCyan,
                             modifier = Modifier.size(13.dp)
                         )
                         Text(
@@ -183,7 +230,7 @@ fun LanguagesScreen(
                             },
                             fontFamily = JetBrainsMonoFamily,
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White
+                            color = TextPrimary
                         )
                     }
                 }
@@ -193,7 +240,7 @@ fun LanguagesScreen(
                     contentPadding = PaddingValues(end = 4.dp)
                 ) {
                     items(enabledPacks, key = { it.catalog.id }) { pack ->
-                        val isVipLocked = pack.catalog.isVipOnly && !licenseState.isBanglishUnlocked
+                        val isVipLocked = pack.catalog.isVipOnly && !resolvedBanglishUnlocked
                         val isSelected = pack.isActive && !isVipLocked
                         Row(
                             modifier = Modifier
@@ -213,7 +260,12 @@ fun LanguagesScreen(
                                 )
                                 .clickable {
                                     if (isVipLocked) {
-                                        if (pack.catalog.isVipOnly) onOpenBanglishVip() else onOpenUnlockScreen()
+                                        onClaimAndApply(
+                                            MonetizationKeys.BANGLISH_ITEM_ID,
+                                            SectionCategory.ROMANCE_BENGALI
+                                        ) {
+                                            onSelectLanguage(pack.catalog.id)
+                                        }
                                     } else {
                                         onSelectLanguage(pack.catalog.id)
                                     }
@@ -263,22 +315,79 @@ fun LanguagesScreen(
             }
 
             // Built-in Cards (English + Indian Banglish BN-EN)
-            val banglishPriceMeta = licenseState.adminConfig.formattedBanglishPriceBn()
+            val vipPriceMeta = RemoteAdminConfig.formatPlanBadgeEn(
+                licenseState.adminConfig.vipPrice,
+                licenseState.adminConfig.vipDurationDays
+            )
             languagePacks.filter { it.catalog.isBuiltIn }.forEach { builtInPack ->
-                val isVipLocked = builtInPack.catalog.isVipOnly && !licenseState.isBanglishUnlocked
-                LanguagePackCard(
-                    state = builtInPack,
-                    licenseState = licenseState,
-                    isVipLocked = isVipLocked,
-                    vipPriceLabel = banglishPriceMeta,
-                    onDownloadAndEnable = {},
-                    onToggleEnabled = {},
-                    onSelectLanguage = {
-                        if (isVipLocked) onOpenBanglishVip() else onSelectLanguage(builtInPack.catalog.id)
-                    },
-                    onOpenBanglishVip = onOpenBanglishVip,
-                    onDeletePack = {}
-                )
+                if (builtInPack.catalog.isVipOnly) {
+                    val claimState = remember(claimRefreshTick, builtInPack.isActive, resolvedVip) {
+                        onGetItemClaimState(
+                            MonetizationKeys.BANGLISH_ITEM_ID,
+                            SectionCategory.ROMANCE_BENGALI,
+                            builtInPack.isActive
+                        )
+                    }
+                    AdClaimableItemCard(
+                        title = "${builtInPack.catalog.englishName} (${builtInPack.catalog.nativeName})",
+                        subtitle = builtInPack.catalog.layoutSummary,
+                        claimState = claimState,
+                        onWatchAdOrApply = {
+                            if (claimState.isUnlocked) {
+                                onSelectLanguage(builtInPack.catalog.id)
+                            } else {
+                                onClaimAndApply(
+                                    MonetizationKeys.BANGLISH_ITEM_ID,
+                                    SectionCategory.ROMANCE_BENGALI
+                                ) {
+                                    onSelectLanguage(builtInPack.catalog.id)
+                                }
+                            }
+                        },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("language_pack_card_${builtInPack.catalog.id}"),
+                        previewSlot = {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(GlassCardInner)
+                                    .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = builtInPack.catalog.shortBadge,
+                                    fontFamily = JetBrainsMonoFamily,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = NeonAmber
+                                )
+                                Text(
+                                    text = builtInPack.catalog.scriptPreview,
+                                    fontFamily = NotoSansBengaliFamily,
+                                    fontSize = 13.sp,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    )
+                } else {
+                    LanguagePackCard(
+                        state = builtInPack,
+                        isVipLocked = false,
+                        vipPriceLabel = vipPriceMeta,
+                        onDownloadAndEnable = {},
+                        onToggleEnabled = {},
+                        onSelectLanguage = { onSelectLanguage(builtInPack.catalog.id) },
+                        onDeletePack = {}
+                    )
+                }
             }
 
             // Downloadable Dynamic JSON Packs Section (Bengali, Hindi, Arabic, Urdu)
@@ -286,18 +395,25 @@ fun LanguagesScreen(
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 languagePacks.filter { !it.catalog.isBuiltIn }.forEach { pack ->
-                    val isVipLocked = pack.catalog.isVipOnly && !licenseState.isBanglishUnlocked
+                    val isVipLocked = pack.catalog.isVipOnly && !resolvedBanglishUnlocked
                     LanguagePackCard(
                         state = pack,
-                        licenseState = licenseState,
                         isVipLocked = isVipLocked,
-                        vipPriceLabel = banglishPriceMeta,
+                        vipPriceLabel = vipPriceMeta,
                         onDownloadAndEnable = { onDownloadAndEnable(pack.catalog.id) },
                         onToggleEnabled = { enabled -> onToggleEnabled(pack.catalog.id, enabled) },
                         onSelectLanguage = {
-                            if (isVipLocked) onOpenBanglishVip() else onSelectLanguage(pack.catalog.id)
+                            if (isVipLocked) {
+                                onClaimAndApply(
+                                    MonetizationKeys.BANGLISH_ITEM_ID,
+                                    SectionCategory.ROMANCE_BENGALI
+                                ) {
+                                    onSelectLanguage(pack.catalog.id)
+                                }
+                            } else {
+                                onSelectLanguage(pack.catalog.id)
+                            }
                         },
-                        onOpenBanglishVip = onOpenBanglishVip,
                         onDeletePack = { onDeletePack(pack.catalog.id) }
                     )
                 }
@@ -311,17 +427,14 @@ fun LanguagesScreen(
 @Composable
 private fun LanguagePackCard(
     state: LanguagePackUiState,
-    licenseState: LicenseUiState,
     isVipLocked: Boolean = false,
-    vipPriceLabel: String = "₹20/মাস",
+    vipPriceLabel: String = "Lifetime VIP",
     onDownloadAndEnable: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectLanguage: () -> Unit,
-    onOpenBanglishVip: () -> Unit = {},
     onDeletePack: () -> Unit
 ) {
     val item = state.catalog
-    val isBanglishCard = item.id == LanguageCatalog.BANGLISH_ID || item.isVipOnly
     val borderBrush = when {
         isVipLocked -> FlagshipGoldAmberBrush
         state.isActive -> FlagshipCyanMagentaBrush
@@ -360,30 +473,30 @@ private fun LanguagePackCard(
                 modifier = Modifier
                     .size(46.dp)
                     .clip(RoundedCornerShape(13.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                glowColor.copy(alpha = 0.28f),
-                                ObsidianCanvas
-                            )
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            glowColor.copy(alpha = 0.16f),
+                            GlassCardInner
                         )
                     )
-                    .border(
-                        width = 1.2.dp,
-                        brush = borderBrush,
-                        shape = RoundedCornerShape(13.dp)
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = item.shortBadge,
-                    fontFamily = if (item.id == LanguageCatalog.ENGLISH_ID) JetBrainsMonoFamily else FontFamily.Default,
-                    fontSize = if (item.shortBadge.length > 3) 12.sp else 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1
                 )
-            }
+                .border(
+                    width = 1.2.dp,
+                    brush = borderBrush,
+                    shape = RoundedCornerShape(13.dp)
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = item.shortBadge,
+                fontFamily = if (item.id == LanguageCatalog.ENGLISH_ID) JetBrainsMonoFamily else FontFamily.Default,
+                fontSize = if (item.shortBadge.length > 3) 12.sp else 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = TextPrimary,
+                maxLines = 1
+            )
+        }
 
             Column(
                 modifier = Modifier.weight(1f),
@@ -427,15 +540,13 @@ private fun LanguagePackCard(
                     testTag = "btn_activate_${item.id}"
                 )
             } else if (!state.isDownloaded) {
-                Button(
+                RoyalIndigoActionButton(
                     onClick = onDownloadAndEnable,
                     enabled = !state.isDownloading,
+                    emphasized = true,
                     shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonCyan,
-                        contentColor = Color(0xFF001B22)
-                    ),
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 10.dp,
                     modifier = Modifier
                         .heightIn(min = 44.dp)
                         .testTag("btn_download_lang_${item.id}")
@@ -444,7 +555,7 @@ private fun LanguagePackCard(
                         CircularProgressIndicator(
                             modifier = Modifier.size(16.dp),
                             strokeWidth = 2.dp,
-                            color = Color(0xFF001B22)
+                            color = PillIceBlueText
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
@@ -469,69 +580,15 @@ private fun LanguagePackCard(
                     checked = state.isEnabled,
                     onCheckedChange = onToggleEnabled,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color(0xFF001D24),
+                        checkedThumbColor = Color.White,
                         checkedTrackColor = NeonCyan,
                         uncheckedThumbColor = TextSecondary,
-                        uncheckedTrackColor = ObsidianCanvas,
-                        uncheckedBorderColor = ObsidianBorder
+                        uncheckedTrackColor = GlassCardInner,
+                        uncheckedBorderColor = GlassBorderStrong
                     ),
                     modifier = Modifier.testTag("switch_enable_lang_${item.id}")
                 )
             }
-        }
-
-        // Dedicated clickable 👑 VIP button + live countdown timer bar for Banglish (BN-EN) card
-        if (isBanglishCard) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = "🇮🇳 Romanized Bengali VIP Plan",
-                    fontFamily = NotoSansBengaliFamily,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = RoyalGold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(
-                                    RoyalGold.copy(alpha = 0.28f),
-                                    NeonAmber.copy(alpha = 0.24f)
-                                )
-                            )
-                        )
-                        .border(1.2.dp, FlagshipGoldAmberBrush, RoundedCornerShape(999.dp))
-                        .clickable(onClick = onOpenBanglishVip)
-                        .padding(horizontal = 12.dp, vertical = 6.dp)
-                        .testTag("btn_banglish_vip"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "👑 VIP",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color.White
-                    )
-                }
-            }
-
-            BanglishCountdownTimerBar(
-                countdownLabelBn = licenseState.formattedBanglishCountdownBn,
-                countdownLabelEn = licenseState.formattedBanglishCountdownEn,
-                progress = licenseState.banglishCountdownProgress,
-                isActive = licenseState.isBanglishUnlocked
-            )
         }
 
         // Script Keycap Preview Bar + File Size / Action Footer
@@ -539,8 +596,8 @@ private fun LanguagePackCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(12.dp))
-                .background(ObsidianCanvas)
-                .border(1.dp, Color(0xFF1D2234), RoundedCornerShape(12.dp))
+                .background(GlassCardInner)
+                .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp, vertical = 9.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -606,7 +663,7 @@ private fun LanguagePackCard(
                         Icon(
                             imageVector = Icons.Filled.DeleteOutline,
                             contentDescription = stringResource(R.string.cd_delete_language),
-                            tint = Color.White,
+                            tint = TextSecondary,
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -623,19 +680,31 @@ private fun StatusPill(
     onClick: () -> Unit,
     testTag: String
 ) {
+    val bgColor = when (accent) {
+        NeonEmerald -> PillIceBlueBg
+        NeonAmber -> PillMutedGoldBg
+        NeonCyan -> PillVioletBg
+        else -> GlassCardInner
+    }
+    val fgColor = when (accent) {
+        NeonEmerald -> PillIceBlueText
+        NeonAmber -> PillMutedGoldText
+        NeonCyan -> PillVioletText
+        else -> TextPrimary
+    }
+    val borderColor = when (accent) {
+        NeonEmerald -> PillIceBlueBorder
+        NeonAmber -> PillMutedGoldBorder
+        NeonCyan -> PillVioletBorder
+        else -> ActionLavenderBorder
+    }
     Row(
         modifier = Modifier
             .clip(RoundedCornerShape(10.dp))
-            .background(
-                when (accent) {
-                    NeonEmerald -> Color(0x550E4F38)
-                    NeonAmber -> NeonAmber.copy(alpha = 0.22f)
-                    else -> Color.White.copy(alpha = 0.18f)
-                }
-            )
+            .background(bgColor)
             .border(
                 1.dp,
-                if (accent == NeonAmber) NeonAmber else Color.White.copy(alpha = 0.72f),
+                borderColor,
                 RoundedCornerShape(10.dp)
             )
             .clickable(onClick = onClick)
@@ -648,7 +717,7 @@ private fun StatusPill(
             Icon(
                 imageVector = Icons.Filled.CheckCircle,
                 contentDescription = null,
-                tint = Color.White,
+                tint = fgColor,
                 modifier = Modifier.size(14.dp)
             )
         }
@@ -656,7 +725,7 @@ private fun StatusPill(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
-            color = Color.White
+            color = fgColor
         )
     }
 }

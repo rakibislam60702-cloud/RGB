@@ -92,6 +92,7 @@
     <string name="cd_enter">Enter</string>
     <string name="cd_space">Spacebar</string>
     <string name="cd_emoji">Emoji panel</string>
+    <string name="cd_stickers">Stickers &amp; social reactions</string>
     <string name="cd_cycle_effect">Cycle RGB lighting effect</string>
     <string name="cd_cycle_palette">Cycle RGB color palette</string>
     <string name="cd_open_app">Open AI Keyboard studio</string>
@@ -152,11 +153,37 @@
     <string name="chip_bangla_to_banglish_paste">Special Features (Paste)</string>
     <string name="sticker_selector_title">✨ RGB Sticker Style</string>
     <string name="sticker_selector_tap_hint">যেকোনো স্টাইলে ট্যাপ করলেই স্টিকার সেন্ড হবে</string>
-    <string name="sticker_preview_title">✨ RGB Neon Text Sticker</string>
+    <string name="sticker_picker_title">✨ 3D Stickers</string>
+    <string name="sticker_picker_tap_hint">১-ট্যাপেই 3D কার্টুন স্টিকার পাঠান WhatsApp / Messenger-এ</string>
+    <string name="sticker_custom_tab">✨ RGB Text</string>
+    <string name="sticker_add_btn">+ Add Sticker</string>
+    <string name="sticker_added_toast">স্টিকার যোগ হয়েছে! ট্যাপ করে পাঠান ✨</string>
+    <string name="sticker_add_failed_toast">ছবি স্টিকার হিসেবে যোগ করা যায়নি</string>
+    <string name="sticker_deleted_toast">স্টিকার মুছে ফেলা হয়েছে</string>
+    <string name="cd_add_sticker">Add custom sticker from gallery</string>
+    <string name="cd_delete_sticker">Delete custom sticker</string>
+    <string name="sticker_custom_mascot_hint">আপনার লেখা দিয়ে গ্লোয়িং RGB টেক্সট স্টিকার বানান</string>
+    <string name="sticker_your_text_send">✨ Send \"%1$s\"</string>
+    <string name="sticker_preview_title">✨ 3D Cartoon Sticker</string>
     <string name="sticker_share_btn">Share Sticker</string>
     <string name="sticker_close_btn">Close</string>
+    <string name="sticker_search_hint">Search 78 stickers (laugh, love, school, daily…)</string>
+    <string name="sticker_all_tab">All (78)</string>
+    <string name="sticker_recent_tab">Recent</string>
+    <string name="sticker_favorites_tab">Favorites</string>
+    <string name="sticker_empty_recent">No recent stickers yet — tap any sticker to send</string>
+    <string name="sticker_empty_favorites">Tap ♡ on any sticker to save it to Favorites</string>
+    <string name="sticker_empty_search">No stickers matched your search</string>
+    <string name="sticker_favorite_added">Added to Favorites</string>
+    <string name="sticker_favorite_removed">Removed from Favorites</string>
+    <string name="sticker_search_pill_default">Search 78…</string>
+    <string name="sticker_search_bar_hint">Search stickers (laugh, love, omg)…</string>
+    <string name="sticker_search_done">Search</string>
+    <string name="sticker_send_btn">Send Sticker</string>
+    <string name="sticker_add_compact">+ Add</string>
+    <string name="cd_favorite_sticker">Toggle favorite sticker</string>
 
-    <!-- Unified ✨ AI Shayari & Smart Reply Hub + Stylish Fonts -->
+    <!-- Unified ✨ AI Shayari & Smart Reply Hub -->
     <string name="toolbar_ai_hub">✨ AI</string>
     <string name="toolbar_ai_hub_locked">🔒 AI</string>
     <string name="toolbar_stylish_fonts">Aa</string>
@@ -182,8 +209,8 @@
     <string name="tour_step_1_desc">১৬০+ বাংলা ও ইংরেজি শায়ারি এবং নিজের বিষয় লিখে অটো শায়ারি তৈরি করুন।</string>
     <string name="tour_step_2_title">✨ RGB Neon Sticker</string>
     <string name="tour_step_2_desc">যেকোনো লেখা টাইপ করে ৬টি গ্লোয়িং নিয়ন স্টাইলে সরাসরি স্টিকার পাঠান।</string>
-    <string name="tour_step_3_title">Aa স্টাইলিশ ফন্ট ও 📋 ক্লিপবোর্ড</string>
-    <string name="tour_step_3_desc">Aa দিয়ে স্টাইলিশ ফন্টে লিখুন এবং 📋 দিয়ে কপি করা লেখা ১-ট্যাপে পেস্ট করুন।</string>
+    <string name="tour_step_3_title">📋 স্মার্ট ক্লিপবোর্ড</string>
+    <string name="tour_step_3_desc">📋 বাটনে চাপ দিয়ে কপি করা যেকোনো লেখা ১-ট্যাপে পেস্ট করুন।</string>
     <string name="tour_step_4_title">🎙️ ভয়েস টাইপিং ও 🌐 ভাষা পরিবর্তন</string>
     <string name="tour_step_4_desc">🎙️ চেপে সরাসরি মুখে বলুন আর স্পেসবারের পাশে 🌐 চেপে বাংলা, EN ও हिन्दी বদলান।</string>
     <string name="tour_step_5_title">Touch Spark RGB কিবোর্ড</string>
@@ -200,7 +227,7 @@
     <string name="bn_badge_enabled_short">চালু ✓</string>
     <string name="bn_badge_active_short">সক্রিয় ✓</string>
     <string name="bn_hero_pro_badge">VICE RGB</string>
-    <string name="vip_one_time_badge">LIFETIME VIP • ONE-TIME PAYMENT (₹20)</string>
+    <string name="vip_one_time_badge">LIFETIME VIP • ONE-TIME PAYMENT (Rs199)</string>
     <string name="bn_btn_easy_guide">কীভাবে ব্যবহার করবেন? (সহজ গাইড)</string>
     <string name="bn_btn_listen_voice">🔊 বাংলায় শুনে নিন</string>
     <string name="bn_voice_stop">⏹ বন্ধ করুন</string>
@@ -225,9 +252,9 @@
 
     <!-- 7-Day Full VIP Trial + Normal Classic Black Free Mode + ₹20 Official UPI Lifetime VIP -->
     <string name="bn_trial_badge_format">VIP ট্রায়াল: %1$s</string>
-    <string name="bn_free_standard_badge">🔒 VIP · ₹20</string>
+    <string name="bn_free_standard_badge">🔒 VIP · Rs199</string>
     <string name="bn_lifetime_unlocked_badge">LIFETIME VIP ✓</string>
-    <string name="bn_unlock_now_chip">₹20 VIP</string>
+    <string name="bn_unlock_now_chip">Rs199 VIP</string>
     <string name="bn_upi_qr_title">অথবা যেকোনো UPI অ্যাপ দিয়ে QR স্ক্যান করুন (₹%1$d)</string>
     <string name="bn_upi_qr_caption">₹%1$d · %2$s · Instant UPI VIP</string>
     <string name="bn_upi_chooser_title">PhonePe বা Google Pay বেছে নিন</string>
@@ -236,31 +263,52 @@
     <string name="bn_btn_apply_to_keyboard">Save / Apply to Keyboard</string>
     <string name="bn_btn_apply_to_real_keyboard">🔒 Save / Apply to Keyboard (VIP)</string>
     <string name="bn_unlock_screen_title">Rakib official · VIP</string>
-    <string name="bn_unlock_expired_message">আপনার %1$s দিনের ফ্রি VIP ট্রায়াল শেষ হয়েছে! আপনার কিবোর্ড এখন Classic Black (No RGB) ফ্রি মোডে চলছে। সব RGB লাইট, ✨ AI শায়ারি হাব, বাংলিশ, কল বার ও থিম আনলক করতে মাত্র %2$s পেমেন্ট করুন।</string>
-    <string name="bn_unlock_active_trial_message">মাত্র %1$s পেমেন্টে Touch Spark RGB লাইট, ✨ AI শায়ারি হাব, বাংলিশ, কল বার ও সব থিম আনলক করুন।</string>
+    <string name="bn_unlock_expired_message">আপনার %1$s দিনের ফ্রি VIP ট্রায়াল শেষ হয়েছে! আপনার কিবোর্ড এখন Classic Black (No RGB) ফ্রি মোডে চলছে। সব RGB লাইট, ✨ AI শায়ারি হাব, বাংলিশ ও থিম আনলক করতে মাত্র %2$s পেমেন্ট করুন।</string>
+    <string name="bn_unlock_active_trial_message">মাত্র %1$s পেমেন্টে Touch Spark RGB লাইট, ✨ AI শায়ারি হাব, বাংলিশ ও সব থিম আনলক করুন।</string>
     <string name="bn_btn_upi_pay">PhonePe / GPay দিয়ে ₹%1$d পেমেন্ট করুন</string>
     <string name="bn_owner_pin_helper_link">পেমেন্ট সফল হয়েছে কিন্তু আনলক হয়নি? মালিকের পিন দিয়ে খুলুন</string>
     <string name="bn_device_id_label">আপনার ডিভাইস আইডি (Device ID)</string>
     <string name="bn_device_id_copied">ডিভাইস আইডি কপি করা হয়েছে</string>
     <string name="bn_owner_pin_dialog_title">মালিকের আনলক পিন (Owner Unlock PIN)</string>
-    <string name="bn_owner_pin_dialog_desc">Google Pay Business-এ ₹২০ পেমেন্ট যাচাই করার পর মালিকের দেওয়া ৬ সংখ্যার গোপন পিন এখানে লিখুন।</string>
+    <string name="bn_owner_pin_dialog_desc">Google Pay Business-এ Rs199 পেমেন্ট যাচাই করার পর মালিকের দেওয়া ৬ সংখ্যার গোপন পিন এখানে লিখুন।</string>
     <string name="bn_btn_whatsapp_receipt">📲 হোয়াটসঅ্যাপে রসিদ পাঠান</string>
     <string name="bn_pin_input_label">৬ সংখ্যার আনলক পিন</string>
     <string name="bn_pin_input_placeholder">যেমন: 482910</string>
     <string name="bn_btn_verify_pin">পিন যাচাই ও আনলক করুন</string>
     <string name="bn_btn_cancel">পরে করব (Classic Black ফ্রি চালান)</string>
     <string name="bn_upi_no_app_error">কোনো UPI অ্যাপ (PhonePe / GPay / Paytm) পাওয়া যায়নি।</string>
-    <string name="bn_upi_cancelled">পেমেন্ট বাতিল করা হয়েছে। VIP আনলক করতে সম্পূর্ণ ₹২০ পেমেন্ট সম্পন্ন করুন।</string>
+    <string name="bn_upi_cancelled">পেমেন্ট বাতিল করা হয়েছে। VIP আনলক করতে সম্পূর্ণ Rs199 পেমেন্ট সম্পন্ন করুন।</string>
     <string name="bn_upi_pending">পেমেন্ট এখনো নিশ্চিত হয়নি (Pending)। সফল হলে তবেই অটো-আনলক হবে।</string>
     <string name="bn_upi_failed">পেমেন্ট ব্যর্থ হয়েছে বা যাচাই করা যায়নি। আবার চেষ্টা করুন।</string>
     <string name="bn_pin_invalid">ভুল পিন! সঠিক ৬ সংখ্যার মালিকের পিন দিন।</string>
     <string name="bn_pin_cooldown">অনেকবার ভুল পিন দেওয়া হয়েছে। ১৫ সেকেন্ড পর আবার চেষ্টা করুন।</string>
     <string name="bn_ime_locked_title">🔒 VIP ট্রায়াল শেষ হয়েছে</string>
-    <string name="bn_ime_locked_subtitle">Classic Black ফ্রি মোড চালু আছে · RGB ও ফটো থিমের জন্য ₹২০ Lifetime VIP আনলক করুন।</string>
-    <string name="bn_ime_locked_button">🔓 ₹২০ দিয়ে Lifetime VIP আনলক করুন</string>
-    <string name="bn_unlock_benefits_title">LIFETIME VIP • ONE-TIME PAYMENT (₹20):</string>
+    <string name="bn_ime_locked_subtitle">Classic Black ফ্রি মোড চালু আছে · RGB ও ফটো থিমের জন্য Rs199 Lifetime VIP আনলক করুন।</string>
+    <string name="bn_ime_locked_button">🔓 Rs199 দিয়ে Lifetime VIP আনলক করুন</string>
+    <string name="bn_unlock_benefits_title">LIFETIME VIP • ONE-TIME PAYMENT (Rs199):</string>
     <string name="bn_unlock_benefit_1">✨ Touch Spark, Spectrum Wave, Ripple, Matrix ও সব RGB লাইট</string>
     <string name="bn_unlock_benefit_2">💬 ✨ AI শায়ারি ও স্মার্ট রিপ্লাই হাব (১৬০+ বাংলা ও ইংরেজি লাইন)</string>
     <string name="bn_unlock_benefit_3">🌴 Vice City Sunset ব্যানার, RGB স্টিকার ও কাস্টম গ্যালারি ফটো</string>
     <string name="bn_unlock_benefit_4">✅ English, বাংলা, हिन्दी, ভয়েস টাইপিং ও Classic Black সবসময় ফ্রি!</string>
+
+    <!-- Smart Deletion: Backspace Quick Double-Tap All Clear & Full-Line Delete Undo -->
+    <string name="action_all_clear">All Clear</string>
+    <string name="cd_all_clear">Clear entire input text</string>
+    <string name="action_undo_line">Undo</string>
+    <string name="cd_undo_deleted_line">Restore deleted line</string>
+
+    <!-- Modern Emoji Library & Dedicated Keyboard Settings -->
+    <string name="emoji_search_hint">Search emoji (smile, heart, flag…)</string>
+    <string name="emoji_search_pill_default">Search emoji…</string>
+    <string name="emoji_search_done">Done</string>
+    <string name="emoji_history_title">Recent &amp; Frequent</string>
+    <string name="emoji_recent_section">Recently Used</string>
+    <string name="emoji_frequent_section">Frequently Used</string>
+    <string name="emoji_empty_search">No matching emojis found</string>
+    <string name="emoji_search_results_count">Results (%1$d)</string>
+    <string name="emoji_empty_history">Tap any emoji to add it to Recent &amp; Frequent</string>
+    <string name="cd_emoji_skin_tone">Select default emoji skin tone</string>
+    <string name="kb_settings_title">Keyboard Settings</string>
+    <string name="cd_kb_settings_back">Back to keyboard</string>
+    <string name="cd_kb_settings_close">Close keyboard settings</string>
 </resources>

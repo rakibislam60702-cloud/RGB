@@ -10,6 +10,7 @@ import com.example.data.ClipboardHistoryManager
 import com.example.data.ComboCategory
 import com.example.data.ComboThemeCatalog
 import com.example.data.CustomBackgroundManager
+import com.example.data.CustomPhotoTheme
 import com.example.data.FirebaseRemoteManager
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.PromoBannerConfig
@@ -119,8 +120,11 @@ class KeyboardFinalUpgradeTest {
     }
 
     @Test
-    fun `sound catalog has 53 plus gaming and mechanical fx with silent default`() {
-        assertEquals(SwitchSoundProfile.SILENT, KeyboardSettings().switchSound)
+    fun `sound catalog has 53 plus gaming and mechanical fx with computer mechanical default`() {
+        val defaults = KeyboardSettings()
+        assertEquals(SwitchSoundProfile.COMPUTER_MECHANICAL, defaults.switchSound)
+        assertEquals(75f, defaults.soundVolumePercent, 0.01f)
+        assertTrue(defaults.muteSoundOnDelete)
         assertTrue(
             "Expected at least 53 playable sound profiles, got ${SwitchSoundProfile.playableEntries.size}",
             SwitchSoundProfile.playableEntries.size >= 53
@@ -149,10 +153,10 @@ class KeyboardFinalUpgradeTest {
     }
 
     @Test
-    fun `unique AI emojis tab has 80 plus items and contextual emoji predictor responds`() {
-        val aiCategory = EmojiCatalog.categories.firstOrNull { it.id == "ai_unique" }
-        assertNotNull(aiCategory)
-        assertTrue("Expected >= 80 AI emojis", aiCategory!!.emojis.size >= 80)
+    fun `modern emoji catalog has nine categories and contextual emoji predictor responds`() {
+        assertEquals(9, EmojiCatalog.categories.size)
+        assertNull(EmojiCatalog.categories.firstOrNull { it.id == "ai_unique" || it.icon == "🤖" })
+        assertTrue(EmojiCatalog.categories.all { it.entries.isNotEmpty() })
 
         val enLove = SmartWordPredictor.predict("I love ", "en")
         assertTrue(enLove.suggestedEmojis.contains("❤️"))
@@ -165,6 +169,8 @@ class KeyboardFinalUpgradeTest {
     fun `brightness mapping maps 0 to 100 percent smoothly onto dimAlpha bounds`() {
         assertEquals(CustomBackgroundManager.MIN_DIM_ALPHA, CustomBackgroundManager.brightnessToDimAlpha(1f), 0.001f)
         assertEquals(CustomBackgroundManager.MAX_DIM_ALPHA, CustomBackgroundManager.brightnessToDimAlpha(0f), 0.001f)
+        assertEquals(0.63f, CustomBackgroundManager.dimAlphaToBrightness(CustomBackgroundManager.DEFAULT_DIM_ALPHA), 0.005f)
+        assertEquals(0.63f, CustomBackgroundManager.dimAlphaToBrightness(CustomPhotoTheme().dimAlpha), 0.005f)
     }
 
     @Test
@@ -198,7 +204,9 @@ class KeyboardFinalUpgradeTest {
         assertEquals(RgbEffect.NORMAL_DEFAULT, defaultSettings.effect)
         assertEquals(TouchTypingEffect.TOUCH_SHOCKWAVE_RING, defaultSettings.touchEffect)
         assertTrue(defaultSettings.showKeyBorders)
-        assertEquals(SwitchSoundProfile.SILENT, defaultSettings.switchSound)
+        assertEquals(SwitchSoundProfile.COMPUTER_MECHANICAL, defaultSettings.switchSound)
+        assertEquals(75f, defaultSettings.soundVolumePercent, 0.01f)
+        assertTrue(defaultSettings.muteSoundOnDelete)
     }
 
     @Test
@@ -802,8 +810,8 @@ class KeyboardFinalUpgradeTest {
     }
 
     @Test
-    fun `lifetime VIP keeps Special Feature gated separately and expired VIP hides badge and locks paid items while keeping gallery photo free`() {
-        // 1. Lifetime VIP (Card 1) does NOT unlock Special Feature (Rumi / Nice Bengali / Banglish) after trial expiry
+    fun `lifetime VIP unlocks Romanized Bengali together with all VIP features and expired VIP hides badge and locks paid items while keeping gallery photo free`() {
+        // 1. Unified Lifetime VIP unlocks RGB/Themes AND Romanized Bengali together
         val lifetimeOnlyState = com.example.data.LicenseUiState(
             isLifetimeUnlocked = true,
             isTrialExpired = true,
@@ -812,14 +820,11 @@ class KeyboardFinalUpgradeTest {
         )
         assertTrue("Lifetime VIP must keep VIP active", lifetimeOnlyState.isVipActive)
         assertTrue("Lifetime VIP unlocks RGB/Themes", lifetimeOnlyState.isRgbThemesUnlocked)
-        assertFalse(
-            "Lifetime VIP must NOT unlock Special Feature (Banglish) without separate payment",
+        assertTrue("Lifetime VIP unlocks all features", lifetimeOnlyState.isAllUnlocked)
+        assertTrue(
+            "Unified Lifetime VIP must unlock Romanized Bengali (Banglish) together",
             lifetimeOnlyState.isBanglishUnlocked
         )
-
-        // Separate payment unlocks Special Feature independently
-        val bothUnlockedState = lifetimeOnlyState.copy(isBanglishLifetimeUnlocked = true)
-        assertTrue(bothUnlockedState.isBanglishUnlocked)
 
         // 2. Expired VIP (isVipActive == false) drops VIP badge state, locks paid themes/banners/RGB/TouchFX,
         // while keeping Normal Black & custom gallery photo permanently free
@@ -1062,6 +1067,80 @@ class KeyboardFinalUpgradeTest {
 
         val service = org.robolectric.Robolectric.setupService(RgbKeyboardService::class.java)
         assertNotNull(service)
+    }
+
+    @Test
+    fun `stylish neon keyboard stays intact while key touch response glow and animation are blocked`() {
+        val expiredVisual = com.example.ui.components.resolveKeyboardVisualState(
+            hasLifetimeVip = false,
+            isSevenDayTrialActive = false,
+            requestedTouchAnimationEnabled = true
+        )
+        assertFalse(expiredVisual.isVipUnlocked)
+        assertFalse(expiredVisual.isOnlyBlackForced)
+        assertTrue(expiredVisual.isTouchResponseBlocked)
+        assertFalse(expiredVisual.allowTouchResponseAnimation)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF1F2024), expiredVisual.boardBg)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF36373B), expiredVisual.keyBg)
+        assertEquals(androidx.compose.ui.graphics.Color.Transparent, expiredVisual.keyBorder)
+
+        val vipRequestedSettings = KeyboardSettings(
+            effect = RgbEffect.LIGHTNING_ARC,
+            touchEffect = TouchTypingEffect.TOUCH_SHOCKWAVE_RING
+        )
+        val enforcedSettings = expiredVisual.toEffectiveSettings(vipRequestedSettings)
+        assertEquals(RgbEffect.LIGHTNING_ARC, enforcedSettings.effect)
+        assertEquals(TouchTypingEffect.NONE, enforcedSettings.touchEffect)
+
+        val trialVisual = com.example.ui.components.resolveKeyboardVisualState(
+            hasLifetimeVip = false,
+            isSevenDayTrialActive = true,
+            requestedTouchAnimationEnabled = true
+        )
+        assertTrue(trialVisual.isVipUnlocked)
+        assertFalse(trialVisual.isOnlyBlackForced)
+        assertTrue(trialVisual.isTouchResponseBlocked)
+        assertFalse(trialVisual.allowTouchResponseAnimation)
+        assertEquals(RgbEffect.LIGHTNING_ARC, trialVisual.toEffectiveSettings(vipRequestedSettings).effect)
+        assertEquals(TouchTypingEffect.NONE, trialVisual.toEffectiveSettings(vipRequestedSettings).touchEffect)
+
+        val lifetimeVisual = com.example.ui.components.resolveKeyboardVisualState(
+            hasLifetimeVip = true,
+            isSevenDayTrialActive = false,
+            requestedTouchAnimationEnabled = true
+        )
+        assertTrue(lifetimeVisual.isVipUnlocked)
+        assertFalse(lifetimeVisual.isOnlyBlackForced)
+        assertTrue(lifetimeVisual.isTouchResponseBlocked)
+        assertFalse(lifetimeVisual.allowTouchResponseAnimation)
+
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val keyboardView = com.example.rgbkeyboard.RgbKeyboardView(context)
+        assertTrue(keyboardView.isTouchResponseBlocked())
+        keyboardView.setVipVisualsEnabled(false)
+        assertFalse(keyboardView.isVipVisualsEnabled())
+        keyboardView.setTouchResponseBlocked(true)
+        assertTrue(keyboardView.isTouchResponseBlocked())
+        keyboardView.updateSettings(vipRequestedSettings)
+        keyboardView.measure(
+            android.view.View.MeasureSpec.makeMeasureSpec(1080, android.view.View.MeasureSpec.EXACTLY),
+            android.view.View.MeasureSpec.makeMeasureSpec(680, android.view.View.MeasureSpec.EXACTLY)
+        )
+        keyboardView.layout(0, 0, 1080, 680)
+        val canvasBitmap = android.graphics.Bitmap.createBitmap(1080, 680, android.graphics.Bitmap.Config.ARGB_8888)
+        keyboardView.draw(android.graphics.Canvas(canvasBitmap))
+
+        val downEvent = android.view.MotionEvent.obtain(100L, 100L, android.view.MotionEvent.ACTION_DOWN, 540f, 340f, 0)
+        val moveEvent = android.view.MotionEvent.obtain(100L, 120L, android.view.MotionEvent.ACTION_MOVE, 600f, 340f, 0)
+        val upEvent = android.view.MotionEvent.obtain(100L, 140L, android.view.MotionEvent.ACTION_UP, 600f, 340f, 0)
+        keyboardView.onTouchEvent(downEvent)
+        keyboardView.onTouchEvent(moveEvent)
+        keyboardView.onTouchEvent(upEvent)
+        downEvent.recycle()
+        moveEvent.recycle()
+        upEvent.recycle()
+        keyboardView.draw(android.graphics.Canvas(canvasBitmap))
+        canvasBitmap.recycle()
     }
 }
 

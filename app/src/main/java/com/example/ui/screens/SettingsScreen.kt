@@ -1,5 +1,6 @@
 package com.example.ui.screens
 
+import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -20,26 +21,42 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Verified
+import com.example.R
+import com.example.auth.AuthAccountSummary
+import com.example.auth.findActivity
+import com.example.data.FirebaseAppRules
+import com.example.data.RemoteControlConfig
+import com.example.data.RewardAdUiState
+import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.BlueVerifiedBadge
+import com.example.ui.components.KeyboardSoundSelectorWithVolume
+import com.example.ui.components.VipOfferOrActiveBanner
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -63,15 +80,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.ItemClaimState
 import com.example.data.LicenseUiState
+import com.example.data.SectionCategory
 import com.example.model.AppUiLanguage
 import com.example.model.KeyboardSettings
 import com.example.model.LocalAppStrings
 import com.example.model.SwitchSoundProfile
+import com.example.ui.components.defaultItemClaimState
 import com.example.ui.theme.BrandObsidianPill
+import com.example.ui.theme.FlagshipCyanIndigoBrush
 import com.example.ui.theme.FlagshipCyanMagentaBrush
+import com.example.ui.theme.FlagshipEmeraldCyanBrush
 import com.example.ui.theme.FlagshipGlassRimSubtle
+import com.example.ui.theme.FlagshipGoldAmberBrush
 import com.example.ui.theme.FlagshipGoldCyanBrush
+import com.example.ui.theme.FlagshipVioletPinkBrush
 import com.example.ui.theme.GlassBorder
 import com.example.ui.theme.GlassBorderStrong
 import com.example.ui.theme.GlassCardInner
@@ -81,9 +105,15 @@ import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LuxuryCyanStroke
 import com.example.ui.theme.LuxuryPinkStroke
 import com.example.ui.theme.NeonAmber
+import com.example.ui.theme.NeonAmberContainer
 import com.example.ui.theme.NeonCyan
+import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonEmeraldContainer
 import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonMagentaContainer
+import com.example.ui.theme.NeonViolet
+import com.example.ui.theme.OnNeonMagenta
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.ObsidianBorder
 import com.example.ui.theme.ObsidianCanvas
@@ -91,13 +121,30 @@ import com.example.ui.theme.ObsidianSurface
 import com.example.ui.theme.ObsidianSurfaceVariant
 import com.example.ui.theme.OrbitronFamily
 import com.example.ui.theme.RoyalBlueDeep
+import com.example.ui.theme.ActionTextSoftWhite
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.PillMutedGoldBg
+import com.example.ui.theme.PillMutedGoldBorder
+import com.example.ui.theme.PillMutedGoldText
+import com.example.ui.theme.PillVioletBg
+import com.example.ui.theme.PillVioletBorder
+import com.example.ui.theme.PillVioletText
 import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.RoyalGoldAccent
 import com.example.ui.theme.RoyalGoldPillBg
+import com.example.ui.theme.RoyalIndigoActionButton
+import com.example.ui.theme.FlagshipHeroTitleBrush
+import com.example.ui.theme.OnNeonCyan
+import com.example.ui.theme.RoyalViolet
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VipSatinPrimaryButton
+import com.example.ui.theme.RakibNeonThemeTokens
 import com.example.ui.theme.luminousGlassCard
+import com.example.ui.theme.rememberNeonBorderBrush
 import kotlinx.coroutines.delay
 
 @Composable
@@ -107,18 +154,46 @@ fun SettingsScreen(
     licenseState: LicenseUiState,
     onSelectAppUiLanguage: (AppUiLanguage) -> Unit,
     onSelectSwitchSound: (SwitchSoundProfile) -> Unit,
+    onSoundVolumeChange: (Float) -> Unit = {},
+    onAuditionSoundVolume: (Float) -> Unit = {},
+    onMuteSoundOnDeleteChange: (Boolean) -> Unit = {},
     onHapticEnabledChange: (Boolean) -> Unit,
     onSmartSuggestionsChange: (Boolean) -> Unit,
     onShowKeyBordersChange: (Boolean) -> Unit,
     onOpenThemeCustomizer: () -> Unit,
     onReplayFeatureGuide: () -> Unit,
     onOpenUnlockScreen: () -> Unit,
+    accountSummary: AuthAccountSummary? = null,
+    isSigningInGoogle: Boolean = false,
+    googleSignInError: String? = null,
+    remoteControlConfig: RemoteControlConfig = RemoteControlConfig(),
+    appRules: FirebaseAppRules = FirebaseAppRules(),
+    rewardAdUiState: RewardAdUiState = RewardAdUiState(),
+    isCloudSyncing: Boolean = false,
+    cloudSyncMessage: String? = null,
+    cloudSyncError: String? = null,
+    onSignInWithGoogle: () -> Unit = {},
+    onSyncCloudNow: () -> Unit = {},
+    onWatchRewardedAd: (Activity?) -> Unit = {},
+    onSignOut: () -> Unit = {},
+    isEffectiveVip: Boolean = false,
+    claimRefreshTick: Int = 0,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
+        defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
+    },
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
+    onPreloadRewardedAd: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
     val context = LocalContext.current
     val bodyFont = if (appUiLanguage == AppUiLanguage.BENGALI) NotoSansBengaliFamily else FontFamily.Default
     var copiedDeviceId by remember { mutableStateOf(false) }
+    val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
+
+    LaunchedEffect(Unit) {
+        onPreloadRewardedAd()
+    }
 
     LaunchedEffect(copiedDeviceId) {
         if (copiedDeviceId) {
@@ -141,21 +216,36 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             // Header
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = strings.settingsTitle,
-                    fontFamily = if (appUiLanguage == AppUiLanguage.ENGLISH) OrbitronFamily else bodyFont,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = TextPrimary
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                ForcedNewAppIcon(
+                    logoResId = R.drawable.app_logo_ai_keyboard,
+                    size = 40.dp
                 )
-                Text(
-                    text = strings.settingsSubtitle,
-                    fontFamily = bodyFont,
-                    fontSize = 13.sp,
-                    color = TextSecondary
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = strings.settingsTitle,
+                        fontFamily = if (appUiLanguage == AppUiLanguage.ENGLISH) OrbitronFamily else bodyFont,
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        style = MaterialTheme.typography.headlineMedium.copy(brush = FlagshipHeroTitleBrush)
+                    )
+                    Text(
+                        text = strings.settingsSubtitle,
+                        fontFamily = bodyFont,
+                        fontSize = 13.sp,
+                        color = TextSecondary
+                    )
+                }
             }
+
+            VipOfferOrActiveBanner(
+                isVip = resolvedVip,
+                rules = appRules,
+                onUpgradeClick = onOpenUnlockScreen
+            )
 
             // Quick Gboard-style Theme Customizer & Key Borders Card
             SettingsCard(
@@ -171,13 +261,9 @@ fun SettingsScreen(
                     onCheckedChange = onShowKeyBordersChange,
                     testTag = "settings_switch_key_borders"
                 )
-                Button(
+                RoyalIndigoActionButton(
                     onClick = onOpenThemeCustomizer,
                     shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = NeonCyan,
-                        contentColor = Color(0xFF061020)
-                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
@@ -201,7 +287,7 @@ fun SettingsScreen(
             // 1. App Display Language (বাংলা / English / हिन्दी)
             SettingsCard(
                 icon = Icons.Filled.Language,
-                iconTint = NeonCyan,
+                iconTint = NeonViolet,
                 title = strings.settingsSectionLanguage,
                 bodyFont = bodyFont
             ) {
@@ -223,10 +309,10 @@ fun SettingsScreen(
                                 .weight(1f)
                                 .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(16.dp))
-                                .background(if (selected) GlassCardSelected else GlassCardInner)
+                                .background(if (selected) NeonCyanContainer else GlassCardInner)
                                 .border(
                                     width = if (selected) 1.5.dp else 1.dp,
-                                    color = if (selected) Color.White else GlassBorder,
+                                    color = if (selected) NeonCyan else GlassBorder,
                                     shape = RoundedCornerShape(16.dp)
                                 )
                                 .clickable { onSelectAppUiLanguage(lang) }
@@ -239,7 +325,7 @@ fun SettingsScreen(
                                 fontFamily = pillFont,
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = if (selected) NeonCyan else TextPrimary,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -251,7 +337,7 @@ fun SettingsScreen(
             // 2. Keypress Sound (Soft Modern / Silent) & Key Vibration
             SettingsCard(
                 icon = if (settings.switchSound == SwitchSoundProfile.SILENT) Icons.Filled.VolumeOff else Icons.Filled.VolumeUp,
-                iconTint = Color.White,
+                iconTint = LuxuryCyanStroke,
                 title = strings.settingsSectionSoundHaptics,
                 bodyFont = bodyFont
             ) {
@@ -260,49 +346,32 @@ fun SettingsScreen(
                     fontFamily = bodyFont,
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = Color.White
+                    color = TextPrimary
                 )
 
                 val isSilent = settings.switchSound == SwitchSoundProfile.SILENT
                 Text(
                     text = if (isSilent) {
-                        "OFF by default · 53+ Gaming, Sci-Fi & Mechanical FX available in Feel tab"
+                        "Sound muted · 54+ Gaming, Computer Mechanical & ASMR FX available in Feel tab"
                     } else {
-                        "Active FX: ${settings.switchSound.displayName} (${settings.switchSound.category.displayName})"
+                        "Active FX: ${settings.switchSound.displayName} · Volume ${settings.soundVolumePercent.toInt()}%"
                     },
                     fontFamily = bodyFont,
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.80f)
+                    color = TextSecondary
                 )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    SoundOptionPill(
-                        label = if (isSilent) strings.settingsSoundSoftModern else settings.switchSound.displayName,
-                        icon = Icons.Filled.VolumeUp,
-                        selected = !isSilent,
-                        accent = Color.White,
-                        onClick = {
-                            if (isSilent) {
-                                onSelectSwitchSound(SwitchSoundProfile.ESPORTS_PRO_TRIGGER)
-                            }
-                        },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_sound_soft_modern")
-                    )
-                    SoundOptionPill(
-                        label = strings.settingsSoundSilent,
-                        icon = Icons.Filled.VolumeOff,
-                        selected = isSilent,
-                        accent = Color.White,
-                        onClick = { onSelectSwitchSound(SwitchSoundProfile.SILENT) },
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_sound_silent")
-                    )
-                }
+                KeyboardSoundSelectorWithVolume(
+                    settings = settings,
+                    onSelectProfile = onSelectSwitchSound,
+                    onVolumeChange = onSoundVolumeChange,
+                    onPreviewVolume = onAuditionSoundVolume,
+                    onMuteOnDeleteChange = onMuteSoundOnDeleteChange,
+                    showProfileList = true,
+                    isEffectiveVip = resolvedVip,
+                    claimRefreshTick = claimRefreshTick,
+                    onGetItemClaimState = onGetItemClaimState,
+                    onClaimAndApply = onClaimAndApply
+                )
 
                 Spacer(modifier = Modifier.height(2.dp))
 
@@ -320,7 +389,7 @@ fun SettingsScreen(
                     Icon(
                         imageVector = Icons.Filled.Vibration,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = NeonCyan,
                         modifier = Modifier.size(20.dp)
                     )
                     Column(modifier = Modifier.weight(1f)) {
@@ -329,22 +398,22 @@ fun SettingsScreen(
                             fontFamily = bodyFont,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = TextPrimary
                         )
                         Text(
                             text = strings.settingsKeyVibrationDesc,
                             fontFamily = bodyFont,
                             fontSize = 11.5.sp,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = TextSecondary
                         )
                     }
                     Switch(
                         checked = settings.hapticEnabled,
                         onCheckedChange = onHapticEnabledChange,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = RoyalBlueDeep,
-                            checkedTrackColor = Color.White,
-                            uncheckedThumbColor = Color.White,
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NeonCyan,
+                            uncheckedThumbColor = TextSecondary,
                             uncheckedTrackColor = GlassCardSurface,
                             uncheckedBorderColor = GlassBorderStrong
                         ),
@@ -356,7 +425,7 @@ fun SettingsScreen(
             // 3. Smart Auto-Suggestions & Auto-Learn
             SettingsCard(
                 icon = Icons.Filled.AutoAwesome,
-                iconTint = Color.White,
+                iconTint = NeonMagenta,
                 title = strings.settingsSectionSmartTyping,
                 bodyFont = bodyFont
             ) {
@@ -377,22 +446,22 @@ fun SettingsScreen(
                             fontFamily = bodyFont,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color.White
+                            color = TextPrimary
                         )
                         Text(
                             text = strings.settingsSmartSuggestionsDesc,
                             fontFamily = bodyFont,
                             fontSize = 11.5.sp,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = TextSecondary
                         )
                     }
                     Switch(
                         checked = settings.smartSuggestionsEnabled,
                         onCheckedChange = onSmartSuggestionsChange,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = RoyalBlueDeep,
-                            checkedTrackColor = Color.White,
-                            uncheckedThumbColor = Color.White,
+                            checkedThumbColor = Color.White,
+                            checkedTrackColor = NeonCyan,
+                            uncheckedThumbColor = TextSecondary,
                             uncheckedTrackColor = GlassCardSurface,
                             uncheckedBorderColor = GlassBorderStrong
                         ),
@@ -404,7 +473,7 @@ fun SettingsScreen(
             // 4. Replay Interactive Feature Guide
             SettingsCard(
                 icon = Icons.Filled.HelpOutline,
-                iconTint = Color.White,
+                iconTint = NeonEmerald,
                 title = strings.settingsSectionGuide,
                 bodyFont = bodyFont
             ) {
@@ -412,26 +481,22 @@ fun SettingsScreen(
                     text = strings.settingsReplayGuideDesc,
                     fontFamily = bodyFont,
                     fontSize = 12.sp,
-                    color = Color.White.copy(alpha = 0.88f)
+                    color = TextSecondary
                 )
-                Box(
+                RoyalIndigoActionButton(
+                    onClick = onReplayFeatureGuide,
+                    shape = RoundedCornerShape(16.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 50.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(GlassCardSelected)
-                        .border(1.dp, Color.White, RoundedCornerShape(16.dp))
-                        .clickable(onClick = onReplayFeatureGuide)
-                        .padding(horizontal = 16.dp, vertical = 12.dp)
-                        .testTag("settings_btn_replay_feature_guide"),
-                    contentAlignment = Alignment.Center
+                        .testTag("settings_btn_replay_feature_guide")
                 ) {
                     Text(
                         text = strings.settingsReplayGuideBtn,
                         fontFamily = bodyFont,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = ActionTextSoftWhite,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -439,24 +504,33 @@ fun SettingsScreen(
             }
 
             // 5. VIP License Status & True Hardware Device ID (RK-XXXXXXXX)
-            val isVipOrAllFree = licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
+            val isVipOrAllFree = resolvedVip
             SettingsCard(
                 icon = if (isVipOrAllFree) Icons.Filled.Verified else Icons.Filled.Timer,
-                iconTint = Color.White,
+                iconTint = RoyalGold,
                 title = strings.settingsSectionVip,
                 bodyFont = bodyFont
             ) {
                 val statusBg = when {
-                    isVipOrAllFree -> Color(0x550E4F38)
-                    licenseState.isFreeStandardMode -> Color(0x6640122A)
-                    else -> Color(0x661E1A12)
+                    isVipOrAllFree -> PillMutedGoldBg
+                    licenseState.isFreeStandardMode -> PillVioletBg
+                    else -> PillIceBlueBg
                 }
                 val statusBorder = when {
-                    isVipOrAllFree -> NeonEmerald
-                    licenseState.isFreeStandardMode -> Color.White.copy(alpha = 0.7f)
-                    else -> RoyalGoldAccent
+                    isVipOrAllFree -> PillMutedGoldBorder
+                    licenseState.isFreeStandardMode -> PillVioletBorder
+                    else -> PillIceBlueBorder
                 }
-                val statusLabel = licenseState.formattedVipPillText
+                val statusTextColor = when {
+                    isVipOrAllFree -> PillMutedGoldText
+                    licenseState.isFreeStandardMode -> PillVioletText
+                    else -> PillIceBlueText
+                }
+                val statusLabel = if (isVipOrAllFree) {
+                    if (licenseState.isPaidOrAdminVip) licenseState.formattedVipPillText else "👑 VIP Verified"
+                } else {
+                    "⭐ FREE • Standard Mode"
+                }
 
                 // Status badge pill
                 Row(
@@ -469,7 +543,7 @@ fun SettingsScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (licenseState.isVipActive) {
+                    if (isVipOrAllFree) {
                         BlueVerifiedBadge(
                             size = 17.dp,
                             contentDescription = "VIP Verified"
@@ -480,7 +554,7 @@ fun SettingsScreen(
                         fontFamily = FontFamily.Default,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White
+                        color = statusTextColor
                     )
                 }
 
@@ -500,7 +574,7 @@ fun SettingsScreen(
                             text = strings.settingsDeviceIdLabel,
                             fontFamily = bodyFont,
                             fontSize = 11.sp,
-                            color = Color.White.copy(alpha = 0.85f)
+                            color = TextSecondary
                         )
                         Text(
                             text = licenseState.deviceId,
@@ -508,44 +582,39 @@ fun SettingsScreen(
                             fontSize = 16.sp,
                             fontWeight = FontWeight.ExtraBold,
                             letterSpacing = 1.4.sp,
-                            color = Color.White
+                            color = TextPrimary
                         )
                     }
 
-                    Row(
+                    RoyalIndigoActionButton(
+                        onClick = {
+                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                            clipboard?.setPrimaryClip(
+                                ClipData.newPlainText("AI Keyboard Device ID", licenseState.deviceId)
+                            )
+                            copiedDeviceId = true
+                        },
+                        emphasized = copiedDeviceId,
+                        shape = RoundedCornerShape(10.dp),
+                        horizontalPadding = 12.dp,
+                        verticalPadding = 8.dp,
                         modifier = Modifier
                             .heightIn(min = 40.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (copiedDeviceId) Color(0x550E4F38) else GlassCardSurface)
-                            .border(
-                                1.dp,
-                                if (copiedDeviceId) NeonEmerald else Color.White,
-                                RoundedCornerShape(10.dp)
-                            )
-                            .clickable {
-                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                clipboard?.setPrimaryClip(
-                                    ClipData.newPlainText("AI Keyboard Device ID", licenseState.deviceId)
-                                )
-                                copiedDeviceId = true
-                            }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                            .testTag("settings_btn_copy_device_id"),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            .testTag("settings_btn_copy_device_id")
                     ) {
                         Icon(
                             imageVector = if (copiedDeviceId) Icons.Filled.Check else Icons.Filled.ContentCopy,
                             contentDescription = strings.settingsCopyIdBtn,
-                            tint = Color.White,
+                            tint = if (copiedDeviceId) com.example.ui.theme.PillIceBlueText else com.example.ui.theme.ActionTextSoftWhite,
                             modifier = Modifier.size(15.dp)
                         )
+                        Spacer(modifier = Modifier.width(5.dp))
                         Text(
                             text = if (copiedDeviceId) strings.settingsCopiedIdLabel else strings.settingsCopyIdBtn,
                             fontFamily = bodyFont,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color.White
+                            color = if (copiedDeviceId) com.example.ui.theme.PillIceBlueText else com.example.ui.theme.ActionTextSoftWhite
                         )
                     }
                 }
@@ -554,17 +623,13 @@ fun SettingsScreen(
                     text = strings.settingsAutoRestoreNote,
                     fontFamily = bodyFont,
                     fontSize = 11.5.sp,
-                    color = Color.White.copy(alpha = 0.88f)
+                    color = TextSecondary
                 )
 
                 if (!licenseState.isAllUnlocked) {
-                    Button(
+                    VipSatinPrimaryButton(
                         onClick = onOpenUnlockScreen,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = NeonMagenta,
-                            contentColor = Color.White
-                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
@@ -580,8 +645,207 @@ fun SettingsScreen(
                             text = strings.settingsUnlockVipBtn,
                             fontFamily = bodyFont,
                             fontSize = 13.5.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                    }
+                }
+            }
+
+            run {
+                val hostActivity = remember(context) { context.findActivity() }
+                SettingsCard(
+                    icon = Icons.Filled.AccountCircle,
+                    iconTint = NeonCyan,
+                    title = "Google Account, Cloud Sync & Support",
+                    bodyFont = bodyFont
+                ) {
+                    if (accountSummary != null) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(GlassCardInner)
+                                .border(1.dp, GlassBorder, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.AccountCircle,
+                                contentDescription = null,
+                                tint = NeonCyan,
+                                modifier = Modifier.size(28.dp)
+                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = accountSummary.displayName,
+                                    fontFamily = bodyFont,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (accountSummary.email.isNotBlank()) {
+                                    Text(
+                                        text = accountSummary.email,
+                                        fontFamily = bodyFont,
+                                        fontSize = 12.sp,
+                                        color = TextSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        val feedbackMsg = cloudSyncError ?: rewardAdUiState.errorMessage
+                            ?: cloudSyncMessage ?: rewardAdUiState.statusMessage
+                        if (!feedbackMsg.isNullOrBlank()) {
+                            val isError = cloudSyncError != null || rewardAdUiState.errorMessage != null
+                            Text(
+                                text = feedbackMsg,
+                                fontFamily = bodyFont,
+                                fontSize = 12.sp,
+                                color = if (isError) NeonAmber else NeonEmerald
+                            )
+                        }
+
+                        RoyalIndigoActionButton(
+                            onClick = onSyncCloudNow,
+                            enabled = !isCloudSyncing,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_btn_cloud_sync")
+                        ) {
+                            if (isCloudSyncing) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = NeonCyan,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.CloudSync,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isCloudSyncing) "Syncing Cloud Settings..." else "Sync Keyboard Settings Now",
+                                fontFamily = bodyFont,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    } else {
+                        Text(
+                            text = "Optional: Connect your Google account to back up keyboard settings across devices (${remoteControlConfig.lifetimePriceText()}).",
+                            fontFamily = bodyFont,
+                            fontSize = 12.sp,
+                            color = TextSecondary
+                        )
+
+                        val feedbackMsg = googleSignInError ?: rewardAdUiState.errorMessage
+                            ?: rewardAdUiState.statusMessage
+                        if (!feedbackMsg.isNullOrBlank()) {
+                            val isError = googleSignInError != null || rewardAdUiState.errorMessage != null
+                            Text(
+                                text = feedbackMsg,
+                                fontFamily = bodyFont,
+                                fontSize = 12.sp,
+                                color = if (isError) NeonAmber else NeonEmerald
+                            )
+                        }
+
+                        RoyalIndigoActionButton(
+                            onClick = onSignInWithGoogle,
+                            enabled = !isSigningInGoogle,
+                            emphasized = true,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_btn_google_sign_in")
+                        ) {
+                            if (isSigningInGoogle) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    color = NeonCyan,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Filled.AccountCircle,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (isSigningInGoogle) "Signing in..." else "Continue with Google",
+                                fontFamily = bodyFont,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+
+                    RoyalIndigoActionButton(
+                        onClick = { onWatchRewardedAd(hostActivity) },
+                        enabled = !rewardAdUiState.isShowingAd,
+                        emphasized = rewardAdUiState.isAdReady,
+                        shape = RoundedCornerShape(14.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_btn_watch_rewarded_ad")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.PlayCircleOutline,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = when {
+                                rewardAdUiState.isShowingAd -> "Playing Support Ad..."
+                                rewardAdUiState.isAdReady -> "Watch Support Rewarded Ad"
+                                rewardAdUiState.isLoadingAd -> "Loading Rewarded Ad..."
+                                else -> "Prepare Support Rewarded Ad"
+                            },
+                            fontFamily = bodyFont,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.Bold
                         )
+                    }
+
+                    if (accountSummary != null) {
+                        OutlinedButton(
+                            onClick = onSignOut,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = NeonAmber),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("settings_btn_sign_out")
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.Logout,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Sign Out",
+                                fontFamily = bodyFont,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -600,43 +864,57 @@ private fun SettingsCard(
     content: @Composable () -> Unit
 ) {
     val badgeAccent = if (iconTint == Color.White) NeonCyan else iconTint
+    val isVipCard = badgeAccent == RoyalGold || badgeAccent == NeonAmber
+    val borderBrush = rememberNeonBorderBrush(
+        isVipGold = isVipCard,
+        minAlpha = 0.62f,
+        maxAlpha = 0.96f,
+        durationMillis = 2100
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .luminousGlassCard(
                 shape = RoundedCornerShape(20.dp),
-                borderBrush = FlagshipGlassRimSubtle,
-                borderWidth = 1.2.dp,
+                borderBrush = borderBrush,
+                borderWidth = 1.5.dp,
                 glowColor = badgeAccent,
-                glowElevation = 10.dp
+                glowElevation = 12.dp,
+                surfaceColor = RakibNeonThemeTokens.GlassCardTop
             )
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(11.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .size(40.dp)
+                    .shadow(
+                        elevation = 8.dp,
+                        shape = CircleShape,
+                        ambientColor = badgeAccent.copy(alpha = 0.45f),
+                        spotColor = badgeAccent.copy(alpha = 0.45f)
+                    )
+                    .clip(CircleShape)
                     .background(
-                        Brush.linearGradient(
+                        Brush.radialGradient(
                             listOf(
                                 badgeAccent.copy(alpha = 0.28f),
-                                ObsidianCanvas
+                                RakibNeonThemeTokens.GlassChipBg
                             )
                         )
                     )
-                    .border(1.1.dp, FlagshipCyanMagentaBrush, RoundedCornerShape(11.dp)),
+                    .border(1.3.dp, borderBrush, CircleShape),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
-                    contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(19.dp)
+                    contentDescription = title,
+                    tint = badgeAccent,
+                    modifier = Modifier.size(20.dp)
                 )
             }
             Text(
@@ -644,52 +922,9 @@ private fun SettingsCard(
                 fontFamily = bodyFont,
                 fontSize = 15.sp,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = TextPrimary
             )
         }
         content()
-    }
-}
-
-@Composable
-private fun SoundOptionPill(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val pillShape = RoundedCornerShape(14.dp)
-    Row(
-        modifier = modifier
-            .heightIn(min = 48.dp)
-            .clip(pillShape)
-            .background(if (selected) GlassCardSelected else GlassCardInner)
-            .border(
-                width = if (selected) 1.5.dp else 1.dp,
-                brush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
-                shape = pillShape
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = if (selected) NeonCyan else Color.White,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(modifier = Modifier.width(6.dp))
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.Bold,
-            color = Color.White,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }

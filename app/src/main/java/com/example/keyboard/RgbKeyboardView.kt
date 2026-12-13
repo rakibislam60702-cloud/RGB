@@ -1,5 +1,8 @@
 package com.example.keyboard
 
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -52,6 +55,8 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -106,7 +111,8 @@ fun RgbKeyboardView(
     onToggleLanguage: () -> Unit = {},
     onSwitchIme: () -> Unit = {},
     onOpenSettings: () -> Unit = {},
-    onHideKeyboard: () -> Unit = {}
+    onHideKeyboard: () -> Unit = {},
+    isTouchResponseBlocked: Boolean = true
 ) {
     var currentPage by remember { mutableStateOf(KeyboardPage.LETTERS) }
     var timeSec by remember { mutableFloatStateOf(0f) }
@@ -128,11 +134,13 @@ fun RgbKeyboardView(
     }
 
     val emitRipple: (Float, Float) -> Unit = { nx, ny ->
-        rippleSeq += 1L
-        if (ripples.size >= 6) {
-            ripples.removeAt(0)
+        if (!isTouchResponseBlocked) {
+            rippleSeq += 1L
+            if (ripples.size >= 6) {
+                ripples.removeAt(0)
+            }
+            ripples.add(RipplePulse(x = nx, y = ny, createdAtSec = timeSec, id = rippleSeq))
         }
-        ripples.add(RipplePulse(x = nx, y = ny, createdAtSec = timeSec, id = rippleSeq))
     }
 
     val rows = remember(settings.language, currentPage, shiftState, settings.showNumberRow, imeAction) {
@@ -151,11 +159,11 @@ fun RgbKeyboardView(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .background(KeyChassisDark)
+            .background(Color(0xFF1F2024))
             .then(if (isImeMode) Modifier.navigationBarsPadding() else Modifier)
             .testTag("rgb_keyboard_root")
     ) {
-        // Top chassis RGB aura bar
+        // Top chassis aura bar
         if (settings.chassisAura) {
             Box(
                 modifier = Modifier
@@ -168,51 +176,49 @@ fun RgbKeyboardView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Color(0xFF1F2436))
+                    .background(Color(0x26FFFFFF))
             )
         }
 
-        // Optional Quick RGB Toolbar
-        if (settings.showToolbar) {
-            KeyboardQuickToolbar(
-                settings = settings,
-                isImeMode = isImeMode,
-                isEmojiOpen = currentPage == KeyboardPage.EMOJI,
-                barColors = barColors,
-                onCycleEffect = {
-                    onFeedback(true)
-                    onCycleEffect()
-                },
-                onCyclePalette = {
-                    onFeedback(true)
-                    onCyclePalette()
-                },
-                onToggleLanguage = {
-                    onFeedback(true)
-                    onToggleLanguage()
-                },
-                onToggleEmoji = {
-                    onFeedback(true)
-                    currentPage = if (currentPage == KeyboardPage.EMOJI) {
-                        KeyboardPage.LETTERS
-                    } else {
-                        KeyboardPage.EMOJI
-                    }
-                },
-                onSwitchIme = {
-                    onFeedback(true)
-                    onSwitchIme()
-                },
-                onOpenSettings = {
-                    onFeedback(true)
-                    onOpenSettings()
-                },
-                onHideKeyboard = {
-                    onFeedback(true)
-                    onHideKeyboard()
+        // Quick RGB Toolbar (always visible above keyboard rows)
+        KeyboardQuickToolbar(
+            settings = settings,
+            isImeMode = isImeMode,
+            isEmojiOpen = currentPage == KeyboardPage.EMOJI,
+            barColors = barColors,
+            onCycleEffect = {
+                onFeedback(true)
+                onCycleEffect()
+            },
+            onCyclePalette = {
+                onFeedback(true)
+                onCyclePalette()
+            },
+            onToggleLanguage = {
+                onFeedback(true)
+                onToggleLanguage()
+            },
+            onToggleEmoji = {
+                onFeedback(true)
+                currentPage = if (currentPage == KeyboardPage.EMOJI) {
+                    KeyboardPage.LETTERS
+                } else {
+                    KeyboardPage.EMOJI
                 }
-            )
-        }
+            },
+            onSwitchIme = {
+                onFeedback(true)
+                onSwitchIme()
+            },
+            onOpenSettings = {
+                onFeedback(true)
+                onOpenSettings()
+            },
+            onHideKeyboard = {
+                onFeedback(true)
+                onHideKeyboard()
+            }
+        )
 
         if (currentPage == KeyboardPage.EMOJI) {
             EmojiDrawerSection(
@@ -271,10 +277,11 @@ fun RgbKeyboardView(
                                 ny = ny,
                                 timeSec = timeSec,
                                 settings = settings,
-                                ripples = ripples,
+                                ripples = if (isTouchResponseBlocked) emptyList() else ripples,
                                 rowHeight = rowHeight,
                                 isHighlighted = isShiftActive || keySpec.action == KeyAction.Enter,
                                 isCapsLocked = isCapsLocked,
+                                isTouchResponseBlocked = isTouchResponseBlocked,
                                 modifier = Modifier.weight(keySpec.weight),
                                 onCursorMove = onCursorMove,
                                 onKeyTrigger = {
@@ -492,11 +499,14 @@ private fun RgbKeyCap(
     rowHeight: Dp,
     isHighlighted: Boolean,
     isCapsLocked: Boolean,
+    isTouchResponseBlocked: Boolean = true,
     modifier: Modifier = Modifier,
     onCursorMove: (Int) -> Unit,
     onKeyTrigger: () -> Unit
 ) {
     var isPressed by remember { mutableStateOf(false) }
+    var isDraggingCursor by remember { mutableStateOf(false) }
+    val visualPressed = isPressed && !isTouchResponseBlocked
     val latestTrigger by rememberUpdatedState(onKeyTrigger)
     val latestCursorMove by rememberUpdatedState(onCursorMove)
     val scope = rememberCoroutineScope()
@@ -507,19 +517,29 @@ private fun RgbKeyCap(
         keyHash = keySpec.id.hashCode(),
         timeSec = timeSec,
         settings = settings,
-        ripples = ripples,
-        isPressed = isPressed
+        ripples = if (isTouchResponseBlocked) emptyList() else ripples,
+        isPressed = visualPressed
     )
 
-    val cornerDp = settings.keyCornerRadiusDp.dp
+    val cornerDp = (settings.keyCornerRadiusDp + 2f).coerceIn(4f, 14f).dp
     val isBackspace = keySpec.action == KeyAction.Backspace
     val isSpace = keySpec.action == KeyAction.Space
     val isEnter = keySpec.action == KeyAction.Enter
     val isShift = keySpec.action == KeyAction.Shift
 
+    val spaceZoomScale by animateFloatAsState(
+        targetValue = if (isSpace && isDraggingCursor) 0.94f else 1.0f,
+        animationSpec = spring(
+            dampingRatio = Spring.DampingRatioMediumBouncy,
+            stiffness = Spring.StiffnessMedium
+        ),
+        label = "compose_space_zoom_out"
+    )
+
     Box(
         modifier = modifier
             .height(rowHeight)
+            .then(if (isSpace) Modifier.scale(spaceZoomScale) else Modifier)
             .testTag("key_${keySpec.id}")
             .pointerInput(keySpec.id) {
                 awaitEachGesture {
@@ -540,6 +560,7 @@ private fun RgbKeyCap(
                         isPressed = false
                     } else if (isSpace) {
                         var totalDragX = 0f
+                        var accumDragX = 0f
                         var didCursorSwipe = false
                         var lastX = down.position.x
                         while (true) {
@@ -551,16 +572,23 @@ private fun RgbKeyCap(
                             val dx = change.position.x - lastX
                             lastX = change.position.x
                             totalDragX += dx
+                            accumDragX += kotlin.math.abs(dx)
+                            if (!isDraggingCursor && accumDragX > 12f) {
+                                isDraggingCursor = true
+                                didCursorSwipe = true
+                            }
                             if (kotlin.math.abs(totalDragX) > 28f) {
                                 val steps = (totalDragX / 28f).toInt()
                                 if (steps != 0) {
                                     didCursorSwipe = true
+                                    isDraggingCursor = true
                                     latestCursorMove(steps)
                                     totalDragX -= steps * 28f
                                 }
                             }
                         }
                         isPressed = false
+                        isDraggingCursor = false
                         if (!didCursorSwipe) {
                             latestTrigger()
                         }
@@ -575,20 +603,14 @@ private fun RgbKeyCap(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Custom Canvas for crisp 60fps mechanical keycap optics without layout thrashing
+        // Custom Canvas for crisp 60fps frosted glass keycaps
         Canvas(modifier = Modifier.fillMaxSize()) {
             val radiusPx = cornerDp.toPx()
-            val cr = CornerRadius(radiusPx, radiusPx)
             val w = size.width
             val h = size.height
-            val pressOffset = if (isPressed) 1.5.dp.toPx() else 0f
-
-            val baseFill = when {
-                isPressed -> KeyCapPressedSurface
-                isEnter -> glowColor.copy(alpha = 0.28f)
-                keySpec.isModifier -> KeyCapModifierSurface
-                else -> KeyCapSurface
-            }
+            val effectiveRadius = if (isEnter) maxOf(radiusPx, minOf(w, h) * 0.44f) else radiusPx
+            val cr = CornerRadius(effectiveRadius, effectiveRadius)
+            val pressOffset = if (visualPressed) 1.5.dp.toPx() else 0f
 
             when (settings.keycapStyle) {
                 KeycapStyle.PUDDING -> {
@@ -610,60 +632,80 @@ private fun RgbKeyCap(
                     val insetBottom = 4.5.dp.toPx()
                     val innerH = (h - insetTop - insetBottom).coerceAtLeast(4f)
                     drawRoundRect(
-                        color = if (isPressed) Color(0xFF1F2538) else Color(0xFF11141E),
+                        color = if (visualPressed) Color(0xFF1F2538) else Color(0xFF11141E),
                         topLeft = Offset(insetX, insetTop),
                         size = Size((w - insetX * 2).coerceAtLeast(4f), innerH),
                         cornerRadius = CornerRadius((radiusPx - 2f).coerceAtLeast(2f))
                     )
-                    // Subtle top specular highlight
-                    drawRoundRect(
-                        color = Color.White.copy(alpha = if (isPressed) 0.16f else 0.06f),
-                        topLeft = Offset(insetX, insetTop),
-                        size = Size((w - insetX * 2).coerceAtLeast(4f), innerH),
-                        cornerRadius = CornerRadius((radiusPx - 2f).coerceAtLeast(2f)),
-                        style = Stroke(width = 0.8.dp.toPx())
-                    )
+                    // Subtle top specular highlight only when Key borders is ON
+                    if (settings.showKeyBorders) {
+                        drawRoundRect(
+                            color = Color.White.copy(alpha = if (visualPressed) 0.16f else 0.08f),
+                            topLeft = Offset(insetX, insetTop),
+                            size = Size((w - insetX * 2).coerceAtLeast(4f), innerH),
+                            cornerRadius = CornerRadius((radiusPx - 2f).coerceAtLeast(2f)),
+                            style = Stroke(width = 0.8.dp.toPx())
+                        )
+                    }
                 }
 
                 KeycapStyle.FLOATING_GLOW -> {
-                    // Ambient underglow shadow behind keycap
+                    val isSpecialModifier = keySpec.isModifier && !isSpace && !isEnter
+                    val pillRadius = if (isEnter || keySpec.label == "?123" || keySpec.label == "ABC") {
+                        minOf(w, h) * 0.5f
+                    } else {
+                        cornerDp.toPx()
+                    }
+                    val pillCr = CornerRadius(pillRadius, pillRadius)
+                    val fillBrush = when {
+                        isEnter -> Brush.horizontalGradient(
+                            colors = listOf(Color(0xFFA8C7FA), Color(0xFF7CACF8))
+                        )
+                        isShift && isHighlighted -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFFA8C7FA), Color(0xFFA8C7FA))
+                        )
+                        isSpecialModifier -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF2B2C30), Color(0xFF2B2C30))
+                        )
+                        isPressed -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF4E5056), Color(0xFF4E5056))
+                        )
+                        else -> Brush.verticalGradient(
+                            colors = listOf(Color(0xFF36373B), Color(0xFF36373B))
+                        )
+                    }
+
                     drawRoundRect(
-                        color = glowColor.copy(alpha = (0.24f * settings.glowIntensity).coerceIn(0.1f, 0.45f)),
-                        topLeft = Offset(0f, 1.5.dp.toPx()),
-                        size = Size(w, h - 1.5.dp.toPx()),
-                        cornerRadius = cr
-                    )
-                    // Main obsidian body
-                    drawRoundRect(
-                        color = baseFill,
-                        topLeft = Offset(0.5.dp.toPx(), pressOffset),
-                        size = Size(w - 1.dp.toPx(), h - 2.dp.toPx() - pressOffset),
-                        cornerRadius = cr
-                    )
-                    // Razor RGB rim stroke
-                    drawRoundRect(
-                        color = glowColor.copy(alpha = if (isPressed) 1f else 0.85f),
-                        topLeft = Offset(0.5.dp.toPx(), pressOffset),
-                        size = Size(w - 1.dp.toPx(), h - 2.dp.toPx() - pressOffset),
-                        cornerRadius = cr,
-                        style = Stroke(width = if (isHighlighted || isPressed) 1.5.dp.toPx() else 1.dp.toPx())
+                        brush = fillBrush,
+                        topLeft = Offset(0f, pressOffset),
+                        size = Size(w, (h - pressOffset).coerceAtLeast(4f)),
+                        cornerRadius = pillCr
                     )
                 }
 
                 KeycapStyle.NEON_WIREFRAME -> {
-                    drawRoundRect(
-                        color = if (isPressed) glowColor.copy(alpha = 0.35f) else Color(0xFF0A0C13),
-                        topLeft = Offset(0f, pressOffset),
-                        size = Size(w, h - pressOffset),
-                        cornerRadius = cr
-                    )
-                    drawRoundRect(
-                        color = glowColor.copy(alpha = if (isPressed) 1f else 0.92f),
-                        topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx() + pressOffset),
-                        size = Size(w - 1.6.dp.toPx(), h - 1.6.dp.toPx() - pressOffset),
-                        cornerRadius = cr,
-                        style = Stroke(width = if (isPressed || isHighlighted) 1.7.dp.toPx() else 1.15.dp.toPx())
-                    )
+                    if (settings.showKeyBorders) {
+                        drawRoundRect(
+                            color = if (visualPressed) glowColor.copy(alpha = 0.35f) else Color(0x1AFFFFFF),
+                            topLeft = Offset(0f, pressOffset),
+                            size = Size(w, h - pressOffset),
+                            cornerRadius = cr
+                        )
+                        drawRoundRect(
+                            color = glowColor.copy(alpha = if (visualPressed) 1f else 0.92f),
+                            topLeft = Offset(0.8.dp.toPx(), 0.8.dp.toPx() + pressOffset),
+                            size = Size(w - 1.6.dp.toPx(), h - 1.6.dp.toPx() - pressOffset),
+                            cornerRadius = cr,
+                            style = Stroke(width = if (visualPressed || isHighlighted) 1.7.dp.toPx() else 1.15.dp.toPx())
+                        )
+                    } else {
+                        drawRoundRect(
+                            color = glowColor.copy(alpha = if (visualPressed) 0.45f else 0.24f),
+                            topLeft = Offset(0f, pressOffset),
+                            size = Size(w, h - pressOffset),
+                            cornerRadius = cr
+                        )
+                    }
                 }
 
                 KeycapStyle.SOLID_MECH -> {
@@ -678,8 +720,8 @@ private fun RgbKeyCap(
                     drawRoundRect(
                         brush = Brush.verticalGradient(
                             colors = listOf(
-                                if (isPressed) Color(0xFF282F45) else Color(0xFF1D2233),
-                                if (isPressed) Color(0xFF1C2133) else Color(0xFF141826)
+                                if (visualPressed) Color(0xFF282F45) else Color(0xFF1D2233),
+                                if (visualPressed) Color(0xFF1C2133) else Color(0xFF141826)
                             )
                         ),
                         topLeft = Offset(0f, pressOffset),
@@ -688,12 +730,32 @@ private fun RgbKeyCap(
                     )
                     // Subtle bottom LED accent slit
                     drawRoundRect(
-                        color = glowColor.copy(alpha = if (isPressed) 1f else 0.85f),
+                        color = glowColor.copy(alpha = if (visualPressed) 1f else 0.85f),
                         topLeft = Offset(w * 0.22f, h - 5.dp.toPx()),
                         size = Size(w * 0.56f, 2.dp.toPx()),
                         cornerRadius = CornerRadius(2f, 2f)
                     )
                 }
+            }
+
+            if (isSpace && isDraggingCursor) {
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color(0x6600E5FF), Color(0x661D4ED8), Color(0x66F5C84C))
+                    ),
+                    topLeft = Offset(0f, 0f),
+                    size = Size(w, h),
+                    cornerRadius = cr
+                )
+                drawRoundRect(
+                    brush = Brush.horizontalGradient(
+                        listOf(Color(0xFF00E5FF), Color(0xFF3B82F6), Color(0xFFF5C84C))
+                    ),
+                    topLeft = Offset(0.75.dp.toPx(), 0.75.dp.toPx()),
+                    size = Size((w - 1.5.dp.toPx()).coerceAtLeast(2f), (h - 1.5.dp.toPx()).coerceAtLeast(2f)),
+                    cornerRadius = cr,
+                    style = Stroke(width = 1.5.dp.toPx())
+                )
             }
         }
 
@@ -703,7 +765,7 @@ private fun RgbKeyCap(
                 text = keySpec.secondaryHint,
                 fontFamily = JetBrainsMonoFamily,
                 fontSize = 8.sp,
-                color = TextSecondary.copy(alpha = 0.65f),
+                color = Color(0xCCFFFFFF),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 3.dp, end = 4.dp)
@@ -712,7 +774,7 @@ private fun RgbKeyCap(
 
         // Keycap Legend / Icon
         val legendColor = when {
-            isPressed -> Color.White
+            visualPressed -> Color.White
             isEnter -> Color.White
             settings.illuminatedLegends -> glowColor.copy(alpha = 1f)
             else -> TextPrimary
@@ -720,11 +782,18 @@ private fun RgbKeyCap(
 
         when {
             isShift -> {
+                val activeShiftTint = if (isHighlighted && settings.keycapStyle == KeycapStyle.FLOATING_GLOW) {
+                    Color(0xFF062E6F)
+                } else if (isHighlighted) {
+                    glowColor.copy(alpha = 1f)
+                } else {
+                    legendColor
+                }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Icon(
                         imageVector = Icons.Filled.KeyboardCapslock,
                         contentDescription = stringResource(R.string.cd_shift),
-                        tint = if (isHighlighted) glowColor.copy(alpha = 1f) else legendColor,
+                        tint = activeShiftTint,
                         modifier = Modifier.size(19.dp)
                     )
                     if (isCapsLocked) {
@@ -732,7 +801,7 @@ private fun RgbKeyCap(
                             modifier = Modifier
                                 .size(width = 12.dp, height = 2.dp)
                                 .clip(CircleShape)
-                                .background(glowColor.copy(alpha = 1f))
+                                .background(activeShiftTint)
                         )
                     }
                 }
@@ -748,11 +817,12 @@ private fun RgbKeyCap(
             }
 
             isEnter -> {
+                val enterTint = if (settings.keycapStyle == KeycapStyle.FLOATING_GLOW) Color(0xFF062E6F) else Color.White
                 if (keySpec.label == "↵") {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardReturn,
                         contentDescription = stringResource(R.string.cd_enter),
-                        tint = Color.White,
+                        tint = enterTint,
                         modifier = Modifier.size(20.dp)
                     )
                 } else {
@@ -761,7 +831,7 @@ private fun RgbKeyCap(
                         fontFamily = SpaceGroteskFamily,
                         fontWeight = FontWeight.Bold,
                         fontSize = 11.sp,
-                        color = Color.White,
+                        color = enterTint,
                         maxLines = 1,
                         overflow = TextOverflow.Clip
                     )
@@ -770,12 +840,12 @@ private fun RgbKeyCap(
 
             isSpace -> {
                 Text(
-                    text = keySpec.label,
-                    fontFamily = if (keySpec.isBengaliGlyph) FontFamily.Default else JetBrainsMonoFamily,
-                    fontWeight = FontWeight.Medium,
-                    fontSize = 10.sp,
-                    letterSpacing = if (keySpec.isBengaliGlyph) 0.4.sp else 1.4.sp,
-                    color = legendColor.copy(alpha = 0.78f),
+                    text = if (isDraggingCursor) "↔  Cursor" else keySpec.label,
+                    fontFamily = if (isDraggingCursor || keySpec.isBengaliGlyph) FontFamily.Default else JetBrainsMonoFamily,
+                    fontWeight = if (isDraggingCursor) FontWeight.SemiBold else FontWeight.Medium,
+                    fontSize = if (isDraggingCursor) 13.sp else 10.sp,
+                    letterSpacing = if (isDraggingCursor) 0.3.sp else if (keySpec.isBengaliGlyph) 0.4.sp else 1.4.sp,
+                    color = if (isDraggingCursor) Color.White else legendColor.copy(alpha = 0.78f),
                     maxLines = 1
                 )
             }

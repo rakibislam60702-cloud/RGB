@@ -16,28 +16,39 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import androidx.core.content.ContextCompat
 import com.example.model.LanguageCatalog
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlin.math.PI
+import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Ultra-accurate direct same-language & Voice-to-Banglish controller backed by Android's
- * `SpeechRecognizer` with `EXTRA_PREFER_OFFLINE = false`, `EXTRA_PARTIAL_RESULTS = true`,
- * and `EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE = true`.
- *
- * Modes:
- * - Quick Single Tap (`lockedContinuous = false`): listens for one sentence and auto-stops cleanly.
- * - Hold / Long-Press (`lockedContinuous = true`): hands-free Continuous Voice Lock that never
- *   auto-stops across pauses or finished sentences until the user explicitly taps Mic again.
- * - Single subtle start chime on initial start only; suppresses system end-of-speech beeps.
- * - Maps `bn_en` (`বাংলিশ (BN-EN)`) to `bn-IN` and converts Bengali speech in real time into
- *   natural Indian / West Bengal Romanized Bengali via [BengaliTransliterator].
+ * Direct same-language & Voice-to-Banglish controller backed by Android's `SpeechRecognizer`
+ * with real microphone RMS audio reactivity and six discrete visualizer lifecycle states:
+ * - [MicAnimationState.MIC_OFF]: Capsule hidden, zero background animation.
+ * - [MicAnimationState.MIC_IDLE]: Black capsule with electric cyan icon & subtle breathing glow.
+ * - [MicAnimationState.LISTENING]: Audio-reactive vertical rounded bars driven by real RMS input.
+ * - [MicAnimationState.PROCESSING]: Subtle violet light sweep while speech finalizes.
+ * - [MicAnimationState.SUCCESS]: Brief emerald glow pulse on completion before returning to idle/closed.
+ * - [MicAnimationState.MIC_CLOSED]: Smooth slide-left and fade-out exit before returning to [MicAnimationState.MIC_OFF].
  */
 class OnlineVoiceTypingController(
     private val context: Context,
     private val onStateChanged: (VoiceListeningState) -> Unit,
     private val onPartialText: (String) -> Unit,
-    private val onFinalText: (String) -> Unit
+    private val onFinalText: (String) -> Unit,
+    private val onAudioAmplitudeChanged: ((Float) -> Unit)? = null
 ) {
+    enum class MicAnimationState {
+        MIC_OFF,
+        MIC_IDLE,
+        LISTENING,
+        PROCESSING,
+        SUCCESS,
+        MIC_CLOSED
+    }
+
     enum class VoiceLocale(val tag: String, val badge: String, val displayLabel: String) {
         BANGLISH_IN("bn-IN", "বাংলিশ", "বাংলিশ (BN-EN)"),
         BENGALI_BD("bn-BD", "বাংলা", "বাংলা (BD)"),
@@ -62,15 +73,23 @@ class OnlineVoiceTypingController(
         val isLockedContinuous: Boolean = false,
         val locale: VoiceLocale = VoiceLocale.ENGLISH_IN,
         val partialTranscript: String = "",
-        val errorMessage: String? = null
-    )
+        val errorMessage: String? = null,
+        val animationState: MicAnimationState = MicAnimationState.MIC_OFF
+    ) {
+        val isVisualizerActive: Boolean
+            get() = animationState != MicAnimationState.MIC_OFF
+    }
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val audioManager: AudioManager? =
         context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
 
+    private val _audioAmplitudeFlow = MutableStateFlow(0f)
+    val audioAmplitudeFlow: StateFlow<Float> = _audioAmplitudeFlow.asStateFlow()
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var currentLocale: VoiceLocale = VoiceLocale.ENGLISH_IN
+    private var currentAnimationState: MicAnimationState = MicAnimationState.MIC_OFF
     private var isListening = false
     private var isLockedContinuous = false
     private var isUserStopped = false
@@ -78,11 +97,38 @@ class OnlineVoiceTypingController(
     private var banglishRecognitionTag: String = "bn-IN"
     private var lastEmittedPartial = ""
     private var systemBeepMuted = false
+    private var currentSmoothedAmplitude = 0f
 
     private val unmuteRunnable = Runnable { unmuteSystemBeepIfNeeded() }
     private val continuousRestartRunnable = Runnable {
         if (isLockedContinuous && !isUserStopped && hasAudioPermission()) {
             startSessionInternal(playChime = false)
+        }
+    }
+    private val silenceDecayRunnable = object : Runnable {
+        override fun run() {
+            if (currentSmoothedAmplitude > 0.005f) {
+                currentSmoothedAmplitude *= 0.52f
+                if (currentSmoothedAmplitude < 0.01f) currentSmoothedAmplitude = 0f
+                publishAmplitude(currentSmoothedAmplitude)
+                if (currentSmoothedAmplitude > 0f && isListening) {
+                    mainHandler.postDelayed(this, 60L)
+                }
+            }
+        }
+    }
+    private val successAdvanceRunnable = Runnable {
+        if (isUserStopped) return@Runnable
+        if (isLockedContinuous) {
+            scheduleContinuousRestart()
+        } else {
+            beginCloseTransition()
+        }
+    }
+    private val closeFinishRunnable = Runnable {
+        if (currentAnimationState == MicAnimationState.MIC_CLOSED) {
+            currentAnimationState = MicAnimationState.MIC_OFF
+            publishState(isListening = false, errorMessage = null)
         }
     }
 
@@ -102,16 +148,16 @@ class OnlineVoiceTypingController(
     fun isContinuousLocked(): Boolean = isLockedContinuous
 
     fun startListening(locale: VoiceLocale, lockedContinuous: Boolean = false) {
+        cancelLifecycleRunnables()
         if (!hasAudioPermission()) {
             isLockedContinuous = false
             isListening = false
-            onStateChanged(
-                VoiceListeningState(
-                    isListening = false,
-                    isLockedContinuous = false,
-                    locale = locale,
-                    errorMessage = "Microphone permission required"
-                )
+            currentAnimationState = MicAnimationState.MIC_OFF
+            resetAmplitude()
+            publishState(
+                isListening = false,
+                locale = locale,
+                errorMessage = "Microphone permission required"
             )
             return
         }
@@ -119,13 +165,12 @@ class OnlineVoiceTypingController(
         if (!isAvailable()) {
             isLockedContinuous = false
             isListening = false
-            onStateChanged(
-                VoiceListeningState(
-                    isListening = false,
-                    isLockedContinuous = false,
-                    locale = locale,
-                    errorMessage = "Google Speech Recognition service unavailable"
-                )
+            currentAnimationState = MicAnimationState.MIC_OFF
+            resetAmplitude()
+            publishState(
+                isListening = false,
+                locale = locale,
+                errorMessage = "Google Speech Recognition service unavailable"
             )
             return
         }
@@ -136,8 +181,9 @@ class OnlineVoiceTypingController(
         lastEmittedPartial = ""
         triedBnFallback = false
         banglishRecognitionTag = "bn-IN"
+        resetAmplitude()
 
-        mainHandler.removeCallbacks(continuousRestartRunnable)
+        currentAnimationState = MicAnimationState.MIC_IDLE
         startSessionInternal(playChime = true)
     }
 
@@ -149,22 +195,13 @@ class OnlineVoiceTypingController(
         if (!isListening || isUserStopped) return
         if (!isLockedContinuous) {
             isLockedContinuous = true
-            onStateChanged(
-                VoiceListeningState(
-                    isListening = true,
-                    isLockedContinuous = true,
-                    locale = currentLocale,
-                    partialTranscript = lastEmittedPartial,
-                    errorMessage = null
-                )
-            )
+            publishState(isListening = true, partial = lastEmittedPartial)
         }
     }
 
     private fun startSessionInternal(playChime: Boolean) {
         stopInternal()
 
-        // Suppress Android's default SpeechRecognizer start/end beep so only our single subtle chime plays
         muteSystemBeepBriefly(durationMs = 450L)
         if (playChime) {
             playSubtleStartChime()
@@ -174,14 +211,12 @@ class OnlineVoiceTypingController(
         if (recognizer == null) {
             isListening = false
             isLockedContinuous = false
+            currentAnimationState = MicAnimationState.MIC_OFF
+            resetAmplitude()
             unmuteSystemBeepIfNeeded()
-            onStateChanged(
-                VoiceListeningState(
-                    isListening = false,
-                    isLockedContinuous = false,
-                    locale = currentLocale,
-                    errorMessage = "Unable to initialize voice recognizer"
-                )
+            publishState(
+                isListening = false,
+                errorMessage = "Unable to initialize voice recognizer"
             )
             return
         }
@@ -191,32 +226,66 @@ class OnlineVoiceTypingController(
             override fun onReadyForSpeech(params: Bundle?) {
                 if (isUserStopped) return
                 isListening = true
-                onStateChanged(
-                    VoiceListeningState(
-                        isListening = true,
-                        isLockedContinuous = isLockedContinuous,
-                        locale = currentLocale,
-                        partialTranscript = "",
-                        errorMessage = null
-                    )
-                )
+                if (currentAnimationState == MicAnimationState.MIC_OFF ||
+                    currentAnimationState == MicAnimationState.MIC_CLOSED ||
+                    currentAnimationState == MicAnimationState.SUCCESS
+                ) {
+                    currentAnimationState = MicAnimationState.MIC_IDLE
+                }
+                publishState(isListening = true, partial = "")
             }
 
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBeginningOfSpeech() {
+                if (isUserStopped) return
+                if (currentAnimationState == MicAnimationState.MIC_IDLE) {
+                    currentAnimationState = MicAnimationState.LISTENING
+                    publishState(isListening = true, partial = lastEmittedPartial)
+                }
+            }
+
+            override fun onRmsChanged(rmsdB: Float) {
+                if (isUserStopped || !isListening) return
+                val rawNorm = normalizeRmsDb(rmsdB)
+                currentSmoothedAmplitude = if (rawNorm >= currentSmoothedAmplitude) {
+                    currentSmoothedAmplitude + (rawNorm - currentSmoothedAmplitude) * 0.62f
+                } else {
+                    currentSmoothedAmplitude + (rawNorm - currentSmoothedAmplitude) * 0.28f
+                }
+                if (currentSmoothedAmplitude < 0.01f) currentSmoothedAmplitude = 0f
+                publishAmplitude(currentSmoothedAmplitude)
+
+                mainHandler.removeCallbacks(silenceDecayRunnable)
+                if (currentSmoothedAmplitude > 0f) {
+                    mainHandler.postDelayed(silenceDecayRunnable, 220L)
+                }
+
+                if (rawNorm > 0.045f && currentAnimationState == MicAnimationState.MIC_IDLE) {
+                    currentAnimationState = MicAnimationState.LISTENING
+                    publishState(isListening = true, partial = lastEmittedPartial)
+                }
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) = Unit
 
             override fun onEndOfSpeech() {
-                // Mute the recognizer's trailing end-of-speech chime
+                if (isUserStopped) return
                 muteSystemBeepBriefly(durationMs = 420L)
+                resetAmplitude()
                 if (!isLockedContinuous) {
                     isListening = false
+                }
+                if (currentAnimationState == MicAnimationState.LISTENING ||
+                    currentAnimationState == MicAnimationState.MIC_IDLE
+                ) {
+                    currentAnimationState = MicAnimationState.PROCESSING
+                    publishState(isListening = isLockedContinuous, partial = lastEmittedPartial)
                 }
             }
 
             override fun onError(error: Int) {
                 if (isUserStopped) return
                 muteSystemBeepBriefly(durationMs = 360L)
+                resetAmplitude()
 
                 // Automatic bn-IN <-> bn-BD fallback if speech engine doesn't support one regional Bengali tag
                 if ((currentLocale == VoiceLocale.BENGALI_IN ||
@@ -247,20 +316,7 @@ class OnlineVoiceTypingController(
                     val salvaged = lastEmittedPartial
                     lastEmittedPartial = ""
                     onFinalText(salvaged)
-                    if (isLockedContinuous) {
-                        scheduleContinuousRestart()
-                        return
-                    }
-                    isListening = false
-                    onStateChanged(
-                        VoiceListeningState(
-                            isListening = false,
-                            isLockedContinuous = false,
-                            locale = currentLocale,
-                            partialTranscript = "",
-                            errorMessage = null
-                        )
-                    )
+                    triggerSuccessState()
                     return
                 }
 
@@ -287,20 +343,20 @@ class OnlineVoiceTypingController(
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard — tap mic to retry"
                     else -> "Voice typing paused — tap mic to retry"
                 }
-                onStateChanged(
-                    VoiceListeningState(
-                        isListening = false,
-                        isLockedContinuous = false,
-                        locale = currentLocale,
-                        partialTranscript = "",
-                        errorMessage = msg
-                    )
-                )
+                if (currentAnimationState != MicAnimationState.MIC_OFF) {
+                    currentAnimationState = MicAnimationState.MIC_CLOSED
+                    publishState(isListening = false, partial = "", errorMessage = msg)
+                    mainHandler.removeCallbacks(closeFinishRunnable)
+                    mainHandler.postDelayed(closeFinishRunnable, 300L)
+                } else {
+                    publishState(isListening = false, partial = "", errorMessage = msg)
+                }
             }
 
             override fun onResults(results: Bundle?) {
                 if (isUserStopped) return
                 muteSystemBeepBriefly(durationMs = 360L)
+                resetAmplitude()
 
                 val rawText = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
@@ -317,24 +373,13 @@ class OnlineVoiceTypingController(
 
                 if (finalFormatted.isNotEmpty()) {
                     onFinalText(finalFormatted)
-                }
-
-                if (isLockedContinuous) {
-                    // Never auto-stop in locked continuous mode — immediately reopen silent stream
+                    triggerSuccessState()
+                } else if (isLockedContinuous) {
                     scheduleContinuousRestart()
                 } else {
-                    // Quick single tap auto-stops cleanly after the sentence finishes
                     isListening = false
                     stopInternal()
-                    onStateChanged(
-                        VoiceListeningState(
-                            isListening = false,
-                            isLockedContinuous = false,
-                            locale = currentLocale,
-                            partialTranscript = "",
-                            errorMessage = null
-                        )
-                    )
+                    beginCloseTransition()
                 }
             }
 
@@ -349,15 +394,8 @@ class OnlineVoiceTypingController(
                     val formatted = transformTranscript(rawPartial)
                     lastEmittedPartial = formatted
                     onPartialText(formatted)
-                    onStateChanged(
-                        VoiceListeningState(
-                            isListening = true,
-                            isLockedContinuous = isLockedContinuous,
-                            locale = currentLocale,
-                            partialTranscript = formatted,
-                            errorMessage = null
-                        )
-                    )
+                    currentAnimationState = MicAnimationState.LISTENING
+                    publishState(isListening = true, partial = formatted)
                 }
             }
 
@@ -389,84 +427,116 @@ class OnlineVoiceTypingController(
         }
 
         isListening = true
-        onStateChanged(
-            VoiceListeningState(
-                isListening = true,
-                isLockedContinuous = isLockedContinuous,
-                locale = currentLocale,
-                partialTranscript = "",
-                errorMessage = null
-            )
-        )
+        currentAnimationState = MicAnimationState.MIC_IDLE
+        publishState(isListening = true, partial = "")
         runCatching { recognizer.startListening(intent) }.onFailure {
             isListening = false
             isLockedContinuous = false
+            currentAnimationState = MicAnimationState.MIC_OFF
+            resetAmplitude()
             unmuteSystemBeepIfNeeded()
-            onStateChanged(
-                VoiceListeningState(
-                    isListening = false,
-                    isLockedContinuous = false,
-                    locale = currentLocale,
-                    errorMessage = "Unable to start online voice recognition"
-                )
+            publishState(
+                isListening = false,
+                errorMessage = "Unable to start online voice recognition"
             )
         }
+    }
+
+    private fun triggerSuccessState() {
+        if (!isLockedContinuous) {
+            isListening = false
+            stopInternal()
+        }
+        currentAnimationState = MicAnimationState.SUCCESS
+        publishState(isListening = isLockedContinuous, partial = "")
+        mainHandler.removeCallbacks(successAdvanceRunnable)
+        mainHandler.postDelayed(successAdvanceRunnable, 460L)
+    }
+
+    private fun beginCloseTransition() {
+        if (currentAnimationState == MicAnimationState.MIC_OFF) return
+        currentAnimationState = MicAnimationState.MIC_CLOSED
+        publishState(isListening = false, partial = "")
+        mainHandler.removeCallbacks(closeFinishRunnable)
+        mainHandler.postDelayed(closeFinishRunnable, 300L)
     }
 
     private fun scheduleContinuousRestart() {
         if (!isLockedContinuous || isUserStopped) return
         isListening = true
-        onStateChanged(
-            VoiceListeningState(
-                isListening = true,
-                isLockedContinuous = true,
-                locale = currentLocale,
-                partialTranscript = "",
-                errorMessage = null
-            )
-        )
+        currentAnimationState = MicAnimationState.MIC_IDLE
+        resetAmplitude()
+        publishState(isListening = true, partial = "")
         mainHandler.removeCallbacks(continuousRestartRunnable)
         mainHandler.postDelayed(continuousRestartRunnable, 180L)
     }
 
     private fun transformTranscript(rawText: String): String {
-        return if (currentLocale == VoiceLocale.BANGLISH_IN) {
-            BengaliTransliterator
-                .transliterate(rawText, capitalizeSentences = true)
-                .replace("।", ".")
-                .replace("॥", ".")
-                .trim()
-        } else {
-            rawText
-        }
+        return transformTranscriptForLocale(rawText, currentLocale)
     }
 
     fun stopListening() {
         isUserStopped = true
         isLockedContinuous = false
         lastEmittedPartial = ""
-        mainHandler.removeCallbacks(continuousRestartRunnable)
+        cancelLifecycleRunnables()
+        resetAmplitude()
         muteSystemBeepBriefly(durationMs = 320L)
         stopInternal()
-        onStateChanged(
-            VoiceListeningState(
-                isListening = false,
-                isLockedContinuous = false,
-                locale = currentLocale,
-                partialTranscript = "",
-                errorMessage = null
-            )
-        )
+        if (currentAnimationState != MicAnimationState.MIC_OFF) {
+            beginCloseTransition()
+        } else {
+            publishState(isListening = false, partial = "")
+        }
     }
 
     fun destroy() {
         isUserStopped = true
         isLockedContinuous = false
         lastEmittedPartial = ""
-        mainHandler.removeCallbacks(continuousRestartRunnable)
+        cancelLifecycleRunnables()
         mainHandler.removeCallbacks(unmuteRunnable)
+        resetAmplitude()
+        currentAnimationState = MicAnimationState.MIC_OFF
         stopInternal()
         unmuteSystemBeepIfNeeded()
+    }
+
+    private fun cancelLifecycleRunnables() {
+        mainHandler.removeCallbacks(continuousRestartRunnable)
+        mainHandler.removeCallbacks(silenceDecayRunnable)
+        mainHandler.removeCallbacks(successAdvanceRunnable)
+        mainHandler.removeCallbacks(closeFinishRunnable)
+    }
+
+    private fun resetAmplitude() {
+        mainHandler.removeCallbacks(silenceDecayRunnable)
+        currentSmoothedAmplitude = 0f
+        publishAmplitude(0f)
+    }
+
+    private fun publishAmplitude(value: Float) {
+        val clamped = value.coerceIn(0f, 1f)
+        _audioAmplitudeFlow.value = clamped
+        onAudioAmplitudeChanged?.invoke(clamped)
+    }
+
+    private fun publishState(
+        isListening: Boolean,
+        locale: VoiceLocale = currentLocale,
+        partial: String = "",
+        errorMessage: String? = null
+    ) {
+        onStateChanged(
+            VoiceListeningState(
+                isListening = isListening,
+                isLockedContinuous = isLockedContinuous,
+                locale = locale,
+                partialTranscript = partial,
+                errorMessage = errorMessage,
+                animationState = currentAnimationState
+            )
+        )
     }
 
     private fun stopInternal() {
@@ -478,10 +548,6 @@ class OnlineVoiceTypingController(
         speechRecognizer = null
     }
 
-    /**
-     * Briefly mutes Android's notification/system recognition beep so end-of-speech and
-     * continuous-lock restarts stay completely silent. Always restores cleanly.
-     */
     private fun muteSystemBeepBriefly(durationMs: Long) {
         val am = audioManager ?: return
         mainHandler.removeCallbacks(unmuteRunnable)
@@ -506,10 +572,6 @@ class OnlineVoiceTypingController(
         }
     }
 
-    /**
-     * Plays ONE crisp, subtle 55ms soft chime when voice listening starts.
-     * Never plays on end-of-speech or during hands-free continuous lock restarts.
-     */
     private fun playSubtleStartChime() {
         Thread {
             runCatching {
@@ -520,7 +582,6 @@ class OnlineVoiceTypingController(
                 for (i in 0 until numSamples) {
                     val t = i.toDouble() / sampleRate.toDouble()
                     val progress = i.toDouble() / numSamples.toDouble()
-                    // Gentle upward two-harmonic soft glass chime with smooth fade-in/out envelope
                     val freq = 680.0 + 180.0 * progress
                     val env = sin(PI * progress)
                     val sample = (sin(2.0 * PI * freq * t) * 0.72 + sin(2.0 * PI * (freq * 1.5) * t) * 0.28) * env
@@ -553,6 +614,32 @@ class OnlineVoiceTypingController(
     }
 
     companion object {
+        private const val RMS_NOISE_FLOOR_DB = 1.2f
+        private const val RMS_MAX_DB = 10.5f
+
+        /**
+         * Maps raw Android `SpeechRecognizer.onRmsChanged(rmsdB)` values into `[0f, 1f]`.
+         * Silence and room noise floors remain `0f` so idle bars never fake speech movement.
+         */
+        fun normalizeRmsDb(rmsdB: Float): Float {
+            if (rmsdB.isNaN() || rmsdB <= RMS_NOISE_FLOOR_DB) return 0f
+            val linear = ((rmsdB - RMS_NOISE_FLOOR_DB) / (RMS_MAX_DB - RMS_NOISE_FLOOR_DB)).coerceIn(0f, 1f)
+            return linear.toDouble().pow(0.82).toFloat().coerceIn(0f, 1f)
+        }
+
+        fun transformTranscriptForLocale(rawText: String, locale: VoiceLocale): String {
+            return when (locale) {
+                VoiceLocale.BANGLISH_IN -> BengaliTransliterator
+                    .transliterate(rawText, capitalizeSentences = true)
+                    .replace("।", ".")
+                    .replace("॥", ".")
+                    .trim()
+                VoiceLocale.BENGALI_BD,
+                VoiceLocale.BENGALI_IN -> PowerfulBanglaEngine.normalizeBanglaGrammarAndSpelling(rawText)
+                else -> rawText
+            }
+        }
+
         fun localeForLanguageId(langId: String): VoiceLocale = when (langId) {
             LanguageCatalog.BANGLISH_ID -> VoiceLocale.BANGLISH_IN
             "bn" -> VoiceLocale.BENGALI_IN

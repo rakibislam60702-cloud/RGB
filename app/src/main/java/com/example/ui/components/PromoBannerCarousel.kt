@@ -55,7 +55,14 @@ import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.OrbitronFamily
+import com.example.ui.theme.PillIceBlueBg
+import com.example.ui.theme.PillIceBlueBorder
+import com.example.ui.theme.PillIceBlueText
+import com.example.ui.theme.PillMutedGoldBg
+import com.example.ui.theme.PillMutedGoldBorder
+import com.example.ui.theme.PillMutedGoldText
 import com.example.ui.theme.RoyalGold
+import com.example.ui.theme.TextMuted
 import com.example.ui.theme.luminousGlassCard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -90,7 +97,7 @@ fun PromoBannerCarousel(
             badge = "FLAGSHIP RGB • LIVE",
             title = banners.banner1Title.ifBlank { PromoBannerConfig.DEFAULT_BANNER1_TITLE },
             subtitle = banners.banner1Subtitle.ifBlank { PromoBannerConfig.DEFAULT_BANNER1_SUBTITLE },
-            accentColors = listOf(Color(0xFF150B2E), Color(0xFF280E3C), Color(0xFF0A2A43)),
+            accentColors = listOf(Color(0xFF060713), Color(0xFF11152B), Color(0xFF1C2140)),
             glowColor = NeonCyan
         ),
         PromoBannerSlide(
@@ -99,7 +106,7 @@ fun PromoBannerCarousel(
             badge = "SPECIAL FEATURES • PRO",
             title = banners.banner2Title.ifBlank { PromoBannerConfig.DEFAULT_BANNER2_TITLE },
             subtitle = banners.banner2Subtitle.ifBlank { PromoBannerConfig.DEFAULT_BANNER2_SUBTITLE },
-            accentColors = listOf(Color(0xFF1B0E2A), Color(0xFF3A1228), Color(0xFF261D09)),
+            accentColors = listOf(Color(0xFF060713), Color(0xFF161B36), Color(0xFF28193B)),
             glowColor = RoyalGold
         )
     )
@@ -156,8 +163,8 @@ fun PromoBannerCarousel(
                             } else {
                                 Brush.horizontalGradient(
                                     listOf(
-                                        Color.White.copy(alpha = 0.28f),
-                                        Color.White.copy(alpha = 0.28f)
+                                        TextMuted.copy(alpha = 0.30f),
+                                        TextMuted.copy(alpha = 0.30f)
                                     )
                                 )
                             }
@@ -263,9 +270,9 @@ private fun PromoBannerCard(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x88090B16),
-                        0.45f to Color(0x700D1022),
-                        1.0f to Color(0xD6080A14)
+                        0.0f to Color(0x88060713),
+                        0.45f to Color(0x700B0D21),
+                        1.0f to Color(0xE0060713)
                     )
                 )
         )
@@ -281,11 +288,14 @@ private fun PromoBannerCard(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                val pillBg = if (slide.index == 0) PillIceBlueBg else PillMutedGoldBg
+                val pillBorder = if (slide.index == 0) PillIceBlueBorder else PillMutedGoldBorder
+                val pillFg = if (slide.index == 0) PillIceBlueText else PillMutedGoldText
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(Color.Black.copy(alpha = 0.50f))
-                        .border(1.dp, slide.glowColor.copy(alpha = 0.8f), RoundedCornerShape(999.dp))
+                        .background(pillBg)
+                        .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
@@ -293,7 +303,7 @@ private fun PromoBannerCard(
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = if (slide.index == 0) NeonCyan else RoyalGold,
+                        color = pillFg,
                         maxLines = 1
                     )
                 }
@@ -301,7 +311,7 @@ private fun PromoBannerCard(
                     modifier = Modifier
                         .size(7.dp)
                         .clip(CircleShape)
-                        .background(if (slide.index == 0) NeonMagenta else NeonAmber)
+                        .background(pillFg.copy(alpha = 0.85f))
                 )
             }
 

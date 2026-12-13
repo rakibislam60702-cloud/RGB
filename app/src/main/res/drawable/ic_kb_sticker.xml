@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="44dp"
+    android:height="44dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Dark Rounded Tile -->
+    <path
+        android:fillColor="#0D1324"
+        android:pathData="M24,0 H76 A24,24 0 0,1 100,24 V76 A24,24 0 0,1 76,100 H24 A24,24 0 0,1 0,76 V24 A24,24 0 0,1 24,0 Z" />
+
+    <!-- Circular Die-Cut Peeling Sticker Body (NOT a rectangular file icon) -->
+    <path
+        android:fillColor="#1A102B"
+        android:pathData="M50,20 A30,30 0 1,1 50,80 A30,30 0 0,1 20,50 A30,30 0 0,1 50,20 Z" />
+
+    <!-- Main Sticker Outline with Bottom-Right Peel Notch -->
+    <path
+        android:pathData="M78.5,58.5 A30,30 0 1,0 58.5,78.5 L78.5,58.5 Z"
+        android:strokeColor="#FF5CA8"
+        android:strokeWidth="6.8"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Curved Sticker Peel Flap -->
+    <path
+        android:fillColor="#3A1542"
+        android:pathData="M58.5,78.5 Q59,60 78.5,58.5 Z"
+        android:strokeColor="#C084FC"
+        android:strokeWidth="6.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round" />
+
+    <!-- Cute Sticker Face Inside Badge -->
+    <path
+        android:fillColor="#FF5CA8"
+        android:pathData="M40.5,40.5 A4,4 0 1,1 40.5,48.5 A4,4 0 1,1 40.5,40.5 Z" />
+    <path
+        android:fillColor="#FF5CA8"
+        android:pathData="M59.5,40.5 A4,4 0 1,1 59.5,48.5 A4,4 0 1,1 59.5,40.5 Z" />
+    <path
+        android:pathData="M41.5,55.5 Q50,63.5 58.5,55.5"
+        android:strokeColor="#FF85C2"
+        android:strokeWidth="5.8"
+        android:strokeLineCap="round" />
+</vector>

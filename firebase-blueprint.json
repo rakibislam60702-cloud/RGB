@@ -1,0 +1,139 @@
+{
+  "entities": {
+    "GlobalAdConfig": {
+      "title": "GlobalAdConfig",
+      "description": "Read-only remote AdMob feature unlock configuration under app_control.",
+      "type": "object",
+      "properties": {
+        "aiFeatureAds": { "type": "integer", "description": "Rewarded ads needed for AI feature pass" },
+        "romanceBengaliAds": { "type": "integer", "description": "Rewarded ads needed for Romance Bengali pass" },
+        "touchEffectAds": { "type": "integer", "description": "Rewarded ads needed for Touch Effect pass" },
+        "markedAnimationAds": { "type": "integer", "description": "Rewarded ads needed for Marked Animation pass" },
+        "aiFeatureDays": { "type": "integer", "description": "Unlock duration in days for AI feature pass" },
+        "romanceBengaliDays": { "type": "integer", "description": "Unlock duration in days for Romance Bengali pass" },
+        "touchEffectDays": { "type": "integer", "description": "Unlock duration in days for Touch Effect pass" },
+        "markedAnimationDays": { "type": "integer", "description": "Unlock duration in days for Marked Animation pass" },
+        "adSupportEnabled": { "type": "boolean", "description": "Whether rewarded ad support is enabled" }
+      }
+    },
+    "UserCloudProfile": {
+      "title": "UserCloudProfile",
+      "description": "Authenticated user's keyboard cloud profile and hardware RK-ID record.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Firebase Auth UID of the signed-in user" },
+        "displayName": { "type": "string", "description": "Google display name" },
+        "email": { "type": "string", "description": "Google account email" },
+        "photoUrl": { "type": "string", "description": "Google avatar URL" },
+        "rkId": { "type": "string", "description": "Persistent hardware RK-ID" },
+        "deviceName": { "type": "string", "description": "Normalized device model string" },
+        "appVersion": { "type": "string", "description": "App version label" },
+        "totalAdsWatched": { "type": "integer", "description": "Total rewarded ads completed by this user" },
+        "adVerifiedStatus": { "type": "string", "enum": ["verified", "active", "pending"], "description": "Verification status" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server creation timestamp" },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server last update timestamp" }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "email",
+        "photoUrl",
+        "rkId",
+        "deviceName",
+        "appVersion",
+        "totalAdsWatched",
+        "adVerifiedStatus",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FeatureUnlockRecord": {
+      "title": "FeatureUnlockRecord",
+      "description": "Per-category rewarded ad progress and feature unlock state for the authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "categoryId": {
+          "type": "string",
+          "enum": [
+            "AI_FEATURE",
+            "ROMANCE_BENGALI",
+            "TOUCH_EFFECT",
+            "MARKED_ANIMATION",
+            "THEME_COMBO",
+            "STATIC_BANNER",
+            "CLOUD_ANIMATION"
+          ],
+          "description": "FeatureCategory enum name"
+        },
+        "adsWatched": { "type": "integer", "description": "Number of rewarded ads watched for this category" },
+        "adsRequired": { "type": "integer", "description": "Number of rewarded ads required" },
+        "durationDays": { "type": "integer", "description": "Grant duration in days" },
+        "unlockStatus": { "type": "string", "enum": ["LOCKED", "IN_PROGRESS", "UNLOCKED"], "description": "Unlock progress state" },
+        "unlockedAtMs": { "type": "integer", "description": "Epoch millis when unlocked" },
+        "expiresAtMs": { "type": "integer", "description": "Epoch millis when timed pass expires (0 for permanent)" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "categoryId",
+        "adsWatched",
+        "adsRequired",
+        "durationDays",
+        "unlockStatus",
+        "unlockedAtMs",
+        "expiresAtMs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudKeyboardPreferences": {
+      "title": "CloudKeyboardPreferences",
+      "description": "Cloud-backed keyboard customization settings synced per authenticated user.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Owner Firebase Auth UID" },
+        "activeLanguageId": { "type": "string", "description": "Active keyboard language pack ID" },
+        "effectId": { "type": "string", "description": "Active RGB lighting effect ID" },
+        "touchEffectId": { "type": "string", "description": "Active touch typing effect ID" },
+        "paletteId": { "type": "string", "description": "Active RGB palette name" },
+        "showKeyBorders": { "type": "boolean", "description": "Keycap border visibility toggle" },
+        "soundProfileId": { "type": "string", "description": "Selected mechanical sound profile ID" },
+        "soundVolumePercent": { "type": "integer", "description": "Typing sound volume 0-100" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "userId",
+        "activeLanguageId",
+        "effectId",
+        "touchEffectId",
+        "paletteId",
+        "showKeyBorders",
+        "soundProfileId",
+        "soundVolumePercent",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/app_control/{docId}": {
+      "schema": { "$ref": "#/entities/GlobalAdConfig" },
+      "description": "Read-only global ad & feature policy configuration."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserCloudProfile" },
+      "description": "Authenticated user cloud profile & device RK-ID sync."
+    },
+    "/users/{userId}/feature_unlocks/{categoryId}": {
+      "schema": { "$ref": "#/entities/FeatureUnlockRecord" },
+      "description": "User-owned rewarded ad progress & feature unlock records."
+    },
+    "/users/{userId}/keyboard_preferences/{prefId}": {
+      "schema": { "$ref": "#/entities/CloudKeyboardPreferences" },
+      "description": "User-owned cloud keyboard preferences backup."
+    }
+  }
+}

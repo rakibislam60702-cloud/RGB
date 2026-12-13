@@ -34,7 +34,8 @@ object AntiTamperGuard {
     private const val TAG = "AntiTamperGuard"
 
     const val EXPECTED_PACKAGE_NAME = "com.aistudio.prorgbkeyboard.vkxmzq"
-    const val EXPECTED_FIREBASE_PROJECT_ID = "rakib-ai-keyboard"
+    const val EXPECTED_FIREBASE_PROJECT_ID = "gen-lang-client-0184897117"
+    const val LEGACY_FIREBASE_PROJECT_ID = "rakib-ai-keyboard"
     const val EXPECTED_FIREBASE_DATABASE_URL = "https://rakib-ai-keyboard-default-rtdb.firebaseio.com"
 
     private const val PREFS_NAME = "rakib_trial_license_prefs"
@@ -57,6 +58,12 @@ object AntiTamperGuard {
         "com.saurik.substrate.MS"
     )
 
+    @Volatile
+    private var cachedRuntimeCheckResult: TamperCheckResult? = null
+
+    @Volatile
+    private var runtimeCheckStarted: Boolean = false
+
     sealed interface TamperCheckResult {
         data object Valid : TamperCheckResult
         data class Tampered(val reason: String) : TamperCheckResult
@@ -65,6 +72,8 @@ object AntiTamperGuard {
     /**
      * Checks package identity, Firebase configuration lock, signing certificate presence,
      * and common runtime hooking/repacking indicators.
+     * Heavy PackageManager IPC and `/proc/self/maps` scanning runs off the main thread
+     * on cold start to avoid `SurfaceSyncGroup` 1000ms frame stalls.
      */
     fun verifyAppIntegrity(
         context: Context,
@@ -86,7 +95,10 @@ object AntiTamperGuard {
             for (app in firebaseApps) {
                 val options = runCatching { app.options }.getOrNull() ?: continue
                 val projectId = options.projectId.orEmpty().trim()
-                if (projectId.isNotEmpty() && projectId != EXPECTED_FIREBASE_PROJECT_ID) {
+                if (projectId.isNotEmpty() &&
+                    projectId != EXPECTED_FIREBASE_PROJECT_ID &&
+                    projectId != LEGACY_FIREBASE_PROJECT_ID
+                ) {
                     return@runCatching TamperCheckResult.Tampered("Unauthorized server configuration")
                 }
                 val dbUrl = options.databaseUrl.orEmpty().trim()
@@ -96,16 +108,41 @@ object AntiTamperGuard {
             }
 
             if (!isRunningInRobolectricTest()) {
-                if (!hasValidSigningCertificate(context, pkg)) {
-                    return@runCatching TamperCheckResult.Tampered("Missing or invalid APK signing certificate")
+                val cached = cachedRuntimeCheckResult
+                if (cached != null) {
+                    return@runCatching cached
                 }
-                detectRuntimeTamperTooling(context)?.let { reason ->
-                    return@runCatching TamperCheckResult.Tampered(reason)
-                }
+                scheduleAsyncRuntimeCheck(context.applicationContext ?: context, pkg)
             }
 
             TamperCheckResult.Valid
         }.getOrDefault(TamperCheckResult.Valid)
+    }
+
+    private fun scheduleAsyncRuntimeCheck(appContext: Context, packageName: String) {
+        if (runtimeCheckStarted) return
+        synchronized(this) {
+            if (runtimeCheckStarted) return
+            runtimeCheckStarted = true
+        }
+        Thread {
+            val result = runCatching {
+                if (!hasValidSigningCertificate(appContext, packageName)) {
+                    TamperCheckResult.Tampered("Missing or invalid APK signing certificate")
+                } else {
+                    val reason = detectRuntimeTamperTooling(appContext)
+                    if (reason != null) TamperCheckResult.Tampered(reason) else TamperCheckResult.Valid
+                }
+            }.getOrDefault(TamperCheckResult.Valid)
+            cachedRuntimeCheckResult = result
+            if (result is TamperCheckResult.Tampered) {
+                enforceTamperTermination(appContext, result.reason)
+            }
+        }.apply {
+            name = "aikb-integrity-guard"
+            isDaemon = true
+            start()
+        }
     }
 
     /**

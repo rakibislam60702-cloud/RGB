@@ -2,6 +2,7 @@ package com.example
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -9,6 +10,7 @@ import android.graphics.Color
 import android.os.Bundle
 import android.provider.Settings
 import android.view.inputmethod.InputMethodManager
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.BackHandler
@@ -17,6 +19,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.content.ContextCompat
 import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +81,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -94,21 +98,35 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.auth.AuthAccountSummary
+import com.example.auth.AuthUiState
+import com.example.auth.AuthViewModel
+import com.example.auth.findActivity
 import com.example.data.CustomPhotoTheme
+import com.example.data.FirebaseAppRules
+import com.example.data.ItemClaimState
 import com.example.data.LicenseUiState
+import com.example.data.RemoteControlConfig
+import com.example.data.RewardAdUiState
+import com.example.data.SectionCategory
+import com.example.data.UserCloudProfile
 import com.example.model.AppUiLanguage
 import com.example.model.AppUiStrings
 import com.example.model.LanguagePackUiState
 import com.example.model.LocalAppStrings
 import com.example.model.appStringsFor
+import com.example.ui.components.DirectEntryGateScreen
 import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FinalLifetimeVipAutoBanner
+import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.LifetimeUnlockScreen
+import com.example.ui.components.RakibNeonPermissionDialog
 import com.example.ui.components.SilentFeatureTourOverlay
+import com.example.ui.components.StartupSecurityGate
 import com.example.ui.components.StartupSetupStepper
 import com.example.ui.components.StudioEffectsCategory
-import com.example.ui.components.UnlockPaywallFocus
+import com.example.ui.components.defaultItemClaimState
 import com.example.ui.screens.DeviceInfoScreen
 import com.example.ui.screens.EffectsScreen
 import com.example.ui.screens.HardwareScreen
@@ -118,10 +136,12 @@ import com.example.ui.screens.StudioScreen
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipEmeraldCyanBrush
@@ -132,18 +152,33 @@ import com.example.ui.theme.GlassCardSelected
 import com.example.ui.theme.GlassCardSurface
 import com.example.ui.theme.GlassNavSurface
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LuxuryCyanStroke
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonEmerald
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.NotoSansBengaliFamily
 import com.example.ui.theme.PlusJakartaSansFamily
+import com.example.ui.theme.RoyalGold
 import com.example.ui.theme.SpaceGroteskFamily
+import com.example.ui.theme.TextMuted
+import com.example.ui.theme.TextPrimary
+import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.luminousGlassCard
+import com.example.ui.theme.ElectricPurple
+import com.example.ui.theme.LuxuryGold
+import com.example.ui.theme.NeonPink
+import com.example.ui.theme.OnNeonCyan
+import com.example.ui.theme.RoyalViolet
 import androidx.compose.ui.graphics.Color as ComposeColor
 import com.example.security.AntiTamperGuard
 import com.example.security.StartupRecoveryTracker
+import com.example.ui.theme.DeepNeonLuxuryColors
 import com.example.ui.theme.ProRgbKeyboardTheme
+import com.example.ui.theme.RakibNeonThemeTokens
 import com.example.ui.theme.midnightNavyIndigoWallpaper
+import com.example.ui.theme.rememberNeonBorderBrush
 import com.example.viewmodel.StudioViewModel
 
 private enum class StudioTab(
@@ -190,6 +225,15 @@ private enum class StudioTab(
         SETTINGS -> strings.navSettings
         DEVICE_INFO -> strings.navDeviceInfo
     }
+
+    fun accentColor(): ComposeColor = when (this) {
+        STUDIO -> NeonCyan
+        LANGUAGES -> ElectricPurple
+        EFFECTS -> NeonPink
+        HARDWARE -> RoyalViolet
+        SETTINGS -> LuxuryGold
+        DEVICE_INFO -> NeonEmerald
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -198,6 +242,7 @@ class MainActivity : ComponentActivity() {
     private var openUnlockTrigger by mutableIntStateOf(0)
     private var openSettingsTrigger by mutableIntStateOf(0)
     private var openThemeCustomizerTrigger by mutableIntStateOf(0)
+    private var requestAudioPermissionTrigger by mutableIntStateOf(0)
 
     // MainActivity extends ComponentActivity (does not host Fragments); transitive fragment 1.1.0 is unused.
     @SuppressLint("InvalidFragmentVersionForActivityResult")
@@ -228,7 +273,15 @@ class MainActivity : ComponentActivity() {
                     windowFocusTick = windowFocusTick,
                     openUnlockTrigger = openUnlockTrigger,
                     openSettingsTrigger = openSettingsTrigger,
-                    openThemeCustomizerTrigger = openThemeCustomizerTrigger
+                    openThemeCustomizerTrigger = openThemeCustomizerTrigger,
+                    requestAudioPermissionTrigger = requestAudioPermissionTrigger,
+                    onRequestSystemAudioPermission = {
+                        getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                            .edit()
+                            .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
+                            .apply()
+                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    }
                 )
             }
         }
@@ -256,11 +309,7 @@ class MainActivity : ComponentActivity() {
                     Manifest.permission.RECORD_AUDIO
                 ) == PackageManager.PERMISSION_GRANTED
                 if (!granted) {
-                    getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                        .edit()
-                        .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                        .apply()
-                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    requestAudioPermissionTrigger++
                 }
             }
             if (intent?.getBooleanExtra(EXTRA_OPEN_UNLOCK_SCREEN, false) == true) {
@@ -294,24 +343,113 @@ fun ProRgbKeyboardApp(
     openUnlockTrigger: Int = 0,
     openSettingsTrigger: Int = 0,
     openThemeCustomizerTrigger: Int = 0,
-    viewModel: StudioViewModel = viewModel()
+    requestAudioPermissionTrigger: Int = 0,
+    onRequestSystemAudioPermission: () -> Unit = {},
+    authViewModel: AuthViewModel = viewModel(),
+    studioViewModel: StudioViewModel = viewModel()
+) {
+    val context = LocalContext.current
+    val authState by authViewModel.authState.collectAsStateWithLifecycle()
+    val entryState by studioViewModel.entryState.collectAsStateWithLifecycle()
+    val startupStatus by studioViewModel.startupStatus.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        studioViewModel.runDirectEntryCheck()
+        studioViewModel.runStartupMonetizationCheck()
+        authViewModel.attemptAutoSignInIfNeeded(context)
+    }
+
+    val accountSummary = (authState as? AuthUiState.Authenticated)?.account
+    val isSigningInGoogle = (authState as? AuthUiState.SignedOut)?.isSigningIn == true
+    val googleSignInError = (authState as? AuthUiState.SignedOut)?.errorMessage
+
+    StartupSecurityGate(
+        status = startupStatus,
+        onRetry = {
+            studioViewModel.runStartupMonetizationCheck()
+            studioViewModel.runDirectEntryCheck()
+        }
+    ) {
+        DirectEntryGateScreen(
+            state = entryState,
+            onRetry = { studioViewModel.runDirectEntryCheck() }
+        ) {
+            AuthenticatedStudioContent(
+                accountSummary = accountSummary,
+                isSigningInGoogle = isSigningInGoogle,
+                googleSignInError = googleSignInError,
+                onSignInWithGoogle = { authViewModel.signInWithGoogle(context) },
+                onSignOut = {
+                    authViewModel.signOut(context) {
+                        studioViewModel.clearCloudStateOnSignOut()
+                    }
+                },
+                windowFocusTick = windowFocusTick,
+                openUnlockTrigger = openUnlockTrigger,
+                openSettingsTrigger = openSettingsTrigger,
+                openThemeCustomizerTrigger = openThemeCustomizerTrigger,
+                requestAudioPermissionTrigger = requestAudioPermissionTrigger,
+                onRequestSystemAudioPermission = onRequestSystemAudioPermission,
+                viewModel = studioViewModel
+            )
+        }
+    }
+}
+
+@Composable
+private fun AuthenticatedStudioContent(
+    accountSummary: AuthAccountSummary?,
+    isSigningInGoogle: Boolean,
+    googleSignInError: String?,
+    onSignInWithGoogle: () -> Unit,
+    onSignOut: () -> Unit,
+    windowFocusTick: Int,
+    openUnlockTrigger: Int,
+    openSettingsTrigger: Int,
+    openThemeCustomizerTrigger: Int,
+    requestAudioPermissionTrigger: Int,
+    onRequestSystemAudioPermission: () -> Unit,
+    viewModel: StudioViewModel
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+
+    LaunchedEffect(accountSummary?.uid) {
+        val uid = accountSummary?.uid
+        if (!uid.isNullOrBlank()) {
+            viewModel.onAuthenticatedUserReady(uid)
+            viewModel.runDirectEntryCheck()
+            viewModel.runStartupMonetizationCheck()
+        }
+    }
 
     val appUiLanguage by viewModel.appUiLanguage.collectAsStateWithLifecycle()
     val appStrings = remember(appUiLanguage) { appStringsFor(appUiLanguage) }
     val navLabelFont = FontFamily.Default
     val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val emojiUsageState by viewModel.emojiUsageState.collectAsStateWithLifecycle()
     val customPhotoTheme by viewModel.customPhotoTheme.collectAsStateWithLifecycle()
     val imeStatus by viewModel.imeStatus.collectAsStateWithLifecycle()
     val licenseState by viewModel.licenseState.collectAsStateWithLifecycle()
+    val isEffectiveVip by viewModel.isEffectiveVip.collectAsStateWithLifecycle()
+    val claimRefreshTick by viewModel.claimRefreshTick.collectAsStateWithLifecycle()
+    val remoteControlConfig by viewModel.remoteControlConfig.collectAsStateWithLifecycle()
+    val appRules by viewModel.appRules.collectAsStateWithLifecycle()
     val isFirebaseConnected by viewModel.isFirebaseConnected.collectAsStateWithLifecycle()
     val lastFirebaseSyncMs by viewModel.lastFirebaseSyncMs.collectAsStateWithLifecycle()
+    val cloudProfile by viewModel.cloudProfile.collectAsStateWithLifecycle()
+    val rewardAdUiState by viewModel.rewardAdUiState.collectAsStateWithLifecycle()
+    val isCloudSyncing by viewModel.isCloudSyncing.collectAsStateWithLifecycle()
+    val cloudSyncMessage by viewModel.cloudSyncMessage.collectAsStateWithLifecycle()
+    val cloudSyncError by viewModel.cloudSyncError.collectAsStateWithLifecycle()
     val languagePacks by viewModel.languagePacks.collectAsStateWithLifecycle()
     val playgroundText by viewModel.playgroundText.collectAsStateWithLifecycle()
+    val playgroundCursorPos by viewModel.playgroundCursorPos.collectAsStateWithLifecycle()
+    val playgroundPendingUndoText by viewModel.playgroundPendingUndoText.collectAsStateWithLifecycle()
     val clipboardClips by viewModel.clipboardClips.collectAsStateWithLifecycle()
     val hasFreshTextClip by viewModel.hasFreshTextClip.collectAsStateWithLifecycle()
+    val freshTextClipTimestampMs by viewModel.freshTextClipTimestampMs.collectAsStateWithLifecycle()
+    val latestScreenshotClip by viewModel.latestScreenshotClip.collectAsStateWithLifecycle()
     val downloadedThemeIds by viewModel.downloadedThemeIds.collectAsStateWithLifecycle()
     val downloadingThemeIds by viewModel.downloadingThemeIds.collectAsStateWithLifecycle()
     val showStartupStepper by viewModel.showStartupStepper.collectAsStateWithLifecycle()
@@ -325,11 +463,30 @@ fun ProRgbKeyboardApp(
     var selectedEffectsCategory by rememberSaveable { mutableStateOf(StudioEffectsCategory.TOUCH_RESPONSES) }
     var effectsCategoryJumpTrigger by remember { mutableIntStateOf(0) }
     var showVipUnlockModal by rememberSaveable { mutableStateOf(false) }
-    var unlockModalFocus by rememberSaveable { mutableStateOf(UnlockPaywallFocus.VIP_FEATURES) }
+    var showVipRequiredDialog by rememberSaveable { mutableStateOf(false) }
+    var showMicPermissionDialog by rememberSaveable { mutableStateOf(false) }
 
-    val openVipModal: (UnlockPaywallFocus) -> Unit = { focus ->
-        unlockModalFocus = focus
-        showVipUnlockModal = true
+    val claimAndApply: (String, SectionCategory, () -> Unit) -> Unit = remember(viewModel, context) {
+        { itemId, category, onUnlocked ->
+            val act = context.findActivity()
+            val state = viewModel.getSectionItemClaimState(itemId, category, isSelected = false)
+            if (state.isUnlocked) {
+                onUnlocked()
+            } else {
+                viewModel.claimSectionItemWithAd(act, itemId, category) { unlocked, feedback ->
+                    if (feedback.isNotBlank()) {
+                        Toast.makeText(context, feedback, Toast.LENGTH_SHORT).show()
+                    }
+                    if (unlocked) {
+                        onUnlocked()
+                    }
+                }
+            }
+        }
+    }
+
+    val preloadRewardedAd: () -> Unit = remember(viewModel, context) {
+        { viewModel.preloadAdForActivity(context.findActivity()) }
     }
 
     LaunchedEffect(showFeatureTour) {
@@ -341,13 +498,20 @@ fun ProRgbKeyboardApp(
     LaunchedEffect(openUnlockTrigger) {
         if (openUnlockTrigger > 0) {
             val freshState = viewModel.refreshAndGetLicenseState()
-            if (!freshState.isAllUnlocked) {
-                val targetFocus = if (freshState.isPaidOrAdminVip && !freshState.isBanglishUnlocked) {
-                    UnlockPaywallFocus.BANGLISH
-                } else {
-                    UnlockPaywallFocus.VIP_FEATURES
-                }
-                openVipModal(targetFocus)
+            if (!freshState.isAllUnlocked && !isEffectiveVip) {
+                showVipUnlockModal = true
+            }
+        }
+    }
+
+    LaunchedEffect(requestAudioPermissionTrigger) {
+        if (requestAudioPermissionTrigger > 0) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.RECORD_AUDIO
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                showMicPermissionDialog = true
             }
         }
     }
@@ -364,9 +528,10 @@ fun ProRgbKeyboardApp(
         }
     }
 
-    LaunchedEffect(licenseState.isAllUnlocked) {
-        if (licenseState.isAllUnlocked) {
+    LaunchedEffect(licenseState.isAllUnlocked, isEffectiveVip) {
+        if (licenseState.isAllUnlocked || isEffectiveVip) {
             showVipUnlockModal = false
+            showVipRequiredDialog = false
         }
     }
 
@@ -432,6 +597,12 @@ fun ProRgbKeyboardApp(
                 .midnightNavyIndigoWallpaper()
         ) {
             val useNavRail = maxWidth >= 600.dp
+            val navGlowBorder = rememberNeonBorderBrush(
+                isVipGold = false,
+                minAlpha = 0.55f,
+                maxAlpha = 0.90f,
+                durationMillis = 2200
+            )
 
             if (useNavRail) {
                 Row(modifier = Modifier.fillMaxSize()) {
@@ -439,11 +610,20 @@ fun ProRgbKeyboardApp(
                         containerColor = GlassNavSurface,
                         modifier = Modifier
                             .fillMaxHeight()
+                            .drawBehind {
+                                drawLine(
+                                    brush = navGlowBorder,
+                                    start = Offset(size.width, 0f),
+                                    end = Offset(size.width, size.height),
+                                    strokeWidth = 1.5.dp.toPx()
+                                )
+                            }
                             .statusBarsPadding()
                     ) {
                         StudioTab.entries.forEach { tab ->
                             val selected = currentTab == tab
                             val tabLabel = tab.label(appStrings)
+                            val tabAccent = tab.accentColor()
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { currentTab = tab },
@@ -462,11 +642,11 @@ fun ProRgbKeyboardApp(
                                     )
                                 },
                                 colors = NavigationRailItemDefaults.colors(
-                                    selectedIconColor = ComposeColor.White,
-                                    selectedTextColor = ComposeColor.White,
+                                    selectedIconColor = tabAccent,
+                                    selectedTextColor = TextPrimary,
                                     indicatorColor = GlassCardSelected,
-                                    unselectedIconColor = ComposeColor.White.copy(alpha = 0.72f),
-                                    unselectedTextColor = ComposeColor.White.copy(alpha = 0.72f)
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted
                                 ),
                                 modifier = Modifier.testTag(tab.testTag)
                             )
@@ -483,6 +663,7 @@ fun ProRgbKeyboardApp(
                             currentTab = currentTab,
                             appUiLanguage = appUiLanguage,
                             settings = settings,
+                            emojiUsageState = emojiUsageState,
                             customPhotoTheme = customPhotoTheme,
                             imeStatus = imeStatus,
                             licenseState = licenseState,
@@ -490,18 +671,24 @@ fun ProRgbKeyboardApp(
                             lastFirebaseSyncMs = lastFirebaseSyncMs,
                             languagePacks = languagePacks,
                             playgroundText = playgroundText,
+                            playgroundCursorPos = playgroundCursorPos,
+                            playgroundPendingUndoText = playgroundPendingUndoText,
                             clipboardClips = clipboardClips,
                             hasFreshTextClip = hasFreshTextClip,
+                            freshTextClipTimestampMs = freshTextClipTimestampMs,
+                            latestScreenshotClip = latestScreenshotClip,
                             downloadedThemeIds = downloadedThemeIds,
                             downloadingThemeIds = downloadingThemeIds,
                             viewModel = viewModel,
                             onOpenImeSettings = openImeSettings,
                             onShowImePicker = showImePicker,
-                            onOpenUnlockScreen = { openVipModal(UnlockPaywallFocus.VIP_FEATURES) },
-                            onOpenBanglishVip = { openVipModal(UnlockPaywallFocus.BANGLISH) },
+                            onOpenUnlockScreen = { showVipUnlockModal = true },
+                            onShowVipRequiredPrompt = { showVipRequiredDialog = true },
                             onOpenHardwareSettings = { currentTab = StudioTab.HARDWARE },
                             onOpenLanguagesTab = { currentTab = StudioTab.LANGUAGES },
                             onOpenThemeCustomizer = { currentTab = StudioTab.EFFECTS },
+                            onOpenSettings = { currentTab = StudioTab.SETTINGS },
+                            onOpenDeviceInfo = { currentTab = StudioTab.DEVICE_INFO },
                             selectedEffectsCategory = selectedEffectsCategory,
                             effectsCategoryJumpTrigger = effectsCategoryJumpTrigger,
                             onSelectEffectsCategory = { cat ->
@@ -515,7 +702,28 @@ fun ProRgbKeyboardApp(
                             },
                             isFeatureTourActive = showFeatureTour,
                             activeTourTarget = activeTourTarget,
-                            featureTourCoordinates = featureTourCoordinates
+                            featureTourCoordinates = featureTourCoordinates,
+                            accountSummary = accountSummary,
+                            isSigningInGoogle = isSigningInGoogle,
+                            googleSignInError = googleSignInError,
+                            remoteControlConfig = remoteControlConfig,
+                            appRules = appRules,
+                            cloudProfile = cloudProfile,
+                            rewardAdUiState = rewardAdUiState,
+                            isCloudSyncing = isCloudSyncing,
+                            cloudSyncMessage = cloudSyncMessage,
+                            cloudSyncError = cloudSyncError,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            onSyncCloudNow = viewModel::syncKeyboardSettingsToCloud,
+                            onWatchRewardedAd = { act -> viewModel.watchRewardedAd(act) },
+                            onSignOut = onSignOut,
+                            isEffectiveVip = isEffectiveVip,
+                            claimRefreshTick = claimRefreshTick,
+                            isAiHubUnlocked = viewModel.isAiHubUnlockedNow(licenseState),
+                            isBanglishUnlocked = viewModel.isBanglishUnlockedNow(licenseState),
+                            onGetItemClaimState = viewModel::getSectionItemClaimState,
+                            onClaimAndApply = claimAndApply,
+                            onPreloadRewardedAd = preloadRewardedAd
                         )
                     }
                 }
@@ -525,72 +733,117 @@ fun ProRgbKeyboardApp(
                     containerColor = ComposeColor.Transparent,
                     contentWindowInsets = WindowInsets.safeDrawing,
                     bottomBar = {
-                        Surface(
-                            color = GlassNavSurface,
-                            tonalElevation = 0.dp,
+                        val barShape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
+                        val neonBarBorder = Brush.horizontalGradient(
+                            colors = listOf(
+                                DeepNeonLuxuryColors.DeepCyan,
+                                DeepNeonLuxuryColors.VividBlue,
+                                DeepNeonLuxuryColors.DeepViolet,
+                                DeepNeonLuxuryColors.RichPink
+                            )
+                        )
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .drawBehind {
-                                    drawLine(
-                                        brush = FlagshipCyanMagentaBrush,
-                                        start = Offset(0f, 0f),
-                                        end = Offset(size.width, 0f),
-                                        strokeWidth = 1.2.dp.toPx()
+                                .shadow(
+                                    elevation = 16.dp,
+                                    shape = barShape,
+                                    ambientColor = DeepNeonLuxuryColors.DeepCyan,
+                                    spotColor = DeepNeonLuxuryColors.DeepViolet
+                                )
+                                .clip(barShape)
+                                .background(
+                                    Brush.verticalGradient(
+                                        colors = listOf(
+                                            DeepNeonLuxuryColors.RichCardTop,
+                                            ComposeColor(0xFF050817)
+                                        )
                                     )
-                                }
+                                )
+                                .border(BorderStroke(1.4.dp, neonBarBorder), barShape)
                                 .navigationBarsPadding()
                         ) {
-                            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                                val itemWidth = (maxWidth / StudioTab.entries.size.toFloat()).coerceAtLeast(66.dp)
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState())
-                                        .padding(horizontal = 4.dp, vertical = 6.dp),
-                                    horizontalArrangement = Arrangement.SpaceEvenly,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    StudioTab.entries.forEach { tab ->
-                                        val selected = currentTab == tab
-                                        val tabLabel = tab.label(appStrings)
-                                        Column(
-                                            modifier = Modifier
-                                                .width(itemWidth)
-                                                .heightIn(min = 56.dp)
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .clickable { currentTab = tab }
-                                                .padding(vertical = 4.dp, horizontal = 2.dp)
-                                                .testTag(tab.testTag),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(
-                                                        if (selected) GlassCardSelected
-                                                        else ComposeColor.Transparent
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 6.dp, vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                StudioTab.entries.forEach { tab ->
+                                    val selected = currentTab == tab
+                                    val tabLabel = tab.label(appStrings)
+                                    val tabAccent = tab.accentColor()
+                                    val itemShape = RoundedCornerShape(14.dp)
+                                    Column(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 56.dp)
+                                            .clip(itemShape)
+                                            .background(
+                                                if (selected) {
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(
+                                                            ComposeColor(0xFF1A2966),
+                                                            ComposeColor(0xFF0D1433)
+                                                        )
                                                     )
-                                                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
-                                                    contentDescription = tabLabel,
-                                                    tint = if (selected) ComposeColor.White else ComposeColor.White.copy(alpha = 0.72f),
-                                                    modifier = Modifier.size(21.dp)
+                                                } else {
+                                                    Brush.verticalGradient(
+                                                        colors = listOf(ComposeColor.Transparent, ComposeColor.Transparent)
+                                                    )
+                                                }
+                                            )
+                                            .then(
+                                                if (selected) {
+                                                    Modifier.border(
+                                                        BorderStroke(1.25.dp, neonBarBorder),
+                                                        itemShape
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .clickable { currentTab = tab }
+                                            .padding(vertical = 6.dp, horizontal = 2.dp)
+                                            .testTag(tab.testTag),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.spacedBy(3.dp, Alignment.CenterVertically)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (selected) tabAccent.copy(alpha = 0.14f)
+                                                    else ComposeColor.Transparent
                                                 )
-                                            }
-                                            Text(
-                                                text = tabLabel,
-                                                fontFamily = navLabelFont,
-                                                fontSize = 10.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) ComposeColor.White else ComposeColor.White.copy(alpha = 0.72f),
-                                                maxLines = 1,
-                                                softWrap = false
+                                                .border(
+                                                    width = if (selected) 1.dp else 0.dp,
+                                                    brush = if (selected) neonBarBorder else Brush.horizontalGradient(
+                                                        listOf(ComposeColor.Transparent, ComposeColor.Transparent)
+                                                    ),
+                                                    shape = RoundedCornerShape(999.dp)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 3.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
+                                                contentDescription = tabLabel,
+                                                tint = if (selected) DeepNeonLuxuryColors.DeepCyan else DeepNeonLuxuryColors.CoolSubText,
+                                                modifier = Modifier.size(19.dp)
                                             )
                                         }
+                                        Text(
+                                            text = tabLabel,
+                                            fontFamily = navLabelFont,
+                                            fontSize = 9.5.sp,
+                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (selected) DeepNeonLuxuryColors.CrispWhite else DeepNeonLuxuryColors.CoolSubText,
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
                                 }
                             }
@@ -606,6 +859,7 @@ fun ProRgbKeyboardApp(
                             currentTab = currentTab,
                             appUiLanguage = appUiLanguage,
                             settings = settings,
+                            emojiUsageState = emojiUsageState,
                             customPhotoTheme = customPhotoTheme,
                             imeStatus = imeStatus,
                             licenseState = licenseState,
@@ -613,32 +867,65 @@ fun ProRgbKeyboardApp(
                             lastFirebaseSyncMs = lastFirebaseSyncMs,
                             languagePacks = languagePacks,
                             playgroundText = playgroundText,
+                            playgroundCursorPos = playgroundCursorPos,
+                            playgroundPendingUndoText = playgroundPendingUndoText,
                             clipboardClips = clipboardClips,
                             hasFreshTextClip = hasFreshTextClip,
+                            freshTextClipTimestampMs = freshTextClipTimestampMs,
+                            latestScreenshotClip = latestScreenshotClip,
                             downloadedThemeIds = downloadedThemeIds,
                             downloadingThemeIds = downloadingThemeIds,
                             viewModel = viewModel,
                             onOpenImeSettings = openImeSettings,
                             onShowImePicker = showImePicker,
-                            onOpenUnlockScreen = { openVipModal(UnlockPaywallFocus.VIP_FEATURES) },
-                            onOpenBanglishVip = { openVipModal(UnlockPaywallFocus.BANGLISH) },
+                            onOpenUnlockScreen = { showVipUnlockModal = true },
+                            onShowVipRequiredPrompt = { showVipRequiredDialog = true },
                             onOpenHardwareSettings = { currentTab = StudioTab.HARDWARE },
                             onOpenLanguagesTab = { currentTab = StudioTab.LANGUAGES },
                             onOpenThemeCustomizer = { currentTab = StudioTab.EFFECTS },
+                            onOpenSettings = { currentTab = StudioTab.SETTINGS },
+                            onOpenDeviceInfo = { currentTab = StudioTab.DEVICE_INFO },
                             selectedEffectsCategory = selectedEffectsCategory,
                             effectsCategoryJumpTrigger = effectsCategoryJumpTrigger,
                             onSelectEffectsCategory = { cat ->
                                 selectedEffectsCategory = cat
                                 effectsCategoryJumpTrigger++
+                                if (cat == StudioEffectsCategory.THEMES || cat == StudioEffectsCategory.ANIMATIONS) {
+                                    viewModel.disableTouchEffectPreservingTheme()
+                                }
                             },
                             onOpenEffectsCategoryFromHome = { cat ->
                                 selectedEffectsCategory = cat
                                 effectsCategoryJumpTrigger++
+                                if (cat == StudioEffectsCategory.THEMES || cat == StudioEffectsCategory.ANIMATIONS) {
+                                    viewModel.disableTouchEffectPreservingTheme()
+                                }
                                 currentTab = StudioTab.EFFECTS
                             },
                             isFeatureTourActive = showFeatureTour,
                             activeTourTarget = activeTourTarget,
-                            featureTourCoordinates = featureTourCoordinates
+                            featureTourCoordinates = featureTourCoordinates,
+                            accountSummary = accountSummary,
+                            isSigningInGoogle = isSigningInGoogle,
+                            googleSignInError = googleSignInError,
+                            remoteControlConfig = remoteControlConfig,
+                            appRules = appRules,
+                            cloudProfile = cloudProfile,
+                            rewardAdUiState = rewardAdUiState,
+                            isCloudSyncing = isCloudSyncing,
+                            cloudSyncMessage = cloudSyncMessage,
+                            cloudSyncError = cloudSyncError,
+                            onSignInWithGoogle = onSignInWithGoogle,
+                            onSyncCloudNow = viewModel::syncKeyboardSettingsToCloud,
+                            onWatchRewardedAd = { act -> viewModel.watchRewardedAd(act) },
+                            onSignOut = onSignOut,
+                            isEffectiveVip = isEffectiveVip,
+                            claimRefreshTick = claimRefreshTick,
+                            isAiHubUnlocked = viewModel.isAiHubUnlockedNow(licenseState),
+                            isBanglishUnlocked = viewModel.isBanglishUnlockedNow(licenseState),
+                            onGetItemClaimState = viewModel::getSectionItemClaimState,
+                            onClaimAndApply = claimAndApply,
+                            onPreloadRewardedAd = preloadRewardedAd
                         )
                     }
                 }
@@ -651,7 +938,7 @@ fun ProRgbKeyboardApp(
                     onRetry = viewModel::retryServerVerification
                 )
             } else {
-                // Stage 1: Clean One-Time Startup Setup Stepper (requests Mic + Phone + Notifications once together & hides forever)
+                // Stage 1: Clean One-Time Startup Setup Stepper (requests Mic + Notifications once together & hides forever)
                 if (showStartupStepper) {
                     StartupSetupStepper(
                         imeStatus = imeStatus,
@@ -677,17 +964,55 @@ fun ProRgbKeyboardApp(
                     freeTrialDays = licenseState.adminConfig.freeTrialDays
                 )
 
-                // Dismissible 2-Card Dynamic Remote Pricing VIP Unlock Modal (Card 1 RGB/VIP + Card 2 Indian Romanized Bengali)
-                if (showVipUnlockModal && !licenseState.isAllUnlocked) {
+                // Dismissible Unified Lifetime VIP Unlock Modal
+                if (showVipUnlockModal && !licenseState.isAllUnlocked && !isEffectiveVip) {
                     LifetimeUnlockScreen(
                         licenseState = licenseState,
-                        initialFocus = unlockModalFocus,
                         generateDiscountedAmount = viewModel::generateDiscountedUniqueAmount,
                         registerPendingPayment = viewModel::registerPendingPayment,
                         buildUpiQrPayload = viewModel::buildUpiQrPayload,
                         createUpiPaymentIntent = viewModel::createOfficialUpiIntent,
                         onVerifyUpiResult = viewModel::verifyUpiPaymentResult,
-                        onDismiss = { showVipUnlockModal = false }
+                        onDismiss = { showVipUnlockModal = false },
+                        appRules = appRules
+                    )
+                }
+
+                if (showVipRequiredDialog && !licenseState.isAllUnlocked && !isEffectiveVip) {
+                    RakibNeonPermissionDialog(
+                        title = "VIP Required",
+                        description = "This feature is available only for VIP members.",
+                        isVipAccent = true,
+                        primaryButtonText = "Upgrade Now",
+                        secondaryButtonText = "Cancel",
+                        primaryTestTag = "vip_dialog_upgrade_btn",
+                        secondaryTestTag = "vip_dialog_cancel_btn",
+                        dismissTestTag = "vip_dialog_close_btn",
+                        onPrimaryClick = {
+                            showVipRequiredDialog = false
+                            showVipUnlockModal = true
+                        },
+                        onSecondaryClick = { showVipRequiredDialog = false },
+                        onDismiss = { showVipRequiredDialog = false }
+                    )
+                }
+
+                if (showMicPermissionDialog) {
+                    RakibNeonPermissionDialog(
+                        title = "Microphone Permission",
+                        description = "Please allow microphone permission to use voice input feature.",
+                        isVipAccent = false,
+                        primaryButtonText = "Allow",
+                        secondaryButtonText = "Not Now",
+                        primaryTestTag = "mic_dialog_allow_btn",
+                        secondaryTestTag = "mic_dialog_not_now_btn",
+                        dismissTestTag = "mic_dialog_close_btn",
+                        onPrimaryClick = {
+                            showMicPermissionDialog = false
+                            onRequestSystemAudioPermission()
+                        },
+                        onSecondaryClick = { showMicPermissionDialog = false },
+                        onDismiss = { showMicPermissionDialog = false }
                     )
                 }
             }
@@ -740,7 +1065,7 @@ private fun StartupRecoveryBanner(
             fontFamily = PlusJakartaSansFamily,
             fontSize = 12.5.sp,
             lineHeight = 17.sp,
-            color = ComposeColor.White,
+            color = TextPrimary,
             modifier = Modifier.weight(1f)
         )
         IconButton(
@@ -752,7 +1077,7 @@ private fun StartupRecoveryBanner(
             Icon(
                 imageVector = Icons.Filled.Close,
                 contentDescription = "Dismiss recovery notice",
-                tint = ComposeColor.White.copy(alpha = 0.85f),
+                tint = TextSecondary,
                 modifier = Modifier.size(18.dp)
             )
         }
@@ -779,7 +1104,7 @@ private fun ServerVerificationGateOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ComposeColor(0xE8060914))
+            .background(ComposeColor(0xF2060713))
             .clickable(enabled = true, onClick = {})
             .padding(horizontal = 24.dp),
         contentAlignment = Alignment.Center
@@ -793,7 +1118,7 @@ private fun ServerVerificationGateOverlay(
                     borderBrush = if (isConnecting) FlagshipEmeraldCyanBrush else FlagshipGoldAmberBrush,
                     borderWidth = 1.5.dp,
                     glowColor = if (isConnecting) NeonCyan else NeonAmber,
-                    glowElevation = 18.dp,
+                    glowElevation = 14.dp,
                     surfaceColor = GlassCardSurface
                 )
                 .padding(24.dp)
@@ -801,27 +1126,28 @@ private fun ServerVerificationGateOverlay(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(CircleShape)
-                    .background(
-                        if (isConnecting) NeonCyan.copy(alpha = 0.16f) else NeonAmber.copy(alpha = 0.16f)
+            if (isConnecting) {
+                Box(contentAlignment = Alignment.Center) {
+                    ForcedNewAppIcon(
+                        logoResId = R.drawable.app_logo_ai_keyboard,
+                        size = 64.dp,
+                        modifier = Modifier.border(1.5.dp, FlagshipEmeraldCyanBrush, RoundedCornerShape(12.dp))
                     )
-                    .border(
-                        1.5.dp,
-                        if (isConnecting) NeonCyan else NeonAmber,
-                        CircleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isConnecting) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(30.dp),
-                        color = NeonCyan,
-                        strokeWidth = 3.dp
-                    )
-                } else {
+                }
+                CircularProgressIndicator(
+                    modifier = Modifier.size(22.dp),
+                    color = NeonCyan,
+                    strokeWidth = 2.5.dp
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(NeonAmber.copy(alpha = 0.14f))
+                        .border(1.5.dp, NeonAmber, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
                     Icon(
                         imageVector = Icons.Filled.WifiOff,
                         contentDescription = "Internet connection required",
@@ -836,7 +1162,7 @@ private fun ServerVerificationGateOverlay(
                 fontFamily = SpaceGroteskFamily,
                 fontSize = 20.sp,
                 fontWeight = FontWeight.ExtraBold,
-                color = ComposeColor.White,
+                color = TextPrimary,
                 textAlign = TextAlign.Center
             )
 
@@ -846,7 +1172,7 @@ private fun ServerVerificationGateOverlay(
                 fontSize = 14.sp,
                 fontWeight = FontWeight.SemiBold,
                 lineHeight = 20.sp,
-                color = if (isConnecting) ComposeColor.White.copy(alpha = 0.85f) else NeonAmber,
+                color = if (isConnecting) TextSecondary else NeonAmber,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.testTag("server_verification_gate_message")
             )
@@ -865,7 +1191,7 @@ private fun ServerVerificationGateOverlay(
                     text = "Device RK-ID",
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 12.sp,
-                    color = ComposeColor.White.copy(alpha = 0.75f)
+                    color = TextSecondary
                 )
                 Text(
                     text = licenseState.deviceId,
@@ -876,13 +1202,10 @@ private fun ServerVerificationGateOverlay(
                 )
             }
 
-            Button(
+            com.example.ui.theme.RoyalIndigoActionButton(
                 onClick = onRetry,
+                emphasized = true,
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = if (isConnecting) NeonEmerald else NeonCyan,
-                    contentColor = ComposeColor(0xFF040914)
-                ),
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -898,7 +1221,7 @@ private fun ServerVerificationGateOverlay(
                     text = if (isConnecting) "Re-check Connection" else "Retry Connection",
                     fontFamily = PlusJakartaSansFamily,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.ExtraBold
+                    fontWeight = FontWeight.Bold
                 )
             }
 
@@ -906,7 +1229,7 @@ private fun ServerVerificationGateOverlay(
                 text = "Cloud Auto-Sync connects automatically once active internet is detected.",
                 fontFamily = PlusJakartaSansFamily,
                 fontSize = 11.5.sp,
-                color = ComposeColor.White.copy(alpha = 0.68f),
+                color = TextMuted,
                 textAlign = TextAlign.Center
             )
         }
@@ -918,6 +1241,7 @@ private fun TabContent(
     currentTab: StudioTab,
     appUiLanguage: AppUiLanguage,
     settings: com.example.model.KeyboardSettings,
+    emojiUsageState: com.example.emoji.EmojiUsageState,
     customPhotoTheme: CustomPhotoTheme,
     imeStatus: com.example.model.ImeStatus,
     licenseState: LicenseUiState,
@@ -925,52 +1249,82 @@ private fun TabContent(
     lastFirebaseSyncMs: Long,
     languagePacks: List<LanguagePackUiState>,
     playgroundText: String,
+    playgroundCursorPos: Int,
+    playgroundPendingUndoText: String,
     clipboardClips: List<String>,
     hasFreshTextClip: Boolean,
+    freshTextClipTimestampMs: Long,
+    latestScreenshotClip: com.example.data.ScreenshotClip?,
     downloadedThemeIds: Set<String>,
     downloadingThemeIds: Set<String>,
     viewModel: StudioViewModel,
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
     onOpenUnlockScreen: () -> Unit,
-    onOpenBanglishVip: () -> Unit,
+    onShowVipRequiredPrompt: () -> Unit,
     onOpenHardwareSettings: () -> Unit,
     onOpenLanguagesTab: () -> Unit,
     onOpenThemeCustomizer: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onOpenDeviceInfo: () -> Unit,
     selectedEffectsCategory: StudioEffectsCategory,
     effectsCategoryJumpTrigger: Int,
     onSelectEffectsCategory: (StudioEffectsCategory) -> Unit,
     onOpenEffectsCategoryFromHome: (StudioEffectsCategory) -> Unit,
     isFeatureTourActive: Boolean,
     activeTourTarget: FeatureTourTarget?,
-    featureTourCoordinates: FeatureTourCoordinates
+    featureTourCoordinates: FeatureTourCoordinates,
+    accountSummary: AuthAccountSummary?,
+    isSigningInGoogle: Boolean,
+    googleSignInError: String?,
+    remoteControlConfig: RemoteControlConfig,
+    appRules: FirebaseAppRules,
+    cloudProfile: UserCloudProfile?,
+    rewardAdUiState: RewardAdUiState,
+    isCloudSyncing: Boolean,
+    cloudSyncMessage: String?,
+    cloudSyncError: String?,
+    onSignInWithGoogle: () -> Unit,
+    onSyncCloudNow: () -> Unit,
+    onWatchRewardedAd: (Activity?) -> Unit,
+    onSignOut: () -> Unit,
+    isEffectiveVip: Boolean = false,
+    claimRefreshTick: Int = 0,
+    isAiHubUnlocked: Boolean = false,
+    isBanglishUnlocked: Boolean = false,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
+        defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
+    },
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
+    onPreloadRewardedAd: () -> Unit = {}
 ) {
     Crossfade(targetState = currentTab, label = "tab_crossfade") { tab ->
         when (tab) {
             StudioTab.STUDIO -> StudioScreen(
                 settings = settings,
+                emojiUsageState = emojiUsageState,
                 customPhotoTheme = customPhotoTheme,
                 imeStatus = imeStatus,
                 licenseState = licenseState,
                 languagePacks = languagePacks,
                 playgroundText = playgroundText,
+                playgroundCursorPos = playgroundCursorPos,
+                playgroundPendingUndoText = playgroundPendingUndoText,
                 clipboardClips = clipboardClips,
                 hasFreshTextClip = hasFreshTextClip,
+                freshTextClipTimestampMs = freshTextClipTimestampMs,
+                latestScreenshotClip = latestScreenshotClip,
                 onOpenImeSettings = onOpenImeSettings,
                 onShowImePicker = onShowImePicker,
                 onOpenUnlockScreen = onOpenUnlockScreen,
-                onOpenBanglishVip = onOpenBanglishVip,
+                onShowVipRequiredPrompt = onShowVipRequiredPrompt,
                 onSelectLanguageById = { langId ->
                     if (!viewModel.selectLanguageById(langId)) {
-                        if (langId == com.example.model.LanguageCatalog.BANGLISH_ID) {
-                            onOpenBanglishVip()
-                        } else {
-                            onOpenUnlockScreen()
-                        }
+                        onShowVipRequiredPrompt()
                     }
                 },
                 onToggleLanguage = {
-                    viewModel.toggleLanguage(onVipLocked = onOpenBanglishVip)
+                    viewModel.toggleLanguage(onVipLocked = onShowVipRequiredPrompt)
                 },
                 onSelectEffect = viewModel::setEffect,
                 onSelectPalette = viewModel::setPalette,
@@ -979,6 +1333,10 @@ private fun TabContent(
                 onPlaygroundApplySuggestion = viewModel::onPlaygroundApplySuggestion,
                 onPlaygroundBackspace = viewModel::onPlaygroundBackspace,
                 onPlaygroundDeleteWord = viewModel::onPlaygroundDeleteWord,
+                onPlaygroundUndoDeletedLine = viewModel::undoPlaygroundDeletedLine,
+                onPlaygroundCursorMove = viewModel::onPlaygroundCursorMove,
+                onPlaygroundBeginCursorSession = viewModel::beginPlaygroundCursorSession,
+                onPlaygroundCursorSet = viewModel::onPlaygroundCursorSet,
                 onPlaygroundSpace = viewModel::onPlaygroundSpace,
                 onPlaygroundEnter = viewModel::onPlaygroundEnter,
                 onClearPlayground = viewModel::clearPlaygroundText,
@@ -987,22 +1345,58 @@ private fun TabContent(
                 onRemoveClipboardItem = viewModel::removeClipboardItem,
                 onClearClipboard = viewModel::clearClipboard,
                 onMarkClipboardPasted = viewModel::markClipboardPasted,
+                onDismissFreshTextClip = viewModel::dismissFreshTextClip,
+                onDismissScreenshotClip = viewModel::dismissScreenshotClip,
                 onKeyFeedback = viewModel::triggerKeyFeedback,
+                onDeleteKeyFeedback = viewModel::triggerDeleteFeedback,
                 onOpenHardwareSettings = onOpenHardwareSettings,
                 onOpenLanguagesTab = onOpenLanguagesTab,
+                onOpenThemeCustomizer = onOpenThemeCustomizer,
                 onOpenEffectsCategory = onOpenEffectsCategoryFromHome,
+                onOpenSettings = onOpenSettings,
+                onOpenDeviceInfo = onOpenDeviceInfo,
                 downloadedThemeIds = downloadedThemeIds,
                 downloadingThemeIds = downloadingThemeIds,
                 onSelectTouchEffect = viewModel::setTouchEffect,
                 onApplyDefaultBlack = viewModel::applyDefaultBlackBackdropPreservingTouch,
+                onApplyKeyboardTheme = viewModel::applyKeyboardTheme,
                 onApplyComboTheme = viewModel::applyComboTheme,
                 onDownloadComboTheme = { combo -> viewModel.downloadComboTheme(combo, applyAfterDownload = true) },
                 onApplyBannerPhotoPreservingTouch = viewModel::applyBannerPhotoPreservingTouch,
                 onSaveCroppedPhotoBitmap = viewModel::saveCroppedPhotoBitmap,
                 onSelectKeyboardFont = viewModel::selectKeyboardFont,
+                onRecordEmojiUsage = viewModel::recordEmojiUsage,
+                onClearEmojiUsageHistory = viewModel::clearEmojiUsageHistory,
+                onSelectEmojiSkinTone = viewModel::setEmojiSkinTone,
+                onShowEmojiRecentsChange = viewModel::setShowEmojiRecents,
+                onShowEmojiFrequentChange = viewModel::setShowEmojiFrequent,
+                onVoiceAutoPunctuationChange = viewModel::setVoiceAutoPunctuation,
+                onVoiceContinuousLockChange = viewModel::setVoiceContinuousLockEnabled,
+                onShowKeyBordersChange = viewModel::setShowKeyBorders,
+                onChassisAuraChange = viewModel::setChassisAura,
+                onSelectSwitchSound = viewModel::setSwitchSound,
+                onSoundVolumeChange = viewModel::setSoundVolumePercent,
+                onAuditionSoundVolume = { vol -> viewModel.auditionSwitch(settings.switchSound, vol) },
+                onMuteSoundOnDeleteChange = viewModel::setMuteSoundOnDelete,
+                onHapticEnabledChange = viewModel::setHapticEnabled,
+                onHapticStrengthChange = viewModel::setHapticStrength,
+                onAutoCapitalizeChange = viewModel::setAutoCapitalize,
+                onDoubleSpacePeriodChange = viewModel::setDoubleSpacePeriod,
+                onSmartSuggestionsChange = viewModel::setSmartSuggestionsEnabled,
+                onShowNumberRowChange = viewModel::setShowNumberRow,
+                onHeightPresetChange = viewModel::setHeightPreset,
+                onResetDefaults = viewModel::resetDefaults,
                 isFeatureTourActive = isFeatureTourActive,
                 activeTourTarget = activeTourTarget,
-                featureTourCoordinates = featureTourCoordinates
+                featureTourCoordinates = featureTourCoordinates,
+                isEffectiveVip = isEffectiveVip,
+                appRules = appRules,
+                claimRefreshTick = claimRefreshTick,
+                isAiHubUnlocked = isAiHubUnlocked,
+                isBanglishUnlocked = isBanglishUnlocked,
+                onGetItemClaimState = onGetItemClaimState,
+                onClaimAndApply = onClaimAndApply,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
 
             StudioTab.LANGUAGES -> LanguagesScreen(
@@ -1014,12 +1408,19 @@ private fun TabContent(
                 onToggleEnabled = viewModel::setLanguageEnabled,
                 onSelectLanguage = { langId ->
                     if (!viewModel.selectLanguageById(langId)) {
-                        onOpenBanglishVip()
+                        onShowVipRequiredPrompt()
                     }
                 },
                 onOpenUnlockScreen = onOpenUnlockScreen,
-                onOpenBanglishVip = onOpenBanglishVip,
-                onDeletePack = viewModel::deleteLanguagePack
+                onShowVipRequiredPrompt = onShowVipRequiredPrompt,
+                onDeletePack = viewModel::deleteLanguagePack,
+                isEffectiveVip = isEffectiveVip,
+                appRules = appRules,
+                claimRefreshTick = claimRefreshTick,
+                isBanglishUnlocked = isBanglishUnlocked,
+                onGetItemClaimState = onGetItemClaimState,
+                onClaimAndApply = onClaimAndApply,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
 
             StudioTab.EFFECTS -> EffectsScreen(
@@ -1032,6 +1433,8 @@ private fun TabContent(
                 categoryJumpTrigger = effectsCategoryJumpTrigger,
                 onSelectCategory = onSelectEffectsCategory,
                 onApplyVipToKeyboard = onOpenUnlockScreen,
+                onShowVipRequiredPrompt = onShowVipRequiredPrompt,
+                onApplyKeyboardTheme = viewModel::applyKeyboardTheme,
                 onApplyComboTheme = viewModel::applyComboTheme,
                 onDownloadComboTheme = { combo -> viewModel.downloadComboTheme(combo, applyAfterDownload = true) },
                 onApplyDefaultBlackPreservingTouch = viewModel::applyDefaultBlackBackdropPreservingTouch,
@@ -1052,7 +1455,13 @@ private fun TabContent(
                 onCornerRadiusChange = viewModel::setCornerRadius,
                 onShowKeyBordersChange = viewModel::setShowKeyBorders,
                 onIlluminatedLegendsChange = viewModel::setIlluminatedLegends,
-                onChassisAuraChange = viewModel::setChassisAura
+                onChassisAuraChange = viewModel::setChassisAura,
+                isEffectiveVip = isEffectiveVip,
+                appRules = appRules,
+                claimRefreshTick = claimRefreshTick,
+                onGetItemClaimState = onGetItemClaimState,
+                onClaimAndApply = onClaimAndApply,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
 
             StudioTab.HARDWARE -> HardwareScreen(
@@ -1062,14 +1471,17 @@ private fun TabContent(
                 languagePacks = languagePacks,
                 onSelectSwitchSound = viewModel::setSwitchSound,
                 onAuditionSwitch = viewModel::auditionSwitch,
+                onSoundVolumeChange = viewModel::setSoundVolumePercent,
+                onMuteSoundOnDeleteChange = viewModel::setMuteSoundOnDelete,
                 onHapticEnabledChange = viewModel::setHapticEnabled,
                 onHapticStrengthChange = viewModel::setHapticStrength,
                 onSelectLanguageById = { langId ->
                     if (!viewModel.selectLanguageById(langId)) {
-                        onOpenUnlockScreen()
+                        onShowVipRequiredPrompt()
                     }
                 },
                 onOpenUnlockScreen = onOpenUnlockScreen,
+                onShowVipRequiredPrompt = onShowVipRequiredPrompt,
                 onOpenLanguagesTab = onOpenLanguagesTab,
                 onHeightPresetChange = viewModel::setHeightPreset,
                 onShowToolbarChange = viewModel::setShowToolbar,
@@ -1077,7 +1489,14 @@ private fun TabContent(
                 onDoubleSpacePeriodChange = viewModel::setDoubleSpacePeriod,
                 onOpenImeSettings = onOpenImeSettings,
                 onShowImePicker = onShowImePicker,
-                onResetDefaults = viewModel::resetDefaults
+                onResetDefaults = viewModel::resetDefaults,
+                isEffectiveVip = isEffectiveVip,
+                appRules = appRules,
+                claimRefreshTick = claimRefreshTick,
+                isBanglishUnlocked = isBanglishUnlocked,
+                onGetItemClaimState = onGetItemClaimState,
+                onClaimAndApply = onClaimAndApply,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
 
             StudioTab.SETTINGS -> SettingsScreen(
@@ -1086,12 +1505,33 @@ private fun TabContent(
                 licenseState = licenseState,
                 onSelectAppUiLanguage = viewModel::setAppUiLanguage,
                 onSelectSwitchSound = viewModel::setSwitchSound,
+                onSoundVolumeChange = viewModel::setSoundVolumePercent,
+                onAuditionSoundVolume = { vol -> viewModel.auditionSwitch(settings.switchSound, vol) },
+                onMuteSoundOnDeleteChange = viewModel::setMuteSoundOnDelete,
                 onHapticEnabledChange = viewModel::setHapticEnabled,
                 onSmartSuggestionsChange = viewModel::setSmartSuggestionsEnabled,
                 onShowKeyBordersChange = viewModel::setShowKeyBorders,
                 onOpenThemeCustomizer = onOpenThemeCustomizer,
                 onReplayFeatureGuide = viewModel::replayFeatureTour,
-                onOpenUnlockScreen = onOpenUnlockScreen
+                onOpenUnlockScreen = onOpenUnlockScreen,
+                accountSummary = accountSummary,
+                isSigningInGoogle = isSigningInGoogle,
+                googleSignInError = googleSignInError,
+                remoteControlConfig = remoteControlConfig,
+                appRules = appRules,
+                rewardAdUiState = rewardAdUiState,
+                isCloudSyncing = isCloudSyncing,
+                cloudSyncMessage = cloudSyncMessage,
+                cloudSyncError = cloudSyncError,
+                onSignInWithGoogle = onSignInWithGoogle,
+                onSyncCloudNow = onSyncCloudNow,
+                onWatchRewardedAd = onWatchRewardedAd,
+                onSignOut = onSignOut,
+                isEffectiveVip = isEffectiveVip,
+                claimRefreshTick = claimRefreshTick,
+                onGetItemClaimState = onGetItemClaimState,
+                onClaimAndApply = onClaimAndApply,
+                onPreloadRewardedAd = onPreloadRewardedAd
             )
 
             StudioTab.DEVICE_INFO -> DeviceInfoScreen(
@@ -1099,7 +1539,22 @@ private fun TabContent(
                 isFirebaseConnected = isFirebaseConnected,
                 lastFirebaseSyncMs = lastFirebaseSyncMs,
                 appVersionLabel = viewModel.appVersionLabel,
-                onOpenUnlockScreen = onOpenUnlockScreen
+                onOpenUnlockScreen = onOpenUnlockScreen,
+                accountSummary = accountSummary,
+                isSigningInGoogle = isSigningInGoogle,
+                googleSignInError = googleSignInError,
+                remoteControlConfig = remoteControlConfig,
+                appRules = appRules,
+                cloudProfile = cloudProfile,
+                rewardAdUiState = rewardAdUiState,
+                isCloudSyncing = isCloudSyncing,
+                cloudSyncMessage = cloudSyncMessage,
+                cloudSyncError = cloudSyncError,
+                onSignInWithGoogle = onSignInWithGoogle,
+                onSyncCloudNow = onSyncCloudNow,
+                onWatchRewardedAd = onWatchRewardedAd,
+                onSignOut = onSignOut,
+                isEffectiveVip = isEffectiveVip
             )
         }
     }

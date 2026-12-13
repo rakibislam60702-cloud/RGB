@@ -9,6 +9,7 @@ import androidx.datastore.preferences.core.emptyPreferences
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
+import com.example.model.EmojiSkinTone
 import com.example.model.KeyboardHeightPreset
 import com.example.model.KeyboardLanguage
 import com.example.model.KeyboardSettings
@@ -63,7 +64,15 @@ class KeyboardPreferencesRepository private constructor(
         val SMART_SUGGESTIONS = booleanPreferencesKey("smart_suggestions_enabled")
         val ENGLISH_FONT_ID = stringPreferencesKey("english_font_id")
         val BENGALI_FONT_ID = stringPreferencesKey("bengali_font_id")
+        val EMOJI_SKIN_TONE = stringPreferencesKey("emoji_skin_tone")
+        val SHOW_EMOJI_RECENTS = booleanPreferencesKey("show_emoji_recents")
+        val SHOW_EMOJI_FREQUENT = booleanPreferencesKey("show_emoji_frequent")
+        val VOICE_AUTO_PUNCTUATION = booleanPreferencesKey("voice_auto_punctuation")
+        val VOICE_CONTINUOUS_LOCK = booleanPreferencesKey("voice_continuous_lock")
+        val SOUND_VOLUME_PERCENT = floatPreferencesKey("sound_volume_percent")
+        val MUTE_SOUND_ON_DELETE = booleanPreferencesKey("mute_sound_on_delete")
         val SOUND_MIGRATION_V1 = booleanPreferencesKey("sound_default_migrated_v1")
+        val SOUND_MIGRATION_V2 = booleanPreferencesKey("sound_pc_mech_migrated_v2")
         val TRIAL_DEFAULTS_SEEDED_V1 = booleanPreferencesKey("trial_defaults_seeded_v1")
         val POST_TRIAL_REVERTED_V1 = booleanPreferencesKey("post_trial_reverted_v1")
     }
@@ -78,13 +87,14 @@ class KeyboardPreferencesRepository private constructor(
             val activeId = prefs[Keys.ACTIVE_LANGUAGE_ID]?.takeIf { it.isNotBlank() }
                 ?: LanguageCatalog.ENGLISH_ID
             val legacyLang = if (activeId == "bn") KeyboardLanguage.BENGALI else KeyboardLanguage.ENGLISH
-            val soundMigrated = prefs[Keys.SOUND_MIGRATION_V1] == true
-            val resolvedSound = if (soundMigrated) {
-                prefs[Keys.SWITCH_SOUND]?.let { name ->
-                    SwitchSoundProfile.entries.find { it.name == name }
-                } ?: SwitchSoundProfile.SILENT
+            val soundMigratedV2 = prefs[Keys.SOUND_MIGRATION_V2] == true
+            val rawSavedSound = prefs[Keys.SWITCH_SOUND]?.let { name ->
+                SwitchSoundProfile.entries.find { it.name == name }
+            }
+            val resolvedSound = if (soundMigratedV2) {
+                rawSavedSound ?: SwitchSoundProfile.COMPUTER_MECHANICAL
             } else {
-                SwitchSoundProfile.SILENT
+                rawSavedSound?.takeIf { it != SwitchSoundProfile.SILENT } ?: SwitchSoundProfile.COMPUTER_MECHANICAL
             }
 
             KeyboardSettings(
@@ -100,6 +110,8 @@ class KeyboardPreferencesRepository private constructor(
                     KeycapStyle.entries.find { it.name == name }
                 } ?: KeycapStyle.PUDDING,
                 switchSound = resolvedSound,
+                soundVolumePercent = (prefs[Keys.SOUND_VOLUME_PERCENT] ?: 75f).coerceIn(0f, 100f),
+                muteSoundOnDelete = prefs[Keys.MUTE_SOUND_ON_DELETE] ?: true,
                 animationSpeed = (prefs[Keys.ANIMATION_SPEED] ?: 1.0f).coerceIn(0.2f, 2.5f),
                 glowIntensity = (prefs[Keys.GLOW_INTENSITY] ?: 0.90f).coerceIn(0.2f, 1.0f),
                 keyCornerRadiusDp = (prefs[Keys.CORNER_RADIUS] ?: 6f).coerceIn(2f, 16f),
@@ -117,7 +129,12 @@ class KeyboardPreferencesRepository private constructor(
                 doubleSpacePeriod = prefs[Keys.DOUBLE_SPACE_PERIOD] ?: true,
                 smartSuggestionsEnabled = prefs[Keys.SMART_SUGGESTIONS] ?: true,
                 englishFontId = prefs[Keys.ENGLISH_FONT_ID]?.takeIf { it.isNotBlank() } ?: "en_normal",
-                bengaliFontId = prefs[Keys.BENGALI_FONT_ID]?.takeIf { it.isNotBlank() } ?: "bn_normal"
+                bengaliFontId = prefs[Keys.BENGALI_FONT_ID]?.takeIf { it.isNotBlank() } ?: "bn_normal",
+                emojiSkinTone = EmojiSkinTone.fromSavedName(prefs[Keys.EMOJI_SKIN_TONE]),
+                showEmojiRecents = prefs[Keys.SHOW_EMOJI_RECENTS] ?: true,
+                showEmojiFrequent = prefs[Keys.SHOW_EMOJI_FREQUENT] ?: true,
+                voiceAutoPunctuation = prefs[Keys.VOICE_AUTO_PUNCTUATION] ?: true,
+                voiceContinuousLockEnabled = prefs[Keys.VOICE_CONTINUOUS_LOCK] ?: true
             ).also { resolved ->
                 lastKnownSettings = resolved
                 persistSnapshotToSyncCache(resolved)
@@ -154,7 +171,9 @@ class KeyboardPreferencesRepository private constructor(
                 } ?: KeycapStyle.PUDDING,
                 switchSound = cache.getString(Keys.SWITCH_SOUND.name, null)?.let { name ->
                     SwitchSoundProfile.entries.find { it.name == name }
-                } ?: SwitchSoundProfile.SILENT,
+                } ?: SwitchSoundProfile.COMPUTER_MECHANICAL,
+                soundVolumePercent = cache.getFloat(Keys.SOUND_VOLUME_PERCENT.name, 75f).coerceIn(0f, 100f),
+                muteSoundOnDelete = cache.getBoolean(Keys.MUTE_SOUND_ON_DELETE.name, true),
                 animationSpeed = cache.getFloat(Keys.ANIMATION_SPEED.name, 1.0f).coerceIn(0.2f, 2.5f),
                 glowIntensity = cache.getFloat(Keys.GLOW_INTENSITY.name, 0.90f).coerceIn(0.2f, 1.0f),
                 keyCornerRadiusDp = cache.getFloat(Keys.CORNER_RADIUS.name, 6f).coerceIn(2f, 16f),
@@ -172,7 +191,12 @@ class KeyboardPreferencesRepository private constructor(
                 doubleSpacePeriod = cache.getBoolean(Keys.DOUBLE_SPACE_PERIOD.name, true),
                 smartSuggestionsEnabled = cache.getBoolean(Keys.SMART_SUGGESTIONS.name, true),
                 englishFontId = cache.getString(Keys.ENGLISH_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "en_normal",
-                bengaliFontId = cache.getString(Keys.BENGALI_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "bn_normal"
+                bengaliFontId = cache.getString(Keys.BENGALI_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "bn_normal",
+                emojiSkinTone = EmojiSkinTone.fromSavedName(cache.getString(Keys.EMOJI_SKIN_TONE.name, null)),
+                showEmojiRecents = cache.getBoolean(Keys.SHOW_EMOJI_RECENTS.name, true),
+                showEmojiFrequent = cache.getBoolean(Keys.SHOW_EMOJI_FREQUENT.name, true),
+                voiceAutoPunctuation = cache.getBoolean(Keys.VOICE_AUTO_PUNCTUATION.name, true),
+                voiceContinuousLockEnabled = cache.getBoolean(Keys.VOICE_CONTINUOUS_LOCK.name, true)
             ).also { lastKnownSettings = it }
         }.getOrElse { lastKnownSettings ?: KeyboardSettings() }
     }
@@ -190,6 +214,8 @@ class KeyboardPreferencesRepository private constructor(
                 .putString(Keys.PALETTE.name, settings.palette.name)
                 .putString(Keys.KEYCAP_STYLE.name, settings.keycapStyle.name)
                 .putString(Keys.SWITCH_SOUND.name, settings.switchSound.name)
+                .putFloat(Keys.SOUND_VOLUME_PERCENT.name, settings.soundVolumePercent)
+                .putBoolean(Keys.MUTE_SOUND_ON_DELETE.name, settings.muteSoundOnDelete)
                 .putFloat(Keys.ANIMATION_SPEED.name, settings.animationSpeed)
                 .putFloat(Keys.GLOW_INTENSITY.name, settings.glowIntensity)
                 .putFloat(Keys.CORNER_RADIUS.name, settings.keyCornerRadiusDp)
@@ -206,6 +232,11 @@ class KeyboardPreferencesRepository private constructor(
                 .putBoolean(Keys.SMART_SUGGESTIONS.name, settings.smartSuggestionsEnabled)
                 .putString(Keys.ENGLISH_FONT_ID.name, settings.englishFontId)
                 .putString(Keys.BENGALI_FONT_ID.name, settings.bengaliFontId)
+                .putString(Keys.EMOJI_SKIN_TONE.name, settings.emojiSkinTone.name)
+                .putBoolean(Keys.SHOW_EMOJI_RECENTS.name, settings.showEmojiRecents)
+                .putBoolean(Keys.SHOW_EMOJI_FREQUENT.name, settings.showEmojiFrequent)
+                .putBoolean(Keys.VOICE_AUTO_PUNCTUATION.name, settings.voiceAutoPunctuation)
+                .putBoolean(Keys.VOICE_CONTINUOUS_LOCK.name, settings.voiceContinuousLockEnabled)
                 .apply()
         }
     }
@@ -374,14 +405,42 @@ class KeyboardPreferencesRepository private constructor(
         context.rgbKeyboardDataStore.edit { prefs ->
             prefs[Keys.SWITCH_SOUND] = profile.name
             prefs[Keys.SOUND_MIGRATION_V1] = true
+            prefs[Keys.SOUND_MIGRATION_V2] = true
+        }
+    }
+
+    suspend fun updateSoundVolumePercent(volumePercent: Float) {
+        val clamped = volumePercent.coerceIn(0f, 100f)
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(soundVolumePercent = clamped))
+        context.rgbKeyboardDataStore.edit { prefs ->
+            prefs[Keys.SOUND_VOLUME_PERCENT] = clamped
+        }
+    }
+
+    suspend fun updateMuteSoundOnDelete(mute: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(muteSoundOnDelete = mute))
+        context.rgbKeyboardDataStore.edit { prefs ->
+            prefs[Keys.MUTE_SOUND_ON_DELETE] = mute
         }
     }
 
     suspend fun ensureSoundDefaultMigrated() {
         context.rgbKeyboardDataStore.edit { prefs ->
-            if (prefs[Keys.SOUND_MIGRATION_V1] != true) {
-                prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.SILENT.name
+            if (prefs[Keys.SOUND_MIGRATION_V2] != true) {
+                val existing = prefs[Keys.SWITCH_SOUND]?.let { name ->
+                    SwitchSoundProfile.entries.find { it.name == name }
+                }
+                val targetSound = existing?.takeIf { it != SwitchSoundProfile.SILENT }
+                    ?: SwitchSoundProfile.COMPUTER_MECHANICAL
+                prefs[Keys.SWITCH_SOUND] = targetSound.name
+                if (!prefs.contains(Keys.SOUND_VOLUME_PERCENT)) {
+                    prefs[Keys.SOUND_VOLUME_PERCENT] = 75f
+                }
+                if (!prefs.contains(Keys.MUTE_SOUND_ON_DELETE)) {
+                    prefs[Keys.MUTE_SOUND_ON_DELETE] = true
+                }
                 prefs[Keys.SOUND_MIGRATION_V1] = true
+                prefs[Keys.SOUND_MIGRATION_V2] = true
             }
         }
     }
@@ -531,14 +590,46 @@ class KeyboardPreferencesRepository private constructor(
         runCatching { context.rgbKeyboardDataStore.edit { it[Keys.BENGALI_FONT_ID] = clean } }
     }
 
+    suspend fun updateEmojiSkinTone(tone: EmojiSkinTone) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(emojiSkinTone = tone))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.EMOJI_SKIN_TONE] = tone.name } }
+    }
+
+    suspend fun updateShowEmojiRecents(show: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(showEmojiRecents = show))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.SHOW_EMOJI_RECENTS] = show } }
+    }
+
+    suspend fun updateShowEmojiFrequent(show: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(showEmojiFrequent = show))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.SHOW_EMOJI_FREQUENT] = show } }
+    }
+
+    suspend fun updateVoiceAutoPunctuation(enabled: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(voiceAutoPunctuation = enabled))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.VOICE_AUTO_PUNCTUATION] = enabled } }
+    }
+
+    suspend fun updateVoiceContinuousLockEnabled(enabled: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(voiceContinuousLockEnabled = enabled))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.VOICE_CONTINUOUS_LOCK] = enabled } }
+    }
+
     suspend fun resetDefaults() {
-        val defaults = KeyboardSettings(switchSound = SwitchSoundProfile.SILENT)
+        val defaults = KeyboardSettings(
+            switchSound = SwitchSoundProfile.COMPUTER_MECHANICAL,
+            soundVolumePercent = 75f,
+            muteSoundOnDelete = true
+        )
         lastKnownSettings = defaults
         persistSnapshotToSyncCache(defaults)
         context.rgbKeyboardDataStore.edit { prefs ->
             prefs.clear()
-            prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.SILENT.name
+            prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.COMPUTER_MECHANICAL.name
+            prefs[Keys.SOUND_VOLUME_PERCENT] = 75f
+            prefs[Keys.MUTE_SOUND_ON_DELETE] = true
             prefs[Keys.SOUND_MIGRATION_V1] = true
+            prefs[Keys.SOUND_MIGRATION_V2] = true
         }
     }
 

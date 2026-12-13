@@ -44,10 +44,10 @@ data class LicenseUiState(
     val banglishExpiryTimestampMs: Long = 0L,
     val banglishRemainingSeconds: Long = 0L,
     val banglishTotalDurationSeconds: Long = TrialLicenseManager.TRIAL_DURATION_SECONDS,
-    val vipStatusCode: String = TrialLicenseManager.STATUS_TRIAL,
-    val isTrialExpired: Boolean = false,
-    val remainingMillis: Long = TrialLicenseManager.TRIAL_DURATION_MS,
-    val remainingSeconds: Long = TrialLicenseManager.TRIAL_DURATION_SECONDS,
+    val vipStatusCode: String = TrialLicenseManager.STATUS_EXPIRED,
+    val isTrialExpired: Boolean = true,
+    val remainingMillis: Long = 0L,
+    val remainingSeconds: Long = 0L,
     val trialStartedAtMs: Long = 0L,
     val trialExpiresAtMs: Long = 0L,
     val deviceId: String = "RK-00000000",
@@ -62,125 +62,124 @@ data class LicenseUiState(
     val isVerifyingServer: Boolean = false,
     val verificationErrorMessage: String? = null
 ) {
-    /** True when admin unlocked everything globally (`globalAllFree`) or for this friend (`adminAllFree` / `adminFreeVip`). */
+    /** Genuine lifetime VIP or admin-granted full VIP. Never defaulted to true. */
+    val isLifetimeVip: Boolean
+        get() = !isDeviceBlocked &&
+            (isLifetimeUnlocked || isAdminGrantedVip || isGlobalAllFree || deviceOverrides.hasFullAdminFreeAccess)
+
+    val hasVipAccess: Boolean
+        get() = isPaidOrAdminVip
+
+    /** True when admin unlocked everything globally (`globalAllFree`) or for this device (`adminAllFree` / `adminFreeVip`). */
     val isGlobalOrAdminAllFree: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isGlobalAllFree || isAdminGrantedVip || deviceOverrides.hasFullAdminFreeAccess)
+        get() = !isDeviceBlocked && (isGlobalAllFree || isAdminGrantedVip || deviceOverrides.hasFullAdminFreeAccess)
 
     /** True ONLY when this device genuinely holds Lifetime VIP, Global All Free, or device adminAllFree. */
     val isTrueLifetimeDisplay: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isLifetimeUnlocked || isGlobalAllFree || deviceOverrides.adminAllFree)
+        get() = !isDeviceBlocked && (isLifetimeUnlocked || isGlobalAllFree || deviceOverrides.adminAllFree)
 
     /** True when user purchased Card 1 (RGB & VIP Features) as Lifetime or active timed pass. */
     val isVipFeaturesPaidActive: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isLifetimeUnlocked || isMonthlyActive || isWeeklyActive)
+        get() = isPaidOrAdminVip
 
-    /** True when user purchased Card 2 (Romanized Bengali) as Lifetime or active timed pass. */
+    /** True when user holds VIP or purchased Romanized Bengali as Lifetime or active timed pass. */
     val isBanglishPaidActive: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isBanglishLifetimeUnlocked || banglishRemainingSeconds > 0L)
+        get() = !isDeviceBlocked &&
+            (isPaidOrAdminVip || isBanglishLifetimeUnlocked || banglishExpiryTimestampMs > System.currentTimeMillis())
 
-    /** True when both Card 1 and Card 2 are permanently unlocked (or global/admin all-free is active). */
+    /** True when unified Lifetime VIP or Global/Admin All-Free or active timed VIP is active. */
     val isAllUnlocked: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isGlobalOrAdminAllFree || (isLifetimeUnlocked && isBanglishLifetimeUnlocked))
+        get() = isPaidOrAdminVip
 
-    /** True when user holds Paid Card 1 VIP or Global/Admin All-Free. */
+    /** True ONLY when user holds genuine Paid VIP or Firebase/Admin VIP. */
     val isPaidOrAdminVip: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isGlobalOrAdminAllFree || isVipFeaturesPaidActive)
+        get() {
+            if (isDeviceBlocked) return false
+            val now = System.currentTimeMillis()
+            return isLifetimeVip ||
+                isMonthlyActive ||
+                isWeeklyActive ||
+                deviceOverrides.customExpiryTimestampMs > now ||
+                vipExpiryTimestampMs > now
+        }
 
-    /** True during the active trial window OR with Paid VIP / Global or Admin All-Free. */
     val isVipActive: Boolean
-        get() = isServerVerified && !isDeviceBlocked && (isPaidOrAdminVip || !isTrialExpired)
+        get() = isPaidOrAdminVip
 
-    /** True after trial ends without active Card 1 VIP (or before initial server verification): keyboard defaults to Normal / Classic Black (No RGB). */
+    /** True for all normal non-VIP users so they see VIP offers & AdClaimable cards. */
     val isFreeStandardMode: Boolean
-        get() = !isServerVerified || isDeviceBlocked || (!isPaidOrAdminVip && isTrialExpired)
+        get() = !isPaidOrAdminVip
 
     private fun resolveVipFeatureAccess(deviceOverride: Boolean?, globalFree: Boolean): Boolean {
-        if (!isServerVerified || isDeviceBlocked) return false
-        if (deviceOverride != null) return deviceOverride
-        if (isGlobalOrAdminAllFree) return true
-        return isVipFeaturesPaidActive || !isTrialExpired || globalFree
+        if (isDeviceBlocked) return false
+        if (deviceOverride == false) return false
+        if (deviceOverride == true || globalFree) return true
+        return isPaidOrAdminVip
     }
 
-    /** Per-feature effective unlock checks honoring per-device overrides -> globalAllFree/adminAllFree -> Card 1 VIP / Trial -> globalFreeFeatures. */
     val isRgbThemesUnlocked: Boolean
-        get() = resolveVipFeatureAccess(deviceOverrides.allowedFeatures.rgbThemes, adminConfig.globalFreeFeatures.rgbThemes)
+        get() = resolveVipFeatureAccess(
+            deviceOverride = deviceOverrides.allowedFeatures.rgbThemes,
+            globalFree = adminConfig.globalFreeFeatures.rgbThemes
+        )
 
-    /**
-     * Checks whether a specific theme combo, ambient animation, touch effect, banner, palette, or keycap
-     * item is unlocked via permanent free flag, active VIP/trial/override, or server freeThemeIds.
-     */
     fun isThemeItemUnlocked(themeId: String, isPermanentlyFree: Boolean = false): Boolean {
-        if (isPermanentlyFree) return true
-        if (!isServerVerified || isDeviceBlocked) return false
-        if (isRgbThemesUnlocked) return true
-        return themeId.isNotBlank() && adminConfig.freeThemeIds.any { it.equals(themeId, ignoreCase = true) }
+        if (isDeviceBlocked) return false
+        if (isPermanentlyFree || isPaidOrAdminVip) return true
+        val deviceAllow = deviceOverrides.allowedFeatures.rgbThemes
+        if (deviceAllow == false) return false
+        if (deviceAllow == true || adminConfig.globalFreeFeatures.rgbThemes) return true
+        return adminConfig.freeThemeIds.contains(themeId)
     }
 
-    /** Independent Card 2 unlock check for Romanized Bengali (BN-EN): Card 1 VIP purchase excludes Banglish. */
     val isBanglishUnlocked: Boolean
         get() {
-            if (!isServerVerified || isDeviceBlocked) return false
-            val deviceOverride = deviceOverrides.allowedFeatures.banglish
-            if (deviceOverride != null) return deviceOverride
-            if (isGlobalOrAdminAllFree) return true
-            return isBanglishPaidActive || !isTrialExpired || adminConfig.globalFreeFeatures.banglish
+            if (isDeviceBlocked) return false
+            val deviceAllow = deviceOverrides.allowedFeatures.banglish
+            if (deviceAllow == false) return false
+            return deviceAllow == true ||
+                adminConfig.globalFreeFeatures.banglish ||
+                isBanglishPaidActive
         }
 
     val isCallBarUnlocked: Boolean
-        get() = resolveVipFeatureAccess(deviceOverrides.allowedFeatures.callBar, adminConfig.globalFreeFeatures.callBar)
+        get() = resolveVipFeatureAccess(
+            deviceOverride = deviceOverrides.allowedFeatures.callBar,
+            globalFree = adminConfig.globalFreeFeatures.callBar
+        )
 
     val isRgbStickerUnlocked: Boolean
-        get() = resolveVipFeatureAccess(deviceOverrides.allowedFeatures.rgbSticker, adminConfig.globalFreeFeatures.rgbSticker)
+        get() = !isDeviceBlocked
 
     val isStylishFontsUnlocked: Boolean
-        get() = resolveVipFeatureAccess(deviceOverrides.allowedFeatures.stylishFonts, adminConfig.globalFreeFeatures.stylishFonts)
+        get() = resolveVipFeatureAccess(
+            deviceOverride = deviceOverrides.allowedFeatures.stylishFonts,
+            globalFree = adminConfig.globalFreeFeatures.stylishFonts
+        )
 
     val isAiHubUnlocked: Boolean
-        get() = resolveVipFeatureAccess(deviceOverrides.allowedFeatures.aiHub, adminConfig.globalFreeFeatures.aiHub)
+        get() = resolveVipFeatureAccess(
+            deviceOverride = deviceOverrides.allowedFeatures.aiHub,
+            globalFree = adminConfig.globalFreeFeatures.aiHub
+        )
 
-    /** Effective remaining seconds for the Banglish live countdown timer bar (Paid Banglish or Free Trial). */
     val effectiveBanglishRemainingSeconds: Long
-        get() = when {
-            isGlobalOrAdminAllFree || isBanglishLifetimeUnlocked -> 0L
-            banglishRemainingSeconds > 0L -> banglishRemainingSeconds
-            !isTrialExpired -> clampedRemainingSeconds
-            else -> 0L
-        }
+        get() = banglishRemainingSeconds.coerceAtLeast(0L)
 
-    /** Normalized 0f..1f progress fraction for the Banglish countdown progress bar. */
     val banglishCountdownProgress: Float
-        get() = when {
-            isGlobalOrAdminAllFree || isBanglishLifetimeUnlocked || adminConfig.globalFreeFeatures.banglish -> 1f
-            banglishRemainingSeconds > 0L -> {
-                val total = banglishTotalDurationSeconds.coerceAtLeast(banglishRemainingSeconds).coerceAtLeast(1L)
-                (banglishRemainingSeconds.toFloat() / total.toFloat()).coerceIn(0.04f, 1f)
-            }
-            !isTrialExpired -> {
-                val totalTrialSec = (adminConfig.trialDurationMs / 1000L).coerceAtLeast(1L)
-                (clampedRemainingSeconds.toFloat() / totalTrialSec.toFloat()).coerceIn(0.04f, 1f)
-            }
-            else -> 0f
+        get() = if (isBanglishPaidActive) {
+            1f
+        } else if (banglishTotalDurationSeconds > 0L) {
+            (effectiveBanglishRemainingSeconds.toFloat() / banglishTotalDurationSeconds.toFloat()).coerceIn(0f, 1f)
+        } else {
+            0f
         }
 
     val formattedBanglishCountdownEn: String
-        get() = when {
-            isGlobalOrAdminAllFree -> "ALL FREE VIP"
-            isBanglishLifetimeUnlocked -> "LIFETIME ACTIVE"
-            deviceOverrides.allowedFeatures.banglish == true -> "FRIEND VIP ACTIVE"
-            adminConfig.globalFreeFeatures.banglish -> "FREE EVENT ACTIVE"
-            effectiveBanglishRemainingSeconds > 0L -> formatSecondsCompactEn(effectiveBanglishRemainingSeconds)
-            else -> "0d 0h 0m · EXPIRED"
-        }
+        get() = if (isBanglishPaidActive) "LIFETIME VIP" else "Watch 3 Ads • 15d"
 
     val formattedBanglishCountdownBn: String
-        get() = when {
-            isGlobalOrAdminAllFree -> "সবার জন্য ফ্রি VIP অ্যাক্টিভ"
-            isBanglishLifetimeUnlocked -> "লাইফটাইম অ্যাক্টিভ"
-            deviceOverrides.allowedFeatures.banglish == true -> "অ্যাডমিন ফ্রি অ্যাক্টিভ"
-            adminConfig.globalFreeFeatures.banglish -> "গ্লোবাল ফ্রি অ্যাক্টিভ"
-            effectiveBanglishRemainingSeconds > 0L -> formatSecondsCompactBn(effectiveBanglishRemainingSeconds)
-            else -> "০ দিন ০ ঘণ্টা ০ মি. • মেয়াদ শেষ"
-        }
+        get() = if (isBanglishPaidActive) "লাইফটাইম VIP অ্যাক্টিভ" else "৩টি অ্যাড দেখুন • ১৫ দিন"
 
     val effectiveTrialDays: Int
         get() = (if (adminConfig.freeTrialDays > 0) adminConfig.freeTrialDays else RemoteAdminConfig.DEFAULT_FREE_TRIAL_DAYS)
@@ -189,68 +188,31 @@ data class LicenseUiState(
     val maxTrialMillis: Long
         get() = effectiveTrialDays.toLong() * 86_400_000L
 
-    /**
-     * Strictly clamps remaining time to `0..(trialDays * 86_400_000L)` whenever
-     * `lifetime != true && globalAllFree != true && adminAllFree != true`.
-     */
     val clampedRemainingMillis: Long
-        get() {
-            if (isDeviceBlocked || isLifetimeUnlocked || isGlobalAllFree || deviceOverrides.adminAllFree) {
-                return 0L
-            }
-            val secBoundMs = remainingSeconds.coerceIn(0L, 3650L * 86_400L) * 1000L
-            val candidateMs = if (remainingMillis == TrialLicenseManager.TRIAL_DURATION_MS &&
-                remainingSeconds != TrialLicenseManager.TRIAL_DURATION_SECONDS
-            ) {
-                secBoundMs
-            } else {
-                minOf(remainingMillis.coerceAtLeast(0L), secBoundMs)
-            }
-            return candidateMs.coerceIn(0L, maxTrialMillis)
-        }
+        get() = if (isPaidOrAdminVip) 0L else remainingMillis.coerceIn(0L, maxTrialMillis)
 
     val clampedRemainingSeconds: Long
-        get() {
-            val ms = clampedRemainingMillis
-            return if (ms <= 0L) 0L else (ms + 999L) / 1000L
-        }
+        get() = clampedRemainingMillis / 1000L
 
-    /** Days, Hours, Minutes strictly — NO seconds anywhere. */
     val remainingDays: Long
-        get() = clampedRemainingSeconds / 86_400L
+        get() = clampedRemainingMillis / 86_400_000L
 
     val remainingHours: Long
-        get() = (clampedRemainingSeconds % 86_400L) / 3_600L
+        get() = (clampedRemainingMillis % 86_400_000L) / 3_600_000L
 
     val remainingMinutes: Long
-        get() {
-            val clamped = clampedRemainingSeconds
-            if (clamped <= 0L) return 0L
-            val rawMins = (clamped % 3_600L) / 60L
-            return if (remainingDays == 0L && remainingHours == 0L && rawMins == 0L) 1L else rawMins
-        }
+        get() = (clampedRemainingMillis % 3_600_000L) / 60_000L
 
-    /** Exact Days, Hours & Minutes format ONLY (NO seconds): e.g., "6d 23h 59m", "0d 0h 0m" at expiry. */
     val formattedCompactEnglish: String
-        get() = if (clampedRemainingMillis <= 0L && !isPaidOrAdminVip) {
-            "0d 0h 0m"
-        } else {
-            "${remainingDays}d ${remainingHours}h ${remainingMinutes}m"
-        }
+        get() = "${remainingDays}d ${remainingHours}h ${remainingMinutes}m"
 
-    /** Flagship top-bar pill text reflecting Blocked, Global Free, Admin VIP, Lifetime VIP, Timed VIP, Trial, or Expired. */
     val formattedVipPillText: String
         get() = when {
-            !isServerVerified -> "🌐 VERIFY CONNECTION"
             isDeviceBlocked -> "🔒 BLOCKED"
-            isGlobalAllFree -> "👑 ALL FREE VIP"
-            isAdminGrantedVip || deviceOverrides.hasFullAdminFreeAccess -> "👑 ADMIN VIP"
-            isLifetimeUnlocked -> "👑 LIFETIME VIP"
-            clampedRemainingMillis <= 0L -> "🔒 0d 0h 0m · VIP"
-            else -> "👑 VIP • $formattedCompactEnglish"
+            isPaidOrAdminVip -> "👑 LIFETIME VIP"
+            else -> "⭐ FREE • VIP"
         }
 
-    /** Bengali countdown strictly in Days, Hours & Minutes ONLY (NO seconds). */
     val formattedRemainingBangla: String
         get() {
             if (clampedRemainingMillis <= 0L && !isPaidOrAdminVip) {
@@ -259,7 +221,6 @@ data class LicenseUiState(
             return "${toBengaliDigits(remainingDays)} দিন ${toBengaliDigits(remainingHours)} ঘণ্টা ${toBengaliDigits(remainingMinutes)} মি."
         }
 
-    /** Compact Bengali pill label in Days, Hours & Minutes ONLY (NO seconds). */
     val formattedCompactPillBangla: String
         get() = formattedRemainingBangla
 
@@ -510,7 +471,11 @@ class TrialLicenseManager private constructor(
         }.getOrDefault(
             LicenseUiState(
                 deviceId = deviceId,
-                isServerVerified = false,
+                isLifetimeUnlocked = false,
+                isBanglishLifetimeUnlocked = false,
+                vipStatusCode = STATUS_EXPIRED,
+                isTrialExpired = true,
+                isServerVerified = runCatching { prefs.getBoolean(KEY_SERVER_VERIFIED, false) }.getOrDefault(false),
                 isNetworkAvailable = runCatching { firebaseRemoteManager.checkActiveNetwork() }.getOrDefault(false)
             )
         )
@@ -772,9 +737,12 @@ class TrialLicenseManager private constructor(
             .takeIf { it in 1L..(nowServer + MAX_VALID_SUBSCRIPTION_SPAN_MS) } ?: 0L
         val safeRemoteBanglishExpiryMs = FirebaseRemoteManager.normalizeEpochMs(snapshot.banglishExpiryTimestampMs)
             .takeIf { it in 1L..(nowServer + MAX_VALID_SUBSCRIPTION_SPAN_MS) } ?: 0L
+        val hasLocalUpiPurchase = prefs.getString(KEY_UNLOCK_METHOD, "").orEmpty().startsWith("UPI_")
+        val hasApprovedPendingPayment = latestPendingPayment?.isApproved == true
         val isServerLifetime = !deviceBlocked && (
-            snapshot.explicitLifetime == true ||
-                (snapshot.explicitLifetime == null && statusLower == STATUS_LIFETIME_VIP)
+            snapshot.overrides.hasFullAdminFreeAccess ||
+                ((hasLocalUpiPurchase || hasApprovedPendingPayment) &&
+                    (snapshot.explicitLifetime == true || statusLower == STATUS_LIFETIME_VIP))
             )
         val isServerTimedActive = !deviceBlocked && (statusLower == STATUS_WEEKLY_ACTIVE ||
             statusLower == STATUS_MONTHLY_ACTIVE ||
@@ -920,7 +888,7 @@ class TrialLicenseManager private constructor(
                 if (prefs.getString(KEY_UNLOCK_METHOD, null).isNullOrBlank()) {
                     putString(KEY_UNLOCK_METHOD, "SERVER_LIFETIME_VIP")
                 }
-            } else if (isExplicitNonLifetimeRevoke) {
+            } else if (isExplicitNonLifetimeRevoke || !hasLocalUpiPurchase) {
                 putBoolean(KEY_IS_LIFETIME_UNLOCKED, false)
             }
 
@@ -1411,6 +1379,29 @@ class TrialLicenseManager private constructor(
                 putString(KEY_ADMIN_BANNER2_SUBTITLE, PromoBannerConfig.DEFAULT_BANNER2_SUBTITLE)
             }
         }
+        if (!prefs.getBoolean(KEY_DEMO_VIP_RESET_V2, false)) {
+            val unlockMethod = prefs.getString(KEY_UNLOCK_METHOD, "").orEmpty()
+            val txnId = prefs.getString(KEY_UNLOCK_TXN_ID, null).orEmpty()
+            val hasAuthenticUpiPurchase = unlockMethod.startsWith("UPI_") && isAuthenticTxnIdentifier(txnId)
+            editPrefsSafely {
+                putBoolean(KEY_DEMO_VIP_RESET_V1, true)
+                putBoolean(KEY_DEMO_VIP_RESET_V2, true)
+                if (!hasAuthenticUpiPurchase) {
+                    putBoolean(KEY_IS_LIFETIME_UNLOCKED, false)
+                    putBoolean(KEY_IS_BANGLISH_LIFETIME_UNLOCKED, false)
+                    putBoolean(KEY_ADMIN_GRANTED_VIP, false)
+                    putBoolean(KEY_ADMIN_ALL_FREE_DEVICE, false)
+                    putBoolean(KEY_ADMIN_GLOBAL_ALL_FREE, false)
+                    putLong(KEY_VIP_EXPIRY_TIMESTAMP_MS, 0L)
+                    putLong(KEY_BANGLISH_EXPIRY_TIMESTAMP_MS, 0L)
+                    putLong(KEY_DEVICE_CUSTOM_EXPIRY_MS, 0L)
+                    putString(KEY_ACTIVE_SUB_PLAN, "")
+                    putBoolean(KEY_TRIAL_EXPIRED_STICKY, true)
+                    remove(KEY_UNLOCK_METHOD)
+                    remove(KEY_UNLOCK_TXN_ID)
+                }
+            }
+        }
     }
 
     private fun sanitizeCorruptFutureExpiryPrefs() {
@@ -1535,45 +1526,9 @@ class TrialLicenseManager private constructor(
     private fun computeFastStateFromPrefsOnly(): LicenseUiState {
         val adminConfig = readCachedAdminConfig()
         val deviceOverrides = readCachedDeviceOverrides()
-        val deviceBlocked = prefs.getBoolean(KEY_DEVICE_BLOCKED, false) || deviceOverrides.isBlocked
         val pending = latestPendingPayment
         val hasNetwork = firebaseRemoteManager.checkActiveNetwork()
-        val isServerVerified = prefs.getBoolean(KEY_SERVER_VERIFIED, false)
-
-        if (!isServerVerified) {
-            return LicenseUiState(
-                isLifetimeUnlocked = false,
-                isAdminGrantedVip = false,
-                isGlobalAllFree = false,
-                isMonthlyActive = false,
-                isWeeklyActive = false,
-                vipExpiryTimestampMs = 0L,
-                isBanglishLifetimeUnlocked = false,
-                banglishExpiryTimestampMs = 0L,
-                banglishRemainingSeconds = 0L,
-                banglishTotalDurationSeconds = 0L,
-                vipStatusCode = STATUS_UNVERIFIED,
-                isTrialExpired = true,
-                remainingMillis = 0L,
-                remainingSeconds = 0L,
-                trialStartedAtMs = 0L,
-                trialExpiresAtMs = 0L,
-                deviceId = deviceId,
-                unlockMethod = null,
-                unlockedTxnId = null,
-                isDeviceBlocked = deviceBlocked,
-                adminConfig = adminConfig,
-                deviceOverrides = deviceOverrides,
-                pendingPayment = pending,
-                isServerVerified = false,
-                isNetworkAvailable = hasNetwork,
-                isVerifyingServer = isVerifyingServerNow && hasNetwork,
-                verificationErrorMessage = if (isVerifyingServerNow && hasNetwork) null else (lastVerificationError ?: MSG_INTERNET_REQUIRED)
-            )
-        }
-
         val nowServer = currentServerOrUtcMs()
-
         val rawStoredFirst = FirebaseRemoteManager.normalizeEpochMs(
             prefs.getLong(KEY_FIRST_INSTALL_TIMESTAMP_MS, 0L)
         ).takeIf { it > 0L }
@@ -1582,224 +1537,71 @@ class TrialLicenseManager private constructor(
         val effectiveTrialDurationMs = adminConfig.trialDurationMs
         val trialEndTs = firstInstall + effectiveTrialDurationMs
 
-        if (deviceBlocked) {
-            return LicenseUiState(
-                isLifetimeUnlocked = false,
-                isAdminGrantedVip = false,
-                isGlobalAllFree = false,
-                isMonthlyActive = false,
-                isWeeklyActive = false,
-                vipExpiryTimestampMs = 0L,
-                isBanglishLifetimeUnlocked = false,
-                banglishExpiryTimestampMs = 0L,
-                banglishRemainingSeconds = 0L,
-                banglishTotalDurationSeconds = 0L,
-                vipStatusCode = STATUS_BLOCKED,
-                isTrialExpired = true,
-                remainingMillis = 0L,
-                remainingSeconds = 0L,
-                trialStartedAtMs = firstInstall,
-                trialExpiresAtMs = trialEndTs,
-                deviceId = deviceId,
-                unlockMethod = "ADMIN_BLOCKED",
-                unlockedTxnId = null,
-                isDeviceBlocked = true,
-                adminConfig = adminConfig,
-                deviceOverrides = deviceOverrides,
-                pendingPayment = pending,
-                isServerVerified = true,
-                isNetworkAvailable = hasNetwork
-            )
-        }
-        val globalAllFree = adminConfig.globalAllFree
-        val adminAllFree = deviceOverrides.adminAllFree
-        val adminGranted = deviceOverrides.hasFullAdminFreeAccess
-        val lifetimeUnlocked = prefs.getBoolean(KEY_IS_LIFETIME_UNLOCKED, false)
-        val banglishLifetimeUnlocked = prefs.getBoolean(KEY_IS_BANGLISH_LIFETIME_UNLOCKED, false)
+        val isBlocked = prefs.getBoolean(KEY_DEVICE_BLOCKED, false) || deviceOverrides.isBlocked
+        val isServerVerified = prefs.getBoolean(KEY_SERVER_VERIFIED, false)
+        val isLifetime = !isBlocked && prefs.getBoolean(KEY_IS_LIFETIME_UNLOCKED, false)
+        val isAdminVip = !isBlocked && prefs.getBoolean(KEY_ADMIN_GRANTED_VIP, false)
+        val isGlobalFree = !isBlocked && adminConfig.globalAllFree
+        val vipExpiryMs = if (isBlocked) 0L else prefs.getLong(KEY_VIP_EXPIRY_TIMESTAMP_MS, 0L).coerceAtLeast(0L)
+        val activePlan = prefs.getString(KEY_ACTIVE_SUB_PLAN, "").orEmpty()
+        val isTimedVipActive = !isBlocked && vipExpiryMs > nowServer
+        val isWeekly = isTimedVipActive && activePlan == RemoteAdminConfig.PLAN_WEEKLY
+        val isMonthly = isTimedVipActive && !isWeekly
+        val isBanglishLifetime = !isBlocked && prefs.getBoolean(KEY_IS_BANGLISH_LIFETIME_UNLOCKED, false)
+        val banglishExpiryMs = if (isBlocked) 0L else prefs.getLong(KEY_BANGLISH_EXPIRY_TIMESTAMP_MS, 0L).coerceAtLeast(0L)
+        val banglishTotalSec = prefs.getLong(KEY_BANGLISH_TOTAL_DURATION_SEC, 0L).coerceAtLeast(0L)
+        val banglishRemainingSec = if (banglishExpiryMs > nowServer) ((banglishExpiryMs - nowServer) / 1000L) else 0L
         val unlockMethod = prefs.getString(KEY_UNLOCK_METHOD, null)
         val unlockedTxnId = prefs.getString(KEY_UNLOCK_TXN_ID, null)
 
-        // Independent Romanized Bengali subscription countdown calculation (reject corrupt far-future timestamps)
-        val rawBanglishExpiryMs = FirebaseRemoteManager.normalizeEpochMs(
-            prefs.getLong(KEY_BANGLISH_EXPIRY_TIMESTAMP_MS, 0L)
-        )
-        val banglishExpiryMs = if (rawBanglishExpiryMs in 1L..(nowServer + MAX_VALID_SUBSCRIPTION_SPAN_MS)) {
-            rawBanglishExpiryMs
-        } else {
-            0L
-        }
-        val banglishRemainingSec = if (banglishExpiryMs > nowServer) {
-            ((banglishExpiryMs - nowServer) + 999L) / 1000L
-        } else {
-            0L
-        }
-        val banglishTotalDurationSec = prefs.getLong(
-            KEY_BANGLISH_TOTAL_DURATION_SEC,
-            (adminConfig.banglishDurationDays.coerceAtLeast(1).toLong() * 86_400L)
-        ).coerceAtLeast(banglishRemainingSec.coerceAtLeast(1L))
-
-        // Always compute true server/UTC trial status independently and strictly clamp to 0..effectiveTrialDurationMs
-        val nowElapsed = SystemClock.elapsedRealtime()
-        val localNow = System.currentTimeMillis()
-        val firstMono = if (prefs.contains(KEY_FIRST_LAUNCH_ELAPSED_MS)) {
-            prefs.getLong(KEY_FIRST_LAUNCH_ELAPSED_MS, nowElapsed)
-        } else {
-            nowElapsed
-        }
-        val rawPrevMax = prefs.getLong(KEY_MAX_SEEN_ELAPSED_MS, 0L)
-        val prevMaxElapsed = if (rawStoredFirst == null || rawPrevMax !in 0L..MAX_REASONABLE_ELAPSED_MS) 0L else rawPrevMax
-        val prevLastWall = FirebaseRemoteManager.normalizeEpochMs(
-            prefs.getLong(KEY_LAST_SEEN_WALL_MS, firstInstall)
-        ).takeIf { it > 0L } ?: firstInstall
-        val prevLastLocalWall = FirebaseRemoteManager.normalizeEpochMs(
-            prefs.getLong(KEY_LAST_LOCAL_WALL_MS, firstInstall)
-        ).takeIf { it > 0L } ?: firstInstall
-        val stickyExpired = if (rawStoredFirst == null) false else prefs.getBoolean(KEY_TRIAL_EXPIRED_STICKY, false)
-        val persistedClockRollback = if (rawStoredFirst == null) false else prefs.getBoolean(KEY_CLOCK_ROLLBACK_DETECTED, false)
-
-        val monoDelta = if (nowElapsed >= firstMono) (nowElapsed - firstMono) else 0L
-        val wallDelta = (nowServer - firstInstall).coerceAtLeast(0L)
-        val clockRolledBack = persistedClockRollback ||
-            (nowServer + CLOCK_ROLLBACK_TOLERANCE_MS < prevLastWall) ||
-            (localNow + CLOCK_ROLLBACK_TOLERANCE_MS < prevLastLocalWall)
-        val effectiveElapsedMs = maxOf(prevMaxElapsed, wallDelta, monoDelta)
-        val trialRemainingMs = if (stickyExpired || clockRolledBack) {
-            0L
-        } else {
-            (effectiveTrialDurationMs - effectiveElapsedMs).coerceIn(0L, effectiveTrialDurationMs)
-        }
-        val trialExpired = stickyExpired || clockRolledBack || trialRemainingMs <= 0L
-        val trialRemainingSec = if (trialExpired) 0L else (trialRemainingMs + 999L) / 1000L
-
-        if (globalAllFree || adminGranted) {
-            val nonAllFreeRemainingMs = if (globalAllFree || adminAllFree) 0L else trialRemainingMs
-            val nonAllFreeRemainingSec = if (nonAllFreeRemainingMs <= 0L) 0L else (nonAllFreeRemainingMs + 999L) / 1000L
-            return LicenseUiState(
-                isLifetimeUnlocked = lifetimeUnlocked,
-                isAdminGrantedVip = adminGranted,
-                isGlobalAllFree = globalAllFree,
-                isMonthlyActive = false,
-                isWeeklyActive = false,
-                vipExpiryTimestampMs = 0L,
-                isBanglishLifetimeUnlocked = banglishLifetimeUnlocked,
-                banglishExpiryTimestampMs = banglishExpiryMs,
-                banglishRemainingSeconds = banglishRemainingSec,
-                banglishTotalDurationSeconds = banglishTotalDurationSec,
-                vipStatusCode = STATUS_ADMIN_FREE_VIP,
-                isTrialExpired = false,
-                remainingMillis = nonAllFreeRemainingMs,
-                remainingSeconds = nonAllFreeRemainingSec,
-                trialStartedAtMs = firstInstall,
-                trialExpiresAtMs = trialEndTs,
-                deviceId = deviceId,
-                unlockMethod = unlockMethod ?: if (globalAllFree) "GLOBAL_ALL_FREE" else "ADMIN_REMOTE_VIP",
-                unlockedTxnId = unlockedTxnId,
-                adminConfig = adminConfig,
-                deviceOverrides = deviceOverrides,
-                pendingPayment = pending,
-                isServerVerified = true,
-                isNetworkAvailable = hasNetwork
+        val hasVipPrivilege = !isBlocked && (
+            isLifetime ||
+                isAdminVip ||
+                isGlobalFree ||
+                deviceOverrides.hasFullAdminFreeAccess ||
+                isTimedVipActive ||
+                deviceOverrides.customExpiryTimestampMs > nowServer
             )
-        }
 
-        if (lifetimeUnlocked) {
-            return LicenseUiState(
-                isLifetimeUnlocked = true,
-                isAdminGrantedVip = false,
-                isGlobalAllFree = false,
-                isMonthlyActive = false,
-                isWeeklyActive = false,
-                vipExpiryTimestampMs = 0L,
-                isBanglishLifetimeUnlocked = banglishLifetimeUnlocked,
-                banglishExpiryTimestampMs = banglishExpiryMs,
-                banglishRemainingSeconds = banglishRemainingSec,
-                banglishTotalDurationSeconds = banglishTotalDurationSec,
-                vipStatusCode = STATUS_LIFETIME_VIP,
-                isTrialExpired = trialExpired,
-                remainingMillis = 0L,
-                remainingSeconds = 0L,
-                trialStartedAtMs = firstInstall,
-                trialExpiresAtMs = trialEndTs,
-                deviceId = deviceId,
-                unlockMethod = unlockMethod,
-                unlockedTxnId = unlockedTxnId,
-                adminConfig = adminConfig,
-                deviceOverrides = deviceOverrides,
-                pendingPayment = pending,
-                isServerVerified = true,
-                isNetworkAvailable = hasNetwork
-            )
-        }
-
-        val customOverrideExpiryMs = FirebaseRemoteManager.normalizeEpochMs(deviceOverrides.customExpiryTimestampMs)
-            .takeIf { it in 1L..(nowServer + MAX_VALID_SUBSCRIPTION_SPAN_MS) } ?: 0L
-        val localVipExpiryMs = FirebaseRemoteManager.normalizeEpochMs(prefs.getLong(KEY_VIP_EXPIRY_TIMESTAMP_MS, 0L))
-            .takeIf { it in 1L..(nowServer + MAX_VALID_SUBSCRIPTION_SPAN_MS) } ?: 0L
-        val subExpiryMs = maxOf(localVipExpiryMs, customOverrideExpiryMs)
-        if (subExpiryMs > nowServer) {
-            // Strictly clamp remainingMillis to 0..(trialDays * 86_400_000L) whenever lifetime != true && globalAllFree != true && adminAllFree != true
-            val clampedSubRemainingMs = (subExpiryMs - nowServer).coerceIn(0L, effectiveTrialDurationMs)
-            val clampedSubRemainingSec = if (clampedSubRemainingMs <= 0L) 0L else (clampedSubRemainingMs + 999L) / 1000L
-            val isFromCustomOverride = customOverrideExpiryMs > localVipExpiryMs
-            val subPlan = prefs.getString(KEY_ACTIVE_SUB_PLAN, RemoteAdminConfig.PLAN_MONTHLY).orEmpty()
-            val isWeekly = !isFromCustomOverride && subPlan.equals(RemoteAdminConfig.PLAN_WEEKLY, ignoreCase = true)
-            val statusCode = when {
-                isFromCustomOverride -> STATUS_CUSTOM_ACTIVE
-                isWeekly -> STATUS_WEEKLY_ACTIVE
-                subPlan.equals(RemoteAdminConfig.PLAN_CUSTOM, ignoreCase = true) -> STATUS_CUSTOM_ACTIVE
-                else -> STATUS_MONTHLY_ACTIVE
-            }
-            return LicenseUiState(
-                isLifetimeUnlocked = false,
-                isAdminGrantedVip = false,
-                isGlobalAllFree = false,
-                isMonthlyActive = !isWeekly,
-                isWeeklyActive = isWeekly,
-                vipExpiryTimestampMs = subExpiryMs,
-                isBanglishLifetimeUnlocked = banglishLifetimeUnlocked,
-                banglishExpiryTimestampMs = banglishExpiryMs,
-                banglishRemainingSeconds = banglishRemainingSec,
-                banglishTotalDurationSeconds = banglishTotalDurationSec,
-                vipStatusCode = statusCode,
-                isTrialExpired = trialExpired,
-                remainingMillis = clampedSubRemainingMs,
-                remainingSeconds = clampedSubRemainingSec,
-                trialStartedAtMs = firstInstall,
-                trialExpiresAtMs = trialEndTs,
-                deviceId = deviceId,
-                unlockMethod = if (isFromCustomOverride) "ADMIN_CUSTOM_EXPIRY" else (unlockMethod ?: "UPI_TIMED"),
-                unlockedTxnId = unlockedTxnId,
-                adminConfig = adminConfig,
-                deviceOverrides = deviceOverrides,
-                pendingPayment = pending,
-                isServerVerified = true,
-                isNetworkAvailable = hasNetwork
-            )
+        val resolvedStatus = when {
+            isBlocked -> STATUS_BLOCKED
+            !isServerVerified -> STATUS_UNVERIFIED
+            isLifetime -> STATUS_LIFETIME_VIP
+            isAdminVip || isGlobalFree || deviceOverrides.hasFullAdminFreeAccess -> STATUS_ADMIN_FREE_VIP
+            isWeekly -> STATUS_WEEKLY_ACTIVE
+            isMonthly -> STATUS_MONTHLY_ACTIVE
+            deviceOverrides.customExpiryTimestampMs > nowServer -> STATUS_CUSTOM_ACTIVE
+            else -> STATUS_EXPIRED
         }
 
         return LicenseUiState(
-            isLifetimeUnlocked = false,
-            isAdminGrantedVip = false,
-            isGlobalAllFree = false,
-            isMonthlyActive = false,
-            isWeeklyActive = false,
-            vipExpiryTimestampMs = if (trialExpired) 0L else trialEndTs,
-            isBanglishLifetimeUnlocked = banglishLifetimeUnlocked,
+            isLifetimeUnlocked = isLifetime,
+            isAdminGrantedVip = isAdminVip,
+            isGlobalAllFree = isGlobalFree,
+            isMonthlyActive = isMonthly,
+            isWeeklyActive = isWeekly,
+            vipExpiryTimestampMs = vipExpiryMs,
+            isBanglishLifetimeUnlocked = isBanglishLifetime,
             banglishExpiryTimestampMs = banglishExpiryMs,
             banglishRemainingSeconds = banglishRemainingSec,
-            banglishTotalDurationSeconds = banglishTotalDurationSec,
-            vipStatusCode = if (trialExpired) STATUS_EXPIRED else STATUS_TRIAL,
-            isTrialExpired = trialExpired,
-            remainingMillis = trialRemainingMs,
-            remainingSeconds = trialRemainingSec,
+            banglishTotalDurationSeconds = banglishTotalSec,
+            vipStatusCode = resolvedStatus,
+            isTrialExpired = !hasVipPrivilege,
+            remainingMillis = 0L,
+            remainingSeconds = 0L,
             trialStartedAtMs = firstInstall,
             trialExpiresAtMs = trialEndTs,
             deviceId = deviceId,
+            unlockMethod = unlockMethod,
+            unlockedTxnId = unlockedTxnId,
+            isDeviceBlocked = isBlocked,
             adminConfig = adminConfig,
             deviceOverrides = deviceOverrides,
             pendingPayment = pending,
-            isServerVerified = true,
-            isNetworkAvailable = hasNetwork
+            isServerVerified = isServerVerified,
+            isNetworkAvailable = hasNetwork,
+            isVerifyingServer = !isServerVerified && isVerifyingServerNow,
+            verificationErrorMessage = if (isServerVerified) null else lastVerificationError
         )
     }
 
@@ -1971,12 +1773,13 @@ class TrialLicenseManager private constructor(
             (encryptedRecord.deviceId.equals(deviceId, ignoreCase = true) ||
                 encryptedRecord.deviceId.equals(legacyModelDeviceId, ignoreCase = true) ||
                 encryptedRecord.deviceId.equals(legacySixCharDeviceId, ignoreCase = true)) &&
+            isGenuinePurchasedLicenseTxn(encryptedRecord.txnId) &&
             verifyLicenseSignature(encryptedRecord.deviceId, encryptedRecord.txnId, encryptedRecord.signature)
         ) {
             val needsUpgrade = !encryptedRecord.deviceId.equals(deviceId, ignoreCase = true)
             markLifetimeUnlocked(
                 method = "AUTO_RESTORE_ENCRYPTED_LIC",
-                txnId = encryptedRecord.txnId.ifBlank { "LIC_$deviceId" },
+                txnId = encryptedRecord.txnId,
                 writeLicenseFile = needsUpgrade
             )
             return true
@@ -1991,10 +1794,10 @@ class TrialLicenseManager private constructor(
             val matchesDevice = legacyDevice.equals(deviceId, ignoreCase = true) ||
                 legacyDevice.equals(legacyModelDeviceId, ignoreCase = true) ||
                 legacyDevice.equals(legacySixCharDeviceId, ignoreCase = true)
-            if (matchesDevice && legacyKey.length == 6) {
+            if (matchesDevice && legacyKey.length == 6 && isGenuinePurchasedLicenseTxn(legacyTxn)) {
                 markLifetimeUnlocked(
                     method = "AUTO_RESTORE_LEGACY_LIC",
-                    txnId = legacyTxn.ifBlank { "LIC_$deviceId" },
+                    txnId = legacyTxn,
                     writeLicenseFile = true
                 )
                 return true
@@ -2123,13 +1926,7 @@ class TrialLicenseManager private constructor(
     }
 
     private fun normalizePlanScope(rawScope: String?): String {
-        return if (rawScope.equals(PLAN_SCOPE_BANGLISH, ignoreCase = true) ||
-            rawScope?.contains("banglish", ignoreCase = true) == true
-        ) {
-            PLAN_SCOPE_BANGLISH
-        } else {
-            PLAN_SCOPE_VIP_FEATURES
-        }
+        return PLAN_SCOPE_VIP_FEATURES
     }
 
     private fun resolveDurationDays(
@@ -2285,6 +2082,15 @@ class TrialLicenseManager private constructor(
             return false
         }
         return candidate.all { it.isLetterOrDigit() || it == '-' || it == '_' || it == '.' }
+    }
+
+    private fun isGenuinePurchasedLicenseTxn(candidate: String): Boolean {
+        if (!isAuthenticTxnIdentifier(candidate)) return false
+        val upper = candidate.uppercase(Locale.US)
+        return !upper.startsWith("LIC_") &&
+            !upper.startsWith("DEMO_") &&
+            !upper.startsWith("TRIAL_") &&
+            !upper.startsWith("FREE_")
     }
 
     private fun markBanglishTimedUnlocked(
@@ -2677,7 +2483,7 @@ class TrialLicenseManager private constructor(
         const val MERCHANT_UPI_ID = "6296603748@okbizaxis"
         const val MERCHANT_NAME = "QUALITY FOODS"
         const val MERCHANT_MCC = "5411"
-        const val AMOUNT_INR = "20.00"
+        const val AMOUNT_INR = "199.00"
         const val TRANSACTION_NOTE = "AI Keyboard Lifetime VIP"
 
         const val TRIAL_DURATION_SECONDS = 604_800L // Default 7-day (168 hours) Full VIP trial
@@ -2777,6 +2583,8 @@ class TrialLicenseManager private constructor(
         private const val KEY_LOCAL_TAMPER_DETECTED = "local_tamper_detected"
         private const val KEY_SERVER_VERIFIED = "server_verified_once"
         private const val KEY_PREFS_INTEGRITY_HMAC = "prefs_integrity_hmac"
+        private const val KEY_DEMO_VIP_RESET_V1 = "demo_vip_reset_v1"
+        private const val KEY_DEMO_VIP_RESET_V2 = "demo_vip_reset_v2"
 
         @Volatile
         internal var forceRequireServerVerificationInTest: Boolean = false

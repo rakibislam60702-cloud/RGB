@@ -48,21 +48,33 @@ class MechanicalFeedbackEngine(context: Context) {
 
     private val sampleRate = 22050
 
-    fun triggerKeyFeedback(settings: KeyboardSettings, isModifier: Boolean = false) {
+    fun triggerKeyFeedback(
+        settings: KeyboardSettings,
+        isModifier: Boolean = false,
+        isDeleteKey: Boolean = false
+    ) {
         if (settings.hapticEnabled) {
             triggerHaptic(settings.hapticStrength, isModifier)
         }
+        if (isDeleteKey && settings.muteSoundOnDelete) {
+            return
+        }
         if (settings.switchSound != SwitchSoundProfile.SILENT) {
-            triggerSwitchSound(settings.switchSound)
+            triggerSwitchSound(settings.switchSound, settings.soundVolumePercent)
         }
     }
 
-    fun triggerSwitchAudition(profile: SwitchSoundProfile, hapticEnabled: Boolean, hapticStrength: Float) {
+    fun triggerSwitchAudition(
+        profile: SwitchSoundProfile,
+        hapticEnabled: Boolean,
+        hapticStrength: Float,
+        volumePercent: Float = 75f
+    ) {
         if (hapticEnabled) {
             triggerHaptic(hapticStrength, isModifier = false)
         }
         if (profile != SwitchSoundProfile.SILENT) {
-            triggerSwitchSound(profile)
+            triggerSwitchSound(profile, volumePercent)
         }
     }
 
@@ -85,8 +97,10 @@ class MechanicalFeedbackEngine(context: Context) {
         }
     }
 
-    private fun triggerSwitchSound(profile: SwitchSoundProfile) {
+    private fun triggerSwitchSound(profile: SwitchSoundProfile, volumePercent: Float = 75f) {
         if (profile == SwitchSoundProfile.SILENT) return
+        val volumeScale = (volumePercent.coerceIn(0f, 100f) / 100f)
+        if (volumeScale <= 0.01f) return
         val now = android.os.SystemClock.uptimeMillis()
         if (now - lastSoundDispatchMs < 20L) return
         lastSoundDispatchMs = now
@@ -94,8 +108,18 @@ class MechanicalFeedbackEngine(context: Context) {
         runCatching {
             val executor = audioExecutor ?: return
             executor.execute {
-                val pcm = pcmCache.getOrPut(profile) { synthesizeProfile(profile) }
-                if (pcm.isEmpty()) return@execute
+                val basePcm = pcmCache.getOrPut(profile) { synthesizeProfile(profile) }
+                if (basePcm.isEmpty()) return@execute
+                val pcm = if (volumeScale >= 0.995f) {
+                    basePcm
+                } else {
+                    ShortArray(basePcm.size) { idx ->
+                        (basePcm[idx] * volumeScale)
+                            .toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                            .toShort()
+                    }
+                }
                 val played = runCatching {
                     val bufferBytes = pcm.size * 2
                     val attributes = AudioAttributes.Builder()
@@ -116,6 +140,7 @@ class MechanicalFeedbackEngine(context: Context) {
                         .build()
 
                     track.write(pcm, 0, pcm.size)
+                    runCatching { track.setVolume(1.0f) }
                     track.play()
                     val clipDurationMs = ((pcm.size * 1000L) / sampleRate + 8L).coerceIn(22L, 80L)
                     Thread.sleep(clipDurationMs)
@@ -126,7 +151,7 @@ class MechanicalFeedbackEngine(context: Context) {
 
                 if (!played) {
                     runCatching {
-                        audioManager?.playSoundEffect(AudioManager.FX_KEY_CLICK, 0.35f)
+                        audioManager?.playSoundEffect(AudioManager.FX_KEY_CLICK, (volumeScale * 0.65f).coerceIn(0.05f, 1.0f))
                     }
                 }
             }
@@ -196,7 +221,8 @@ class MechanicalFeedbackEngine(context: Context) {
     private fun specFor(profile: SwitchSoundProfile): SoundSynthSpec = when (profile) {
         SwitchSoundProfile.SILENT -> SoundSynthSpec(0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 100.0, gain = 0.0)
 
-        // Mechanical (12)
+        // Mechanical (13)
+        SwitchSoundProfile.COMPUTER_MECHANICAL -> SoundSynthSpec(0.024, 2650.0, 920.0, 1.68, 0.34, 0.42, 340.0, 0.0045, 390.0, 210.0, 0.78, WaveShape.METALLIC, 7)
         SwitchSoundProfile.SAMSUNG_SOFT -> SoundSynthSpec(0.015, 620.0, 290.0, 1.65, 0.16, 0.08, 360.0, gain = 0.42, seed = 10)
         SwitchSoundProfile.CLICKY_BLUE -> SoundSynthSpec(0.024, 3400.0, 1800.0, 1.59, 0.32, 0.45, 420.0, 0.004, 420.0, 240.0, 0.72, WaveShape.METALLIC, 42)
         SwitchSoundProfile.TACTILE_BROWN -> SoundSynthSpec(0.022, 980.0, 340.0, 0.42, 0.45, 0.24, 280.0, gain = 0.68, seed = 108)

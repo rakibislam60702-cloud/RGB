@@ -5,11 +5,14 @@ import com.example.model.DynamicKeyboardLayout
 import com.example.model.LanguageCatalog
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -21,6 +24,8 @@ import org.json.JSONObject
 class LanguagePackManager private constructor(
     private val context: Context
 ) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     private val layoutsDir: File
         get() = runCatching {
             File(context.filesDir, "layouts").apply {
@@ -41,9 +46,11 @@ class LanguagePackManager private constructor(
     val downloadedFiles: StateFlow<Map<String, Long>> = _downloadedFiles.asStateFlow()
 
     init {
-        runCatching {
-            ensureDefaultTriLanguagePacks()
-            refreshDownloadedPacks()
+        ioScope.launch {
+            runCatching {
+                ensureDefaultTriLanguagePacks()
+                refreshDownloadedPacks()
+            }
         }
     }
 
