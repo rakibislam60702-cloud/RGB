@@ -92,20 +92,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
             runCatching {
                 clipboardManager?.addPrimaryClipChangedListener(clipListener)
             }
-            runCatching {
-                val observer = mediaObserver ?: return@runCatching
-                appContext.contentResolver.registerContentObserver(
-                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
-                    true,
-                    observer
-                )
-            }
-            ioExecutor?.execute {
-                runCatching {
-                    pruneExpiredClips()
-                    captureCurrentPrimaryClip(fromClipChangedEvent = false)
-                }
-            } ?: runCatching {
+            FinalKeyboardAndAdsFix.runSmoothBackground {
                 pruneExpiredClips()
                 captureCurrentPrimaryClip(fromClipChangedEvent = false)
             }
@@ -142,30 +129,11 @@ class ClipboardHistoryManager private constructor(context: Context) {
             if (clipData.itemCount <= 0) return
             val item = clipData.getItemAt(0) ?: return
 
-            // 1. Detect screenshot/image copied directly to system clipboard (Android 11+ & rich copy)
-            val clipUri = item.uri
-            if (clipUri != null) {
-                val resolvedMime = runCatching {
-                    appContext.contentResolver.getType(clipUri)
-                }.getOrNull() ?: run {
-                    val desc = clipData.description
-                    var found: String? = null
-                    for (i in 0 until desc.mimeTypeCount) {
-                        val m = desc.getMimeType(i)
-                        if (m.startsWith("image/")) {
-                            found = m
-                            break
-                        }
-                    }
-                    found
-                }
-                if (resolvedMime != null && resolvedMime.startsWith("image/")) {
-                    updateScreenshotClip(clipUri, resolvedMime, forceNew = fromClipChangedEvent)
-                }
-            }
+            // Ignore rich/image URI clips so screenshot URIs never clutter the keyboard preview
+            if (item.uri != null) return
 
-            // 2. Capture text clip and expose 1-tap auto-paste chip once while fresh
-            val text = item.coerceToText(appContext)?.toString()?.trim()
+            // Capture sanitized text clip and expose 1-tap auto-paste chip once while fresh
+            val text = runCatching { item.coerceToText(appContext)?.toString()?.trim() }.getOrNull()
             if (!text.isNullOrEmpty() && !isBlockedInternalClip(text)) {
                 val signature = text.take(MAX_CLIP_CHARS)
                 val isBrandNewObservation = fromClipChangedEvent ||
@@ -282,9 +250,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         lastPastedTextSignature = null
         lastDismissedTextSignature = null
         lastObservedTextSignature = cleaned.take(MAX_CLIP_CHARS)
-        runCatching {
-            clipboardManager?.setPrimaryClip(ClipData.newPlainText("Pro RGB Keyboard", cleaned))
-        }
+        FinalKeyboardAndAdsFix.safeCopyText(appContext, "Pro RGB Keyboard", cleaned)
         val ts = System.currentTimeMillis()
         addSnippetInternal(cleaned, ts)
         _freshTextClipTimestampMs.value = ts

@@ -333,11 +333,14 @@ fun DeviceInfoScreen(
 
                     RoyalIndigoActionButton(
                         onClick = {
-                            val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                            clipboard?.setPrimaryClip(
-                                ClipData.newPlainText("AI Keyboard RK-ID", licenseState.deviceId)
-                            )
-                            copiedDeviceId = true
+                            if (com.example.data.FinalKeyboardAndAdsFix.safeCopyText(
+                                    context,
+                                    "AI Keyboard RK-ID",
+                                    licenseState.deviceId
+                                )
+                            ) {
+                                copiedDeviceId = true
+                            }
                         },
                         emphasized = copiedDeviceId,
                         shape = RoundedCornerShape(12.dp),

@@ -17,10 +17,7 @@ class PermissionRequestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val alreadyGranted = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        val alreadyGranted = com.example.data.FinalKeyboardAndAdsFix.hasMicrophonePermission(this)
 
         val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE)
         if (alreadyGranted || permPrefs.getBoolean(KEY_MIC_ACTIVITY_PROMPTED_ONCE, false)) {

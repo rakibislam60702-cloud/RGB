@@ -22,6 +22,8 @@ import com.example.data.EntryState
 import com.example.data.FeatureCategory
 import com.example.data.FeatureUnlockRecord
 import com.example.data.FinalAdAndSecurityManager
+import com.example.data.FinalKeyboardAndAdsFix
+import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.FirebaseAppRules
 import com.example.data.FirestoreResource
 import com.example.data.GlobalAdConfig
@@ -380,6 +382,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     init {
         runCatching {
             EmojiCompatHelper.ensureInitialized(application)
+            FinalKeyboardAndAdsFix.initAndPreloadAds(application)
+            FinalProductionKeyboardSuite.initAndPreloadAds(application)
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { SmartWordPredictor.init(application) }.onFailure {
                     StartupRecoveryTracker.recordRecovery(
@@ -475,6 +479,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _cloudSyncError.value = resolveFirestoreUserMessage(err, "Unable to sync account profile.")
             }
             cloudRepo.saveCloudKeyboardPreferences(settings.value)
+            val userEmail = currentUser.email.orEmpty()
+            if (userEmail.isNotBlank()) {
+                FinalProductionKeyboardSuite.syncVerifiedVipAcrossDevices(
+                    context = getApplication(),
+                    googleEmail = userEmail,
+                    rkId = licenseState.value.deviceId,
+                    hasLocalVerifiedVip = isEffectiveVip.value
+                ) { restoredFromCloud ->
+                    if (restoredFromCloud) {
+                        monetizationEngine?.setUserVipVerified(true, source = KeyboardMonetizationEngine.VIP_SOURCE_FIREBASE)
+                        _monetizationVip.value = true
+                        _claimRefreshTick.update { it + 1 }
+                    }
+                }
+            }
         }
     }
 
@@ -585,6 +604,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         isPermanentlyFree: Boolean = false,
         state: LicenseUiState = licenseState.value
     ): Boolean {
+        if (BannerPresetCatalog.findById(itemId) != null) return true
         return state.isThemeItemUnlocked(itemId, isPermanentlyFree = isPermanentlyFree) ||
             isEffectiveVip.value ||
             monetizationEngine?.isSectionItemUnlocked(
@@ -682,6 +702,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun preloadAdForActivity(activity: Activity?) {
         if (activity != null) {
+            runCatching { FinalKeyboardAndAdsFix.initAndPreloadAds(activity) }
+            runCatching { FinalProductionKeyboardSuite.preloadRewardedAd(activity) }
             runCatching { noLoginKeyboardManager?.preloadAd(activity) }
             runCatching { monetizationEngine?.preloadRewardedAd(activity) }
         }
@@ -748,6 +770,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         debouncedCloudPrefSyncJob = null
         cloudFirestoreRepository?.detachAllListeners()
         adSecurityManager?.resetOnSignOut()
+        FinalProductionKeyboardSuite.clearLinkedVipOnSignOut(getApplication())
         _cloudProfile.value = null
         _featureUnlocks.value = FirestoreResource.Loading
         _cloudSyncMessage.value = null
@@ -817,6 +840,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     KeyboardMonetizationEngine.VIP_SOURCE_FIREBASE
                 }
                 monetizationEngine?.setUserVipVerified(true, source = vipSource)
+                val email = runCatching { FirebaseAuth.getInstance().currentUser?.email.orEmpty() }.getOrDefault("")
+                if (email.isNotBlank()) {
+                    FinalProductionKeyboardSuite.syncVerifiedVipAcrossDevices(
+                        context = getApplication(),
+                        googleEmail = email,
+                        rkId = state.deviceId,
+                        hasLocalVerifiedVip = true
+                    )
+                }
             }
             enforceBanglishVipLockIfExpired(state)
             if (!state.isServerVerified) {
@@ -1449,10 +1481,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun dismissFreshTextClip() {
         clipboardManager?.dismissFreshTextClip()
+        FinalProductionKeyboardSuite.dismissClipboardSuggestion(getApplication())
     }
 
     fun dismissScreenshotClip() {
         clipboardManager?.dismissScreenshotClip()
+        FinalProductionKeyboardSuite.dismissScreenshotSuggestion(getApplication())
     }
 
     private fun dismissOneTimeClipsOnTyping() {
@@ -1462,6 +1496,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (latestScreenshotClip.value != null) {
             clipboardManager?.dismissScreenshotClip()
         }
+        FinalProductionKeyboardSuite.onUserStartedTyping(getApplication())
     }
 
     // Dynamic Language Pack & Switching Actions
@@ -1499,18 +1534,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             val repo = repository ?: return@launch
             val downloaded = languagePackManager?.getDownloadedLanguageIds().orEmpty()
-            val fullCycle = settings.value.enabledLanguageIds
-                .filter { LanguageCatalog.isBuiltInId(it) || it in downloaded }
-                .ifEmpty { listOf(LanguageCatalog.ENGLISH_ID) }
-            val currentIdx = fullCycle.indexOf(settings.value.activeLanguageId)
-            val candidateNext = fullCycle[(currentIdx + 1) % fullCycle.size]
-
-            val chosen = if (candidateNext == LanguageCatalog.BANGLISH_ID && !isBanglishAllowed) {
-                onVipLocked()
-                repo.cycleActiveLanguage(downloaded, includeVipLanguages = false)
-            } else {
-                repo.cycleActiveLanguage(downloaded, includeVipLanguages = isBanglishAllowed)
-            }
+            // Globe cycles only downloaded/enabled unlocked languages without opening VIP dialog
+            val chosen = repo.cycleActiveLanguage(downloaded, includeVipLanguages = isBanglishAllowed)
             _playgroundShift.value = if (chosen == LanguageCatalog.ENGLISH_ID &&
                 settings.value.autoCapitalize &&
                 _playgroundText.value.isEmpty()

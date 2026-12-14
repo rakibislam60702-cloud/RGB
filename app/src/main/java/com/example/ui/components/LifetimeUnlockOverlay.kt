@@ -241,8 +241,7 @@ fun LifetimeUnlockScreen(
     }
 
     val copyDeviceId: () -> Unit = {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("Device ID", licenseState.deviceId))
+        com.example.data.FinalKeyboardAndAdsFix.safeCopyText(context, "Device ID", licenseState.deviceId)
         Toast.makeText(context, context.getString(R.string.bn_device_id_copied), Toast.LENGTH_SHORT).show()
     }
 

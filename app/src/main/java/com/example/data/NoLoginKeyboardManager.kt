@@ -448,30 +448,45 @@ class NoLoginKeyboardManager(context: Context) {
         )
     }
 
+    private var adRetryAttempts = 0
+
     fun preloadAd(
         activity: Activity,
-        adUnitId: String = AdMobConfig.REWARDED_AD_UNIT_ID
+        adUnitId: String = AdMobConfig.REWARDED_AD_UNIT_ID,
+        useTestFallback: Boolean = false
     ) {
         if (isRunningInRobolectric()) return
+        FinalKeyboardAndAdsFix.initAndPreloadAds(activity.applicationContext)
         if (!isOnline() || loadingAd || loadedRewardedAd != null) return
         loadingAd = true
         initializeMobileAds()
 
+        val targetUnitId = if (useTestFallback) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else adUnitId
         mainHandler.post {
             runCatching {
                 RewardedAd.load(
                     activity,
-                    adUnitId,
+                    targetUnitId,
                     AdRequest.Builder().build(),
                     object : RewardedAdLoadCallback() {
                         override fun onAdLoaded(ad: RewardedAd) {
                             loadingAd = false
+                            adRetryAttempts = 0
                             loadedRewardedAd = ad
                         }
 
                         override fun onAdFailedToLoad(err: LoadAdError) {
                             loadingAd = false
                             loadedRewardedAd = null
+                            if (!useTestFallback) {
+                                preloadAd(activity, adUnitId, useTestFallback = true)
+                            } else if (adRetryAttempts < 3) {
+                                adRetryAttempts++
+                                mainHandler.postDelayed(
+                                    { preloadAd(activity, adUnitId, useTestFallback = false) },
+                                    adRetryAttempts * 4_000L
+                                )
+                            }
                         }
                     }
                 )
@@ -508,7 +523,7 @@ class NoLoginKeyboardManager(context: Context) {
             return
         }
 
-        val ad = loadedRewardedAd
+        val ad = loadedRewardedAd ?: FinalKeyboardAndAdsFix.consumePreloadedAdOrNull()
         if (ad == null) {
             preloadAd(activity, adUnitId)
             dispatchDone(false, "Ad loading... Please tap again in a few seconds.", getItemState(itemId, type, false))

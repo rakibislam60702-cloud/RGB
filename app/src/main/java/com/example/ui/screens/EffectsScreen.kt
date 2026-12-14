@@ -882,7 +882,7 @@ fun EffectsScreen(
                         customPhotoTheme = customPhotoTheme,
                         licenseState = licenseState,
                         onOpenBannerCustomizer = { preset ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
+                            val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = true)
                             if (isLocked) {
                                 customizerTarget = CustomizerTarget(
                                     title = preset.title,
@@ -900,7 +900,7 @@ fun EffectsScreen(
                             }
                         },
                         onQuickApplyBanner = { preset ->
-                            val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
+                            val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = true)
                             if (isLocked) {
                                 onShowVipRequiredPrompt()
                             } else {
@@ -1530,7 +1530,7 @@ private fun LazyListScope.bannersLuxuryItems(
         key = { "banner_preset_card_${it.id}" }
     ) { preset ->
         val selected = customPhotoTheme.presetId == preset.id
-        val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = false)
+        val isLocked = !licenseState.isThemeItemUnlocked(preset.id, isPermanentlyFree = true)
         Column(
             modifier = Modifier
                 .fillMaxWidth()

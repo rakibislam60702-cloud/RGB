@@ -255,6 +255,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         runCatching { AntiTamperGuard.verifyOrTerminate(this) }
+        runCatching { com.example.data.FinalKeyboardAndAdsFix.initAndPreloadAds(applicationContext) }
+        runCatching { com.example.data.FinalProductionKeyboardSuite.initAndPreloadAds(applicationContext) }
         runCatching {
             enableEdgeToEdge(
                 statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -585,8 +587,7 @@ private fun AuthenticatedStudioContent(
     }
 
     val showImePicker: () -> Unit = {
-        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
-        runCatching { imm?.showInputMethodPicker() }
+        com.example.data.FinalProductionKeyboardSuite.showInputMethodPickerClean(context)
         viewModel.refreshImeStatus()
     }
 

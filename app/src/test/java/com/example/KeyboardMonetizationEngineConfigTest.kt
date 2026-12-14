@@ -2,6 +2,7 @@ package com.example
 
 import com.example.data.AdMobProductionIds
 import com.example.data.BannerPresetCatalog
+import com.example.data.FinalKeyboardAndAdsFix
 import com.example.data.FirebaseAppRules
 import com.example.data.ItemClaimState
 import com.example.data.MonetizationKeys
@@ -75,11 +76,11 @@ class KeyboardMonetizationEngineConfigTest {
             MonetizationKeys.touchEffectCategory(TouchTypingEffect.TOUCH_MAGMA_EMBER)
         )
         assertEquals(
-            SectionCategory.TRIAL_TOUCH_EFFECT,
+            SectionCategory.CUSTOM_BACKGROUND,
             MonetizationKeys.bannerPresetCategory(BannerPresetCatalog.PRESET_CUTE_CARTOON)
         )
         assertEquals(
-            SectionCategory.THEME,
+            SectionCategory.CUSTOM_BACKGROUND,
             MonetizationKeys.bannerPresetCategory(BannerPresetCatalog.PRESET_CYBER_DRAGON_FIRE)
         )
 
@@ -115,5 +116,54 @@ class KeyboardMonetizationEngineConfigTest {
         )
         assertFalse(claim.isUnlocked)
         assertTrue(claim.showPreviewBannerOnly)
+    }
+
+    @Test
+    fun finalKeyboardAndAdsFix_enforcesFreeCategoriesAdIdsAndPreviewSanitization() {
+        assertEquals("ca-app-pub-4131072313382717/8308987310", FinalKeyboardAndAdsFix.REWARDED_AD_UNIT_ID)
+        assertEquals("ca-app-pub-3940256099942544/5224354917", FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID)
+
+        assertTrue(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.CUSTOM_BACKGROUND))
+        assertTrue(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.STICKER))
+        assertTrue(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.EMOJI))
+        assertFalse(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.TOUCH_EFFECT))
+        assertFalse(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.THEME))
+
+        assertFalse(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.CUSTOM_BACKGROUND, isVip = false))
+        assertTrue(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.AI_FEATURE, isVip = false))
+        assertFalse(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.AI_FEATURE, isVip = true))
+
+        val longText = "A".repeat(250)
+        val sanitized = FinalKeyboardAndAdsFix.sanitizePreviewText(longText)
+        assertEquals(183, sanitized.length)
+        assertTrue(sanitized.endsWith("..."))
+        assertEquals("", FinalKeyboardAndAdsFix.sanitizePreviewText("   "))
+    }
+
+    @Test
+    fun finalProductionKeyboardSuite_enforcesFreeCategoriesAdIdsAndCleanLabel() {
+        assertEquals(
+            "ca-app-pub-4131072313382717/8308987310",
+            com.example.data.FinalProductionKeyboardSuite.REWARDED_AD_UNIT_ID
+        )
+        assertEquals(
+            "ca-app-pub-3940256099942544/5224354917",
+            com.example.data.FinalProductionKeyboardSuite.FALLBACK_TEST_REWARDED_ID
+        )
+        assertEquals("AI Keyboard", com.example.data.FinalProductionKeyboardSuite.getCleanInputMethodLabel())
+
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Photo"))
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Banner"))
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Custom Background"))
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Sticker"))
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Emoji"))
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Touch FX"))
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Theme"))
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("AI Feature"))
+
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Banner", isVip = false))
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Photo", isVip = false))
+        assertTrue(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Touch FX", isVip = false))
+        assertFalse(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Touch FX", isVip = true))
     }
 }

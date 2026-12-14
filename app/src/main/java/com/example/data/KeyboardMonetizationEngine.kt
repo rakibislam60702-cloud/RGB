@@ -77,9 +77,7 @@ object MonetizationKeys {
     fun studioThemeKey(themeId: Int): String = "kb_theme_$themeId"
     fun comboThemeKey(comboId: String): String = comboId
     fun bannerPresetKey(presetId: String): String = presetId
-    fun bannerPresetCategory(presetId: String): SectionCategory =
-        if (presetId == BannerPresetCatalog.PRESET_CUTE_CARTOON) SectionCategory.TRIAL_TOUCH_EFFECT
-        else SectionCategory.THEME
+    fun bannerPresetCategory(presetId: String): SectionCategory = SectionCategory.CUSTOM_BACKGROUND
     fun rgbEffectKey(effect: RgbEffect): String = effect.id
     fun cloudAnimKey(animId: String): String = animId
     fun soundProfileKey(profile: SwitchSoundProfile): String = profile.name
@@ -267,16 +265,15 @@ class KeyboardMonetizationEngine(
             putBoolean(KEY_VIP_VERIFIED, vip)
             if (vip) putString(KEY_VIP_SOURCE, source) else remove(KEY_VIP_SOURCE)
         }.apply()
-        val currentUser = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull() ?: return
-        val db = firestore ?: return
-        db.collection("users").document(currentUser.uid)
-            .set(
-                hashMapOf<String, Any>(
-                    "uid" to currentUser.uid,
-                    "is_vip" to vip
-                ),
-                SetOptions.merge()
+        val email = runCatching { FirebaseAuth.getInstance().currentUser?.email.orEmpty() }.getOrDefault("")
+        if (email.isNotBlank()) {
+            FinalProductionKeyboardSuite.syncVerifiedVipAcrossDevices(
+                context = appContext,
+                googleEmail = email,
+                rkId = rkId,
+                hasLocalVerifiedVip = vip
             )
+        }
     }
 
     fun getCurrentRules(): FirebaseAppRules = rules
@@ -645,30 +642,47 @@ class KeyboardMonetizationEngine(
         ).isUnlocked
     }
 
+    private var adRetryAttempts = 0
+
     fun preloadRewardedAd(
         activity: Activity,
-        adUnitId: String = AdMobProductionIds.REWARDED_AD_UNIT_ID
+        adUnitId: String = AdMobProductionIds.REWARDED_AD_UNIT_ID,
+        useTestFallback: Boolean = false
     ) {
         if (isRunningInRobolectric()) return
+        FinalKeyboardAndAdsFix.initAndPreloadAds(activity.applicationContext)
+        FinalProductionKeyboardSuite.preloadRewardedAd(activity.applicationContext)
         if (!isNetworkConnected() || isLoadingAd || rewardedAd != null) return
         isLoadingAd = true
         initializeMobileAds()
 
+        val targetUnitId = if (useTestFallback) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else adUnitId
         mainHandler.post {
             runCatching {
                 RewardedAd.load(
                     activity.applicationContext,
-                    adUnitId,
+                    targetUnitId,
                     AdRequest.Builder().build(),
                     object : RewardedAdLoadCallback() {
                         override fun onAdLoaded(ad: RewardedAd) {
                             rewardedAd = ad
+                            adRetryAttempts = 0
                             isLoadingAd = false
                         }
 
                         override fun onAdFailedToLoad(error: LoadAdError) {
                             rewardedAd = null
                             isLoadingAd = false
+                            if (!useTestFallback) {
+                                preloadRewardedAd(activity, adUnitId, useTestFallback = true)
+                            } else if (adRetryAttempts < 3) {
+                                adRetryAttempts++
+                                val delayMs = adRetryAttempts * 4_000L
+                                mainHandler.postDelayed(
+                                    { preloadRewardedAd(activity, adUnitId, useTestFallback = false) },
+                                    delayMs
+                                )
+                            }
                         }
                     }
                 )
@@ -695,11 +709,13 @@ class KeyboardMonetizationEngine(
             }
         }
 
-        if (!category.requiresAd || isVip) {
+        if (!FinalKeyboardAndAdsFix.shouldShowAdForItem(category, isVip)) {
             dispatchResult(true, "Unlocked")
             return
         }
         val ad = rewardedAd
+            ?: FinalKeyboardAndAdsFix.consumePreloadedAdOrNull()
+            ?: FinalProductionKeyboardSuite.consumeCachedRewardedAdOrNull()
         if (ad == null) {
             preloadRewardedAd(activity, adUnitId)
             dispatchResult(false, "Ad is loading, tap again...")
@@ -727,7 +743,12 @@ class KeyboardMonetizationEngine(
                             .putLong("item_until_$uniqueItemId", expiry)
                             .apply()
                         syncClaimToCloudIfSignedIn(category)
-                        dispatchResult(true, "Claimed for $days days!")
+                        if (category == SectionCategory.TOUCH_EFFECT || category == SectionCategory.TRIAL_TOUCH_EFFECT) {
+                            FinalProductionKeyboardSuite.onTouchResponseAdEarned(appContext) {}
+                            dispatchResult(true, "Claimed for $days days! +1 Free Banner unlocked.")
+                        } else {
+                            dispatchResult(true, "Claimed for $days days!")
+                        }
                     } else {
                         prefs.edit().putInt("item_ads_$uniqueItemId", updatedCount).apply()
                         syncClaimToCloudIfSignedIn(category)

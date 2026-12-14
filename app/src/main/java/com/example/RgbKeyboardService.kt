@@ -55,9 +55,12 @@ import androidx.core.content.res.ResourcesCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
+import com.example.data.BannerPresetCatalog
 import com.example.data.ClipboardHistoryManager
 import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
+import com.example.data.FinalKeyboardAndAdsFix
+import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.KeyboardMonetizationEngine
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.LanguagePackManager
@@ -190,6 +193,7 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun isThemeItemAllowed(itemId: String, state: LicenseUiState = currentLicenseState): Boolean {
+        if (BannerPresetCatalog.findById(itemId) != null) return true
         val vip = isServiceEffectiveVip(state)
         return state.isThemeItemUnlocked(itemId, isPermanentlyFree = false) ||
             vip ||
@@ -965,7 +969,9 @@ class RgbKeyboardService : InputMethodService() {
             isAiTopicTypingMode = false
             isStickerSearchTypingMode = false
             isEmojiSearchTypingMode = false
-            clipboardManager.captureCurrentPrimaryClip()
+            FinalKeyboardAndAdsFix.runSmoothBackground {
+                clipboardManager.captureCurrentPrimaryClip()
+            }
             setOverlay(if (activeOverlay == OverlayMode.CLIPBOARD) OverlayMode.NONE else OverlayMode.CLIPBOARD)
         }
 
@@ -1127,13 +1133,19 @@ class RgbKeyboardService : InputMethodService() {
             smartDeletionTracker.reset()
             emojiBackspaceTapDetector.reset()
             dismissAllClearPopup()
-            clipboardManager.pruneExpiredClips()
-            clipboardManager.captureCurrentPrimaryClip()
+            FinalKeyboardAndAdsFix.runSmoothBackground {
+                clipboardManager.pruneExpiredClips()
+                clipboardManager.captureCurrentPrimaryClip()
+            }
+            if (!latestVoiceState.isVisualizerActive && FinalKeyboardAndAdsFix.hasMicrophonePermission(this)) {
+                voiceBar?.setOnClickListener(null)
+                voiceBar?.visibility = View.GONE
+            }
             // Fast cached read on main thread; background sync updates UI reactively
             currentLicenseState = trialLicenseManager.refreshState()
             if (!currentLicenseState.isServerVerified || !trialLicenseManager.isFirebaseConnected.value) {
-                serviceScope.launch(Dispatchers.IO) {
-                    runCatching { trialLicenseManager.syncNowOnLaunchOrServiceStart() }
+                FinalKeyboardAndAdsFix.runSmoothBackground {
+                    trialLicenseManager.syncNowOnLaunchOrServiceStart()
                 }
             }
             currentSettings = preferencesRepository.getCachedSettingsSnapshot()
@@ -1160,7 +1172,10 @@ class RgbKeyboardService : InputMethodService() {
             keyboardView?.resumeAnimations()
             lastVipSyncMs = SystemClock.uptimeMillis()
             syncTrialVisualStateFromService(currentLicenseState)
-            com.example.notifications.VipNotificationHelper.evaluateAndNotify(this, currentLicenseState)
+            val licenseSnapshot = currentLicenseState
+            FinalKeyboardAndAdsFix.runSmoothBackground {
+                com.example.notifications.VipNotificationHelper.evaluateAndNotify(applicationContext, licenseSnapshot)
+            }
             applyTrialLockState()
             refreshSuggestions(immediate = true)
             if (RgbStickerGenerator.consumeCustomStickerJustAdded(applicationContext)) {
@@ -1511,6 +1526,7 @@ class RgbKeyboardService : InputMethodService() {
             isStickerSearchTypingMode = false
             isEmojiSearchTypingMode = false
             hideCursorZoomLoupeImmediately()
+            dismissOneTimeClipChips()
             smartClipPopup?.visibility = View.GONE
         }
         if (mode != OverlayMode.STICKER_SELECTOR) {
@@ -2033,6 +2049,8 @@ class RgbKeyboardService : InputMethodService() {
         serviceScope.launch(Dispatchers.IO) {
             preferencesRepository.updateActiveLanguage(langId)
         }
+        val badge = LanguageCatalog.findById(langId)?.nativeName ?: langId
+        FinalProductionKeyboardSuite.updateQuickSettings(this, activeLanguageLabel = badge)
     }
 
     private fun syncVoiceCapsuleMicAnchor() {
@@ -2048,24 +2066,25 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun startVoiceTyping(lockedContinuous: Boolean) {
+        dismissOneTimeClipChips()
         syncVipVisualsQuietly()
-        val hasMicPermission = ContextCompat.checkSelfPermission(
-            this,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasMicPermission) {
-            voiceBar?.visibility = View.VISIBLE
-            tvVoiceStatus?.text = getString(R.string.voice_permission_needed)
-            tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-            launchAudioPermissionRequest()
-            return
-        }
-
-        val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
-        voiceBar?.visibility = View.GONE
-        syncVoiceCapsuleMicAnchor()
-        voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_IDLE)
-        voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
+        FinalKeyboardAndAdsFix.handleMicTapAfterSwitch(
+            context = this,
+            onPermissionGranted = {
+                val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
+                voiceBar?.setOnClickListener(null)
+                voiceBar?.visibility = View.GONE
+                syncVoiceCapsuleMicAnchor()
+                voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_IDLE)
+                voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
+            },
+            onNeedPermission = {
+                voiceBar?.visibility = View.VISIBLE
+                tvVoiceStatus?.text = getString(R.string.voice_permission_needed)
+                tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
+                launchAudioPermissionRequest()
+            }
+        )
     }
 
     private fun stopVoiceTyping() {
@@ -2074,6 +2093,7 @@ class RgbKeyboardService : InputMethodService() {
             hasActiveVoiceComposing = false
         }
         voiceController.stopListening()
+        voiceBar?.setOnClickListener(null)
         voiceBar?.visibility = View.GONE
         updateToolbarTints()
     }
@@ -2086,6 +2106,7 @@ class RgbKeyboardService : InputMethodService() {
 
         when {
             state.isVisualizerActive -> {
+                voiceBar?.setOnClickListener(null)
                 voiceBar?.visibility = View.GONE
             }
             !state.errorMessage.isNullOrBlank() -> {
@@ -2102,21 +2123,31 @@ class RgbKeyboardService : InputMethodService() {
                     withSafeInputConnection { it.finishComposingText() }
                     hasActiveVoiceComposing = false
                 }
+                voiceBar?.setOnClickListener(null)
                 voiceBar?.visibility = View.GONE
             }
         }
     }
 
     /**
-     * Launches a tiny transparent PermissionRequestActivity ONLY ONCE when RECORD_AUDIO is missing.
-     * Never re-prompts or redirects to system settings once prompted.
+     * Checks live RECORD_AUDIO permission first; if not yet granted and not previously prompted,
+     * launches PermissionRequestActivity once. If previously denied, lets the user tap voiceBar
+     * to open App Settings directly so they are never stuck after switching from Gboard.
      */
     private fun launchAudioPermissionRequest() {
+        if (FinalKeyboardAndAdsFix.hasMicrophonePermission(this)) {
+            voiceBar?.setOnClickListener(null)
+            voiceBar?.visibility = View.GONE
+            return
+        }
         val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
         if (permPrefs.getBoolean(KEY_MIC_PROMPTED_ONCE, false)) {
             voiceBar?.visibility = View.VISIBLE
             tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-            tvVoiceStatus?.text = "🎙️ মাইক পারমিশন নেই (১ বার অনুরোধ করা হয়েছে)"
+            tvVoiceStatus?.text = "🎙️ মাইক পারমিশন দিন (এখানে ট্যাপ করে Settings খুলুন)"
+            voiceBar?.setOnClickListener {
+                FinalKeyboardAndAdsFix.openAppPermissionSettings(this)
+            }
             return
         }
         permPrefs.edit().putBoolean(KEY_MIC_PROMPTED_ONCE, true).apply()
@@ -4374,8 +4405,9 @@ class RgbKeyboardService : InputMethodService() {
             popup.visibility = View.GONE
             return
         }
+        val cleanPreviewText = FinalKeyboardAndAdsFix.sanitizePreviewText(freshPasteClip)
         val candidate = buildSmartClipPopupCandidate(
-            copiedText = freshPasteClip,
+            copiedText = cleanPreviewText,
             copiedAtMs = freshCopiedAtMs,
             screenshotUri = screenshotClip?.uri?.toString(),
             screenshotAtMs = screenshotClip?.timestampMs ?: 0L,
@@ -4392,6 +4424,16 @@ class RgbKeyboardService : InputMethodService() {
             if (candidate.isScreenshot) {
                 tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
             }
+            return
+        }
+        val canShowOnce = if (candidate.isScreenshot) {
+            FinalProductionKeyboardSuite.shouldShowScreenshotSuggestionOnce(this, candidate.screenshotUri)
+        } else {
+            FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
+        }
+        if (!canShowOnce) {
+            activeSmartClipCandidate = null
+            popup.visibility = View.GONE
             return
         }
         activeSmartClipCandidate = candidate
@@ -4737,29 +4779,27 @@ class RgbKeyboardService : InputMethodService() {
         if (clipboardManager.latestScreenshotClip.value != null) {
             clipboardManager.dismissScreenshotClip()
         }
+        FinalProductionKeyboardSuite.onUserStartedTyping(this)
     }
 
     private fun handleToggleLanguage() {
+        dismissOneTimeClipChips()
         val latestLicense = trialLicenseManager.refreshState()
         currentLicenseState = latestLicense
         val downloaded = languagePackManager.getDownloadedLanguageIds()
-        val fullCycle = currentSettings.enabledLanguageIds
-            .filter { LanguageCatalog.isBuiltInId(it) || it in downloaded }
-            .ifEmpty { listOf(LanguageCatalog.ENGLISH_ID, LanguageCatalog.BANGLISH_ID, "bn", "hi") }
-        val idx = fullCycle.indexOf(currentSettings.activeLanguageId)
-        var nextLangId = fullCycle[(idx + 1) % fullCycle.size]
-
-        // Banglish (BN-EN) is VIP/Ad-exclusive unless overridden: open VIP Unlock and cycle free languages
-        if (nextLangId == LanguageCatalog.BANGLISH_ID && !isBanglishAllowed(latestLicense)) {
-            handleOpenUnlockScreen()
-            val freeCycle = fullCycle.filter { it != LanguageCatalog.BANGLISH_ID }
-                .ifEmpty { listOf(LanguageCatalog.ENGLISH_ID) }
-            val freeIdx = freeCycle.indexOf(currentSettings.activeLanguageId)
-            nextLangId = if (freeIdx >= 0) {
-                freeCycle[(freeIdx + 1) % freeCycle.size]
-            } else {
-                freeCycle.first()
+        val banglishAllowed = isBanglishAllowed(latestLicense)
+        // Globe key cycles ONLY downloaded/enabled & unlocked languages; NEVER opens app or VIP screen
+        val cycleList = currentSettings.enabledLanguageIds
+            .filter { id ->
+                (LanguageCatalog.isBuiltInId(id) || id in downloaded) &&
+                    (id != LanguageCatalog.BANGLISH_ID || banglishAllowed)
             }
+            .ifEmpty { listOf(LanguageCatalog.ENGLISH_ID) }
+        val idx = cycleList.indexOf(currentSettings.activeLanguageId)
+        val nextLangId = if (idx >= 0) {
+            cycleList[(idx + 1) % cycleList.size]
+        } else {
+            cycleList.first()
         }
 
         // Switch active keyboard layout synchronously on the spot (zero lag waiting for DataStore disk I/O)
@@ -4768,6 +4808,13 @@ class RgbKeyboardService : InputMethodService() {
         updateKeyboardHeightForLanguage(nextLangId)
         keyboardView?.setActiveLanguage(nextLangId)
         refreshSuggestions(immediate = true)
+
+        val displayNames = cycleList.map { id ->
+            LanguageCatalog.findById(id)?.nativeName ?: id
+        }
+        val activeDisplay = LanguageCatalog.findById(nextLangId)?.nativeName ?: nextLangId
+        FinalProductionKeyboardSuite.setEnabledLanguages(this, displayNames)
+        FinalProductionKeyboardSuite.updateQuickSettings(this, activeLanguageLabel = activeDisplay)
 
         serviceScope.launch(Dispatchers.IO) {
             preferencesRepository.updateActiveLanguage(nextLangId)

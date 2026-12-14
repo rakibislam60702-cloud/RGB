@@ -15,6 +15,7 @@ import android.widget.SeekBar
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.example.data.ClipboardHistoryManager
+import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.KeyboardPreferencesRepository
 import com.example.emoji.EmojiUsageManager
 import com.example.engine.MechanicalFeedbackEngine
@@ -69,6 +70,47 @@ class ImeKeyboardSettingsController(
         latestSettings = settings
         container.removeAllViews()
 
+        val soundOnTop = settings.switchSound != SwitchSoundProfile.SILENT
+        val activeLangName = LanguageCatalog.findById(settings.activeLanguageId)?.nativeName ?: settings.activeLanguageId
+        val quickState = FinalProductionKeyboardSuite.updateQuickSettings(
+            context = context,
+            soundEnabled = soundOnTop,
+            soundVolume = settings.soundVolumePercent.toInt().coerceIn(0, 100),
+            vibrationEnabled = settings.hapticEnabled,
+            numberRowEnabled = settings.showNumberRow,
+            activeLanguageLabel = activeLangName
+        )
+
+        // 0. Instant Quick Controls (Sound, Vibration, Number Row, Active Language & Free Banner Bonus)
+        addSectionCard("Quick Settings · ${quickState.activeLanguage}") { card ->
+            addSubLabel(
+                card,
+                "Sound ${if (quickState.soundEnabled) "${quickState.soundVolume}%" else "Off"} • " +
+                    "Vibration ${if (quickState.vibrationEnabled) "On" else "Off"} • " +
+                    "Free Banners Bonus: ${quickState.freeBannersUnlocked}",
+                color = cyanBright
+            )
+            addToggleRow(card, "Quick Sound", soundOnTop) { enabled ->
+                val target = if (enabled) SwitchSoundProfile.COMPUTER_MECHANICAL else SwitchSoundProfile.SILENT
+                FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
+                feedbackEngine.triggerSwitchAudition(
+                    profile = target,
+                    hapticEnabled = latestSettings.hapticEnabled,
+                    hapticStrength = latestSettings.hapticStrength,
+                    volumePercent = latestSettings.soundVolumePercent
+                )
+                persistAsync { preferencesRepository.updateSwitchSound(target) }
+            }
+            addToggleRow(card, "Quick Vibration", settings.hapticEnabled) { enabled ->
+                FinalProductionKeyboardSuite.updateQuickSettings(context, vibrationEnabled = enabled)
+                persistAsync { preferencesRepository.updateHapticEnabled(enabled) }
+            }
+            addToggleRow(card, "Quick Number Row", settings.showNumberRow) { next ->
+                FinalProductionKeyboardSuite.updateQuickSettings(context, numberRowEnabled = next)
+                persistAsync { preferencesRepository.updateShowNumberRow(next) }
+            }
+        }
+
         // 1. Keyboard Theme
         addSectionCard("Keyboard Theme") { card ->
             addToggleRow(card, "Key Borders", settings.showKeyBorders) { next ->
@@ -100,6 +142,7 @@ class ImeKeyboardSettingsController(
             val soundOn = settings.switchSound != SwitchSoundProfile.SILENT
             addToggleRow(card, "Mechanical Key Sounds", soundOn) { enabled ->
                 val target = if (enabled) SwitchSoundProfile.COMPUTER_MECHANICAL else SwitchSoundProfile.SILENT
+                FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
                 feedbackEngine.triggerSwitchAudition(
                     profile = target,
                     hapticEnabled = latestSettings.hapticEnabled,
@@ -119,6 +162,10 @@ class ImeKeyboardSettingsController(
                 ),
                 selected = settings.switchSound
             ) { profile ->
+                FinalProductionKeyboardSuite.updateQuickSettings(
+                    context,
+                    soundEnabled = profile != SwitchSoundProfile.SILENT
+                )
                 feedbackEngine.triggerSwitchAudition(
                     profile = profile,
                     hapticEnabled = latestSettings.hapticEnabled,
@@ -136,6 +183,7 @@ class ImeKeyboardSettingsController(
         // 3. Vibration
         addSectionCard("Vibration") { card ->
             addToggleRow(card, "Tactile Key Vibration", settings.hapticEnabled) { enabled ->
+                FinalProductionKeyboardSuite.updateQuickSettings(context, vibrationEnabled = enabled)
                 persistAsync { preferencesRepository.updateHapticEnabled(enabled) }
                 if (enabled) {
                     feedbackEngine.triggerSwitchAudition(SwitchSoundProfile.SILENT, true, latestSettings.hapticStrength)
@@ -156,6 +204,7 @@ class ImeKeyboardSettingsController(
                 persistAsync { preferencesRepository.updateSmartSuggestionsEnabled(next) }
             }
             addToggleRow(card, "Dedicated Number Row", settings.showNumberRow) { next ->
+                FinalProductionKeyboardSuite.updateQuickSettings(context, numberRowEnabled = next)
                 persistAsync { preferencesRepository.updateShowNumberRow(next) }
             }
             addChipStrip(
@@ -490,6 +539,7 @@ class ImeKeyboardSettingsController(
                 override fun onStartTrackingTouch(sb: SeekBar?) = Unit
                 override fun onStopTrackingTouch(sb: SeekBar?) {
                     val vol = (sb?.progress ?: return).coerceIn(0, 100).toFloat()
+                    FinalProductionKeyboardSuite.updateQuickSettings(context, soundVolume = vol.toInt())
                     feedbackEngine.triggerSwitchAudition(
                         profile = latestSettings.switchSound,
                         hapticEnabled = latestSettings.hapticEnabled,

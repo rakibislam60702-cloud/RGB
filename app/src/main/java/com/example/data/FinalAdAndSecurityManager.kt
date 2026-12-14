@@ -133,11 +133,15 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
         }.getOrDefault(false)
     }
 
-    fun preloadRewardedAd() {
+    private var adRetryAttempts = 0
+    private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+
+    fun preloadRewardedAd(useTestFallback: Boolean = false) {
         if (isRunningInRobolectric()) return
         if (!isSdkInitializeStarted) {
             initializeMobileAds()
         }
+        FinalKeyboardAndAdsFix.initAndPreloadAds(appContext)
         if (loadedRewardedAd != null || _adUiState.value.isLoadingAd) return
         if (!isOnline()) {
             _adUiState.update {
@@ -152,14 +156,16 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
 
         _adUiState.update { it.copy(isLoadingAd = true, errorMessage = null) }
         val adRequest = AdRequest.Builder().build()
+        val targetUnitId = if (useTestFallback) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else AdMobIds.REWARDED_AD_UNIT_ID
         runCatching {
             RewardedAd.load(
                 appContext,
-                AdMobIds.REWARDED_AD_UNIT_ID,
+                targetUnitId,
                 adRequest,
                 object : RewardedAdLoadCallback() {
                     override fun onAdLoaded(ad: RewardedAd) {
                         loadedRewardedAd = ad
+                        adRetryAttempts = 0
                         _adUiState.update {
                             it.copy(
                                 isSdkInitialized = true,
@@ -177,6 +183,15 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
                             it.copy(
                                 isLoadingAd = false,
                                 isAdReady = false
+                            )
+                        }
+                        if (!useTestFallback) {
+                            preloadRewardedAd(useTestFallback = true)
+                        } else if (adRetryAttempts < 3) {
+                            adRetryAttempts++
+                            mainHandler.postDelayed(
+                                { preloadRewardedAd(useTestFallback = false) },
+                                adRetryAttempts * 4_000L
                             )
                         }
                     }
@@ -221,7 +236,7 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
             return
         }
 
-        val ad = loadedRewardedAd
+        val ad = loadedRewardedAd ?: FinalKeyboardAndAdsFix.consumePreloadedAdOrNull()
         if (ad == null) {
             preloadRewardedAd()
             _adUiState.update {
