@@ -62,6 +62,7 @@ import com.example.data.CustomPhotoTheme
 import com.example.data.FinalKeyboardAndAdsFix
 import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.FullAndFinalKeyboardEngine
+import com.example.data.FullAndFinalVoiceAndKeyboardEngine
 import com.example.data.KeyboardMonetizationEngine
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.LanguagePackManager
@@ -379,9 +380,6 @@ class RgbKeyboardService : InputMethodService() {
     private val autoHideAllClearRunnable = Runnable {
         dismissAllClearPopup()
     }
-    private val autoHideSmartClipRunnable = Runnable {
-        dismissOneTimeClipChips()
-    }
 
     private fun activeFontId(): String {
         return StylishFontEngine.defaultFontIdForLanguage(currentSettings.activeLanguageId)
@@ -406,11 +404,13 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private val micHoldLockRunnable = Runnable {
-        if (!micWasListeningOnDown) {
-            micLockTriggeredDuringPress = true
-            btnMic?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-            startVoiceTyping(lockedContinuous = true)
+        FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
+            if (!micWasListeningOnDown && isTypingWindowVisible) {
+                micLockTriggeredDuringPress = true
+                runCatching { btnMic?.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS) }
+                runCatching { feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true) }
+                startVoiceTyping(lockedContinuous = true)
+            }
         }
     }
 
@@ -462,10 +462,10 @@ class RgbKeyboardService : InputMethodService() {
             context = this,
             onStateChanged = { state ->
                 latestVoiceState = state
-                uiHandler.post { renderVoiceState(state) }
+                FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi { renderVoiceState(state) }
             },
             onPartialText = { partial ->
-                uiHandler.post {
+                FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
                     if (partial.isNotBlank()) {
                         clearBanglishBuffer(finishComposing = false)
                         val cleanPartial = if (currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
@@ -484,7 +484,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
             },
             onFinalText = { spokenText ->
-                uiHandler.post {
+                FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
                     hasActiveVoiceComposing = false
                     clearBanglishBuffer(finishComposing = false)
                     val langId = currentSettings.activeLanguageId
@@ -506,7 +506,7 @@ class RgbKeyboardService : InputMethodService() {
                         rawSpoken.trimEnd('.', '।', ',', ';', ':')
                     }
                     if (cleanSpoken.isNotEmpty()) {
-                        serviceScope.launch(Dispatchers.Default) {
+                        FullAndFinalVoiceAndKeyboardEngine.safeRunBackground {
                             SmartWordPredictor.learnFromCompletedInput(
                                 applicationContext,
                                 cleanSpoken,
@@ -518,7 +518,9 @@ class RgbKeyboardService : InputMethodService() {
                 }
             },
             onAudioAmplitudeChanged = { amplitude ->
-                voiceCapsuleOverlay?.updateAudioAmplitude(amplitude)
+                FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
+                    voiceCapsuleOverlay?.updateAudioAmplitude(amplitude)
+                }
             }
         )
 
@@ -981,37 +983,42 @@ class RgbKeyboardService : InputMethodService() {
 
         // 3. Voice Mic -> Tap (< 600ms) for single-sentence voice typing, Hold (>= 600ms) for Hands-Free Continuous Lock
         btnMic?.setOnTouchListener { v, event ->
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    isAiTopicTypingMode = false
-                    isStickerSearchTypingMode = false
-                    isEmojiSearchTypingMode = false
-                    micLockTriggeredDuringPress = false
-                    micWasListeningOnDown = voiceController.isCurrentlyListening()
-                    uiHandler.removeCallbacks(micHoldLockRunnable)
-                    if (!micWasListeningOnDown && currentSettings.voiceContinuousLockEnabled) {
-                        uiHandler.postDelayed(micHoldLockRunnable, VOICE_LOCK_HOLD_MS)
+            runCatching {
+                when (event.actionMasked) {
+                    MotionEvent.ACTION_DOWN -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(true)
+                        isAiTopicTypingMode = false
+                        isStickerSearchTypingMode = false
+                        isEmojiSearchTypingMode = false
+                        micLockTriggeredDuringPress = false
+                        micWasListeningOnDown = ::voiceController.isInitialized && voiceController.isCurrentlyListening()
+                        uiHandler.removeCallbacks(micHoldLockRunnable)
+                        if (!micWasListeningOnDown && currentSettings.voiceContinuousLockEnabled) {
+                            uiHandler.postDelayed(micHoldLockRunnable, VOICE_LOCK_HOLD_MS)
+                        }
+                        true
                     }
-                    true
-                }
-                MotionEvent.ACTION_UP -> {
-                    uiHandler.removeCallbacks(micHoldLockRunnable)
-                    v.performClick()
-                    if (micWasListeningOnDown) {
-                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                        stopVoiceTyping()
-                    } else if (!micLockTriggeredDuringPress) {
-                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                        startVoiceTyping(lockedContinuous = false)
+                    MotionEvent.ACTION_UP -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        uiHandler.removeCallbacks(micHoldLockRunnable)
+                        v.performClick()
+                        if (micWasListeningOnDown) {
+                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                            stopVoiceTyping()
+                        } else if (!micLockTriggeredDuringPress) {
+                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                            startVoiceTyping(lockedContinuous = false)
+                        }
+                        true
                     }
-                    true
+                    MotionEvent.ACTION_CANCEL -> {
+                        v.parent?.requestDisallowInterceptTouchEvent(false)
+                        uiHandler.removeCallbacks(micHoldLockRunnable)
+                        true
+                    }
+                    else -> false
                 }
-                MotionEvent.ACTION_CANCEL -> {
-                    uiHandler.removeCallbacks(micHoldLockRunnable)
-                    true
-                }
-                else -> false
-            }
+            }.getOrDefault(true)
         }
 
         // 5. Single Unified ✨ AI Hub Button (Respects remote aiHub free/device overrides)
@@ -1299,7 +1306,6 @@ class RgbKeyboardService : InputMethodService() {
         voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_OFF)
         topBar?.alpha = 1f
         topBar?.translationX = 0f
-        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         smartClipPopup?.visibility = View.GONE
         uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
         uiHandler.removeCallbacks(micHoldLockRunnable)
@@ -1348,7 +1354,6 @@ class RgbKeyboardService : InputMethodService() {
         emojiBackspaceTapDetector.reset()
         dismissAllClearPopup()
         hideCursorZoomLoupeImmediately()
-        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         smartClipPopup?.visibility = View.GONE
         if (hasActiveVoiceComposing) {
             withSafeInputConnection { it.finishComposingText() }
@@ -2091,36 +2096,40 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun startVoiceTyping(lockedContinuous: Boolean) {
-        dismissOneTimeClipChips()
-        syncVipVisualsQuietly()
-        FinalKeyboardAndAdsFix.handleMicTapAfterSwitch(
-            context = this,
-            onPermissionGranted = {
+        FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
+            dismissOneTimeClipChips()
+            syncVipVisualsQuietly()
+            if (FullAndFinalVoiceAndKeyboardEngine.hasAudioPermission(this)) {
                 val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
                 voiceBar?.setOnClickListener(null)
                 voiceBar?.visibility = View.GONE
                 syncVoiceCapsuleMicAnchor()
                 voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_IDLE)
-                voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
-            },
-            onNeedPermission = {
+                if (::voiceController.isInitialized) {
+                    voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
+                }
+            } else {
                 voiceBar?.visibility = View.VISIBLE
                 tvVoiceStatus?.text = getString(R.string.voice_permission_needed)
                 tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
                 launchAudioPermissionRequest()
             }
-        )
+        }
     }
 
     private fun stopVoiceTyping() {
-        if (hasActiveVoiceComposing) {
-            withSafeInputConnection { it.finishComposingText() }
-            hasActiveVoiceComposing = false
+        FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
+            if (hasActiveVoiceComposing) {
+                withSafeInputConnection { it.finishComposingText() }
+                hasActiveVoiceComposing = false
+            }
+            if (::voiceController.isInitialized) {
+                voiceController.stopListening()
+            }
+            voiceBar?.setOnClickListener(null)
+            voiceBar?.visibility = View.GONE
+            updateToolbarTints()
         }
-        voiceController.stopListening()
-        voiceBar?.setOnClickListener(null)
-        voiceBar?.visibility = View.GONE
-        updateToolbarTints()
     }
 
     private fun renderVoiceState(state: OnlineVoiceTypingController.VoiceListeningState) {
@@ -4455,14 +4464,15 @@ class RgbKeyboardService : InputMethodService() {
             return
         }
         val canShowOnce = if (candidate.isScreenshot) {
-            FinalProductionKeyboardSuite.shouldShowScreenshotSuggestionOnce(this, candidate.screenshotUri)
+            !FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(this, candidate.screenshotUri) &&
+                FinalProductionKeyboardSuite.shouldShowScreenshotSuggestionOnce(this, candidate.screenshotUri)
         } else {
             !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(this, candidate.copiedText) &&
+                !FullAndFinalVoiceAndKeyboardEngine.isClipboardDismissedOrShown(this, candidate.copiedText) &&
                 FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
         }
         if (!canShowOnce) {
             activeSmartClipCandidate = null
-            uiHandler.removeCallbacks(autoHideSmartClipRunnable)
             popup.visibility = View.GONE
             return
         }
@@ -4474,8 +4484,10 @@ class RgbKeyboardService : InputMethodService() {
                 onShowPopup = {},
                 onHidePopup = {}
             )
+            FullAndFinalVoiceAndKeyboardEngine.showScreenshotPopupOnce(this, candidate.screenshotUri) {}
         } else {
             FullAndFinalKeyboardEngine.markClipboardTextConsumed(this, candidate.copiedText)
+            FullAndFinalVoiceAndKeyboardEngine.showClipboardPopupOnce(this, candidate.copiedText) {}
         }
         activeSmartClipCandidate = candidate
 
@@ -4550,11 +4562,6 @@ class RgbKeyboardService : InputMethodService() {
             popup.visibility = View.VISIBLE
             popup.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140L).start()
         }
-        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
-        uiHandler.postDelayed(
-            autoHideSmartClipRunnable,
-            if (candidate.isScreenshot) 5_000L else 4_000L
-        )
     }
 
     private fun handleSmartClipPopupTap() {
@@ -4809,7 +4816,6 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun dismissOneTimeClipChips() {
-        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         activeSmartClipCandidate?.let { cand ->
             if (dismissedSmartClipKeys.size >= 50) {
                 val oldest = dismissedSmartClipKeys.firstOrNull()
@@ -4826,6 +4832,7 @@ class RgbKeyboardService : InputMethodService() {
         if (clipboardManager.latestScreenshotClip.value != null) {
             clipboardManager.dismissScreenshotClip()
         }
+        FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(this)
         FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(this)
         FinalProductionKeyboardSuite.onUserStartedTyping(this)
     }

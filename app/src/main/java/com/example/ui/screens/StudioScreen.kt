@@ -2160,7 +2160,7 @@ fun StudioScreen(
                         typedTextLength = playgroundText.length,
                         modifier = Modifier
                             .align(Alignment.TopCenter)
-                            .padding(top = 48.dp)
+                            .padding(top = 54.dp)
                             .zIndex(9f)
                     )
                 }

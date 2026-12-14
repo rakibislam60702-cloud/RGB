@@ -1236,7 +1236,7 @@
         android:layout_width="wrap_content"
         android:layout_height="40dp"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="48dp"
+        android:layout_marginTop="56dp"
         android:clickable="true"
         android:elevation="12dp"
         android:focusable="true"

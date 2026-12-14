@@ -1493,12 +1493,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         clipboardManager?.dismissFreshTextClip()
         FinalProductionKeyboardSuite.dismissClipboardSuggestion(getApplication())
         FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
+        com.example.data.FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(getApplication())
     }
 
     fun dismissScreenshotClip() {
         clipboardManager?.dismissScreenshotClip()
         FinalProductionKeyboardSuite.dismissScreenshotSuggestion(getApplication())
         FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
+        com.example.data.FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(getApplication())
     }
 
     private fun dismissOneTimeClipsOnTyping() {
@@ -1510,6 +1512,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         FinalProductionKeyboardSuite.onUserStartedTyping(getApplication())
         FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
+        com.example.data.FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(getApplication())
     }
 
     // Dynamic Language Pack & Switching Actions

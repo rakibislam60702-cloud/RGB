@@ -187,4 +187,15 @@ class KeyboardMonetizationEngineConfigTest {
         assertFalse(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Touch FX"))
         assertFalse(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Theme"))
     }
+
+    @Test
+    fun fullAndFinalVoiceAndKeyboardEngine_exposesCleanLabelAndIdleState() {
+        assertEquals(
+            "AI Keyboard",
+            com.example.data.FullAndFinalVoiceAndKeyboardEngine.getCleanInputMethodLabel()
+        )
+        assertFalse(
+            com.example.data.FullAndFinalVoiceAndKeyboardEngine.isVoiceCurrentlyListening()
+        )
+    }
 }

@@ -147,6 +147,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
                         prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, signature)?.apply()
                     }
                     FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, signature)
+                    FullAndFinalVoiceAndKeyboardEngine.markClipboardConsumed(appContext, signature)
                     return
                 }
                 val isBrandNewObservation = fromClipChangedEvent ||
@@ -159,7 +160,8 @@ class ClipboardHistoryManager private constructor(context: Context) {
                 if (isBrandNewObservation &&
                     signature != lastPastedTextSignature &&
                     signature != lastDismissedTextSignature &&
-                    !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(appContext, signature)
+                    !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(appContext, signature) &&
+                    !FullAndFinalVoiceAndKeyboardEngine.isClipboardDismissedOrShown(appContext, signature)
                 ) {
                     _freshTextClipTimestampMs.value = nowMs
                     _hasFreshTextClip.value = true
@@ -175,6 +177,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         lastObservedTextSignature = sig
         runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
         FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, sig)
+        FullAndFinalVoiceAndKeyboardEngine.markClipboardConsumed(appContext, sig)
         _hasFreshTextClip.value = false
     }
 
@@ -185,6 +188,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
             lastDismissedTextSignature = sig
             runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
             FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, sig)
+            FullAndFinalVoiceAndKeyboardEngine.markClipboardConsumed(appContext, sig)
         }
         _hasFreshTextClip.value = false
     }
@@ -293,6 +297,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         _hasFreshTextClip.value = false
         _latestScreenshotClip.value = null
         FullAndFinalKeyboardEngine.clearOldClipboardHistory(appContext)
+        FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(appContext)
         persistRecords(emptyList())
     }
 
