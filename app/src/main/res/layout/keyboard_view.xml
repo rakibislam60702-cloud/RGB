@@ -461,6 +461,23 @@
                 android:textStyle="bold" />
 
             <Button
+                android:id="@+id/btnClipboardPickImage"
+                android:layout_width="wrap_content"
+                android:layout_height="28dp"
+                android:layout_marginEnd="6dp"
+                android:backgroundTint="#112238"
+                android:contentDescription="@string/cd_clipboard_pick_image"
+                android:insetTop="0dp"
+                android:insetBottom="0dp"
+                android:minWidth="0dp"
+                android:minHeight="0dp"
+                android:paddingHorizontal="10dp"
+                android:text="@string/clipboard_pick_image"
+                android:textAllCaps="false"
+                android:textColor="#00E5FF"
+                android:textSize="11sp" />
+
+            <Button
                 android:id="@+id/btnClipboardClear"
                 android:layout_width="wrap_content"
                 android:layout_height="28dp"
@@ -490,6 +507,21 @@
                 android:textColor="#FFFFFF"
                 android:textSize="13sp" />
         </LinearLayout>
+
+        <TextView
+            android:id="@+id/tvClipboardAutoShotHint"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="6dp"
+            android:background="#121B33"
+            android:clickable="true"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:text="@string/clipboard_auto_shot_disabled_hint"
+            android:textColor="#8DE8FF"
+            android:textSize="11sp"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/tvClipboardEmpty"
@@ -1230,7 +1262,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Smart Clipboard & Screenshot Dual-Side Glowing Pill Popup (Auto-hides on typing & never repeats) -->
+    <!-- Smart Clipboard & Screenshot Floating Glass Pill (remains visible until typed, tapped, or manually dismissed) -->
     <LinearLayout
         android:id="@+id/smartClipPopup"
         android:layout_width="wrap_content"
@@ -1241,17 +1273,18 @@
         android:elevation="12dp"
         android:focusable="true"
         android:gravity="center_vertical"
-        android:minWidth="120dp"
+        android:minWidth="136dp"
         android:orientation="horizontal"
-        android:paddingHorizontal="12dp"
-        android:paddingVertical="6dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="6dp"
+        android:paddingVertical="5dp"
         android:visibility="gone">
 
         <FrameLayout
             android:id="@+id/smartClipThumbContainer"
             android:layout_width="28dp"
             android:layout_height="28dp"
-            android:layout_marginEnd="8dp">
+            android:layout_marginEnd="6dp">
 
             <ImageView
                 android:id="@+id/ivSmartClipIcon"
@@ -1275,16 +1308,40 @@
                 android:visibility="gone" />
         </FrameLayout>
 
+        <ImageView
+            android:id="@+id/ivSmartClipTypeIcon"
+            android:layout_width="15dp"
+            android:layout_height="15dp"
+            android:layout_marginEnd="5dp"
+            android:contentDescription="@null"
+            android:scaleType="fitCenter"
+            android:src="@drawable/ic_kb_image"
+            android:visibility="gone" />
+
         <TextView
             android:id="@+id/tvSmartClipLabel"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:ellipsize="end"
             android:maxLines="1"
-            android:maxWidth="205dp"
+            android:maxWidth="175dp"
             android:singleLine="true"
             android:textColor="#FFFFFF"
-            android:textSize="13sp"
+            android:textSize="12.5sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/btnSmartClipClose"
+            android:layout_width="28dp"
+            android:layout_height="28dp"
+            android:layout_marginStart="4dp"
+            android:clickable="true"
+            android:contentDescription="@string/cd_dismiss_preview"
+            android:focusable="true"
+            android:gravity="center"
+            android:text="✕"
+            android:textColor="#C4D4EE"
+            android:textSize="12sp"
             android:textStyle="bold" />
     </LinearLayout>
 

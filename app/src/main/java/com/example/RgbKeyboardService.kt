@@ -106,6 +106,7 @@ import com.example.model.KeyboardSettings
 import com.example.model.LanguageCatalog
 import com.example.model.RgbEffect
 import com.example.model.TouchTypingEffect
+import com.example.permissions.KeyboardPermissionHelper
 import com.example.rgbkeyboard.RgbKeyboardView
 import com.example.security.AntiTamperGuard
 import com.example.ui.components.SmartClipPopupCandidate
@@ -239,6 +240,8 @@ class RgbKeyboardService : InputMethodService() {
     private var clipboardPanel: View? = null
     private var clipboardContainer: LinearLayout? = null
     private var tvClipboardEmpty: TextView? = null
+    private var tvClipboardAutoShotHint: TextView? = null
+    private var btnClipboardPickImage: Button? = null
     private var aiHubPanel: View? = null
     private var tvAiTopicBox: TextView? = null
     private var btnAiGenerate: TextView? = null
@@ -316,7 +319,9 @@ class RgbKeyboardService : InputMethodService() {
     private var smartClipThumbContainer: View? = null
     private var ivSmartClipIcon: ImageView? = null
     private var tvSmartClipFallbackBadge: TextView? = null
+    private var ivSmartClipTypeIcon: ImageView? = null
     private var tvSmartClipLabel: TextView? = null
+    private var btnSmartClipClose: TextView? = null
     private var cursorZoomLoupe: SpacebarZoomLoupeView? = null
     private var isTypingWindowVisible: Boolean = false
 
@@ -683,6 +688,8 @@ class RgbKeyboardService : InputMethodService() {
         clipboardPanel = root.findViewById(R.id.clipboardPanel)
         clipboardContainer = root.findViewById(R.id.clipboardContainer)
         tvClipboardEmpty = root.findViewById(R.id.tvClipboardEmpty)
+        tvClipboardAutoShotHint = root.findViewById(R.id.tvClipboardAutoShotHint)
+        btnClipboardPickImage = root.findViewById(R.id.btnClipboardPickImage)
         val btnClipboardClear: Button? = root.findViewById(R.id.btnClipboardClear)
         val btnClipboardClose: Button? = root.findViewById(R.id.btnClipboardClose)
 
@@ -836,6 +843,7 @@ class RgbKeyboardService : InputMethodService() {
                 onRequestThemeCustomizer = { handleOpenThemeCustomizer() },
                 onRequestLanguagesSetup = { handleOpenSettings() },
                 onRequestMicPermission = { launchAudioPermissionRequest() },
+                onRequestScreenshotPermission = { handleRequestScreenshotPermission() },
                 onSelectLanguageImmediate = { langId -> selectLanguageFromSettings(langId) },
                 onRefreshEmojiPanel = { setupEmojiPanel() },
                 onClosePanel = { setOverlay(OverlayMode.NONE) }
@@ -856,10 +864,17 @@ class RgbKeyboardService : InputMethodService() {
         smartClipThumbContainer = root.findViewById(R.id.smartClipThumbContainer)
         ivSmartClipIcon = root.findViewById(R.id.ivSmartClipIcon)
         tvSmartClipFallbackBadge = root.findViewById(R.id.tvSmartClipFallbackBadge)
+        ivSmartClipTypeIcon = root.findViewById(R.id.ivSmartClipTypeIcon)
         tvSmartClipLabel = root.findViewById(R.id.tvSmartClipLabel)
+        btnSmartClipClose = root.findViewById(R.id.btnSmartClipClose)
         styleSmartClipPopupViews()
         smartClipPopup?.setOnClickListener {
             handleSmartClipPopupTap()
+        }
+        btnSmartClipClose?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            dismissOneTimeClipChips()
+            refreshSuggestions(immediate = true)
         }
 
         cursorZoomLoupe = root.findViewById(R.id.cursorZoomLoupe)
@@ -1082,6 +1097,14 @@ class RgbKeyboardService : InputMethodService() {
             refreshSuggestions()
         }
 
+        btnClipboardPickImage?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            launchManualImagePicker()
+        }
+        tvClipboardAutoShotHint?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            launchManualImagePicker()
+        }
         btnClipboardClear?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             clipboardManager.clearAll()
@@ -1148,11 +1171,13 @@ class RgbKeyboardService : InputMethodService() {
                 clipboardManager.pruneExpiredClips()
                 clipboardManager.captureCurrentPrimaryClip()
             }
-            if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
-                getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                    .edit()
-                    .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-                    .apply()
+            clipboardManager.startScreenshotObserver()
+            clipboardManager.consumePendingManualImageClip()?.let { pickedClip ->
+                if (currentInputConnection != null) {
+                    handleScreenshotQuickPaste(pickedClip)
+                }
+            }
+            if (KeyboardPermissionHelper.hasAudioPermission(this)) {
                 if (!latestVoiceState.isVisualizerActive) {
                     voiceBar?.setOnClickListener(null)
                     voiceBar?.visibility = View.GONE
@@ -1265,18 +1290,13 @@ class RgbKeyboardService : InputMethodService() {
         styleTopToolbar(topBar)
         styleBrandSignatureBadge(tvBrandSignature)
         keyboardView?.resumeAnimations()
-        if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
-            getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-                .apply()
-            if (!latestVoiceState.isVisualizerActive) {
-                voiceBar?.setOnClickListener(null)
-                voiceBar?.visibility = View.GONE
-            }
-            if (activeOverlay == OverlayMode.SETTINGS) {
-                imeKeyboardSettingsController?.render(currentSettings)
-            }
+        clipboardManager.startScreenshotObserver()
+        if (KeyboardPermissionHelper.hasAudioPermission(this) && !latestVoiceState.isVisualizerActive) {
+            voiceBar?.setOnClickListener(null)
+            voiceBar?.visibility = View.GONE
+        }
+        if (activeOverlay == OverlayMode.SETTINGS) {
+            imeKeyboardSettingsController?.render(currentSettings)
         }
         if (RgbStickerGenerator.consumeCustomStickerJustAdded(applicationContext)) {
             stickerOpenedFromToolbar = true
@@ -1293,6 +1313,7 @@ class RgbKeyboardService : InputMethodService() {
     override fun onWindowHidden() {
         super.onWindowHidden()
         isTypingWindowVisible = false
+        clipboardManager.stopScreenshotObserver()
         isStickerSearchTypingMode = false
         stickerSearchTypingBar?.visibility = View.GONE
         isEmojiSearchTypingMode = false
@@ -1342,6 +1363,7 @@ class RgbKeyboardService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         isTypingWindowVisible = false
+        clipboardManager.stopScreenshotObserver()
         isStickerSearchTypingMode = false
         stickerSearchTypingBar?.visibility = View.GONE
         isEmojiSearchTypingMode = false
@@ -1389,6 +1411,11 @@ class RgbKeyboardService : InputMethodService() {
 
     override fun onDestroy() {
         super.onDestroy()
+        runCatching {
+            if (::clipboardManager.isInitialized) {
+                clipboardManager.stopScreenshotObserver()
+            }
+        }
         stopStickerPulseAnimation()
         stickerCardViews.clear()
         isEmojiBackspaceRepeating = false
@@ -1434,6 +1461,8 @@ class RgbKeyboardService : InputMethodService() {
         clipboardPanel = null
         clipboardContainer = null
         tvClipboardEmpty = null
+        tvClipboardAutoShotHint = null
+        btnClipboardPickImage = null
         aiHubPanel = null
         tvAiTopicBox = null
         btnAiGenerate = null
@@ -1490,7 +1519,9 @@ class RgbKeyboardService : InputMethodService() {
         smartClipThumbContainer = null
         ivSmartClipIcon = null
         tvSmartClipFallbackBadge = null
+        ivSmartClipTypeIcon = null
         tvSmartClipLabel = null
+        btnSmartClipClose = null
         cursorZoomLoupe = null
     }
 
@@ -1571,6 +1602,10 @@ class RgbKeyboardService : InputMethodService() {
         stickerSearchTypingBar?.visibility = if (isStickerSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
         emojiSearchTypingBar?.visibility = if (isEmojiSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
         clipboardPanel?.visibility = if (mode == OverlayMode.CLIPBOARD) View.VISIBLE else View.GONE
+        if (mode == OverlayMode.CLIPBOARD) {
+            clipboardManager.refreshScreenshotPermissionStatus()
+            renderClipboardSnippets(clipboardManager.clips.value)
+        }
         emojiPanel?.visibility = if (mode == OverlayMode.EMOJI) View.VISIBLE else View.GONE
         stickerPanel?.visibility = if (mode == OverlayMode.STICKER_SELECTOR) View.VISIBLE else View.GONE
         aiHubPanel?.visibility = if (mode == OverlayMode.AI_HUB) View.VISIBLE else View.GONE
@@ -2099,7 +2134,7 @@ class RgbKeyboardService : InputMethodService() {
         FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
             dismissOneTimeClipChips()
             syncVipVisualsQuietly()
-            if (FullAndFinalVoiceAndKeyboardEngine.hasAudioPermission(this)) {
+            if (KeyboardPermissionHelper.hasAudioPermission(this)) {
                 val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
                 voiceBar?.setOnClickListener(null)
                 voiceBar?.visibility = View.GONE
@@ -2109,10 +2144,7 @@ class RgbKeyboardService : InputMethodService() {
                     voiceController.startListening(activeLocale, lockedContinuous = lockedContinuous)
                 }
             } else {
-                voiceBar?.visibility = View.VISIBLE
-                tvVoiceStatus?.text = getString(R.string.voice_permission_needed)
-                tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-                launchAudioPermissionRequest()
+                showMissingAudioPermissionBanner()
             }
         }
     }
@@ -2148,9 +2180,14 @@ class RgbKeyboardService : InputMethodService() {
                     withSafeInputConnection { it.finishComposingText() }
                     hasActiveVoiceComposing = false
                 }
-                voiceBar?.visibility = View.VISIBLE
-                tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-                tvVoiceStatus?.text = state.errorMessage
+                if (!KeyboardPermissionHelper.hasAudioPermission(this)) {
+                    showMissingAudioPermissionBanner()
+                } else {
+                    voiceBar?.setOnClickListener(null)
+                    voiceBar?.visibility = View.VISIBLE
+                    tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
+                    tvVoiceStatus?.text = state.errorMessage
+                }
             }
             else -> {
                 if (hasActiveVoiceComposing) {
@@ -2164,31 +2201,72 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     /**
-     * Checks live RECORD_AUDIO permission first; if not yet granted and not previously prompted,
-     * launches PermissionRequestActivity once. If previously denied, lets the user tap voiceBar
-     * to open App Settings directly so they are never stuck after switching from Gboard.
+     * Checks live RECORD_AUDIO permission first. Never launches runtime permission dialogs directly
+     * from InputMethodService; instead displays an inline banner inside the keyboard allowing the
+     * user to open the foreground app Activity (MainActivity) or App Settings if permanently denied.
      */
-    private fun launchAudioPermissionRequest() {
-        if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
-            getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-                .apply()
+    private fun showMissingAudioPermissionBanner() {
+        if (KeyboardPermissionHelper.hasAudioPermission(this)) {
             voiceBar?.setOnClickListener(null)
             voiceBar?.visibility = View.GONE
             return
         }
-        val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-        if (permPrefs.getBoolean(KEY_MIC_PERMANENTLY_DENIED, false)) {
-            voiceBar?.visibility = View.VISIBLE
-            tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-            tvVoiceStatus?.text = "🎙️ মাইক পারমিশন দিন (এখানে ট্যাপ করে Settings খুলুন)"
+        voiceBar?.visibility = View.VISIBLE
+        tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
+        if (KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+            tvVoiceStatus?.text = getString(R.string.voice_permission_tap_settings)
             voiceBar?.setOnClickListener {
-                FullAndFinalKeyboardEngine.openAppDetailsSettings(this)
+                KeyboardPermissionHelper.openAppSettings(this)
+            }
+        } else {
+            tvVoiceStatus?.text = getString(R.string.voice_permission_tap_grant)
+            voiceBar?.setOnClickListener {
+                openForegroundMicPermissionActivity()
+            }
+        }
+    }
+
+    private fun launchAudioPermissionRequest() {
+        if (KeyboardPermissionHelper.hasAudioPermission(this)) {
+            voiceBar?.setOnClickListener(null)
+            voiceBar?.visibility = View.GONE
+            return
+        }
+        if (KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+            KeyboardPermissionHelper.openAppSettings(this)
+        } else {
+            openForegroundMicPermissionActivity()
+        }
+    }
+
+    private fun openForegroundMicPermissionActivity() {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(MainActivity.EXTRA_REQUEST_AUDIO_PERMISSION, true)
+        }
+        runCatching { startActivity(intent) }
+    }
+
+    private fun handleRequestScreenshotPermission() {
+        if (KeyboardPermissionHelper.hasScreenshotDetectionPermission(this)) {
+            if (activeOverlay == OverlayMode.SETTINGS) {
+                imeKeyboardSettingsController?.render(currentSettings)
             }
             return
         }
-        val intent = Intent(this, PermissionRequestActivity::class.java).apply {
+        if (KeyboardPermissionHelper.isStoragePermanentlyDenied(this)) {
+            KeyboardPermissionHelper.openAppSettings(this)
+        } else {
+            val intent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                putExtra(MainActivity.EXTRA_REQUEST_SCREENSHOT_PERMISSION, true)
+            }
+            runCatching { startActivity(intent) }
+        }
+    }
+
+    private fun launchManualImagePicker() {
+        val intent = Intent(this, ManualImagePickerActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         }
         runCatching { startActivity(intent) }
@@ -2223,9 +2301,7 @@ class RgbKeyboardService : InputMethodService() {
             ""
         }
         val freshCopiedAtMs = clipboardManager.freshTextClipTimestampMs.value
-        val activeScreenshot = clipboardManager.latestScreenshotClip.value?.takeIf {
-            (System.currentTimeMillis() - it.timestampMs) <= ClipboardHistoryManager.SCREENSHOT_FRESH_WINDOW_MS
-        }
+        val activeScreenshot = clipboardManager.latestScreenshotClip.value
 
         suggestionJob?.cancel()
         suggestionJob = serviceScope.launch(Dispatchers.Default) {
@@ -2558,11 +2634,11 @@ class RgbKeyboardService : InputMethodService() {
         } else {
             emptyArray()
         }
-        val acceptsImage = mimeTypes.any { mime ->
-            ClipDescription.compareMimeTypes(mime, clip.mimeType) ||
-                ClipDescription.compareMimeTypes(mime, "image/png") ||
-                ClipDescription.compareMimeTypes(mime, "image/jpeg") ||
-                ClipDescription.compareMimeTypes(mime, "image/*")
+        val resolvedMime = clip.mimeType.ifBlank { "image/png" }
+        val acceptsImage = mimeTypes.any { acceptedMime ->
+            ClipDescription.compareMimeTypes(resolvedMime, acceptedMime) ||
+                ClipDescription.compareMimeTypes(acceptedMime, resolvedMime) ||
+                ClipDescription.compareMimeTypes(acceptedMime, "image/*")
         }
 
         var committedDirectly = false
@@ -2577,7 +2653,7 @@ class RgbKeyboardService : InputMethodService() {
                     )
                 }
             }
-            val description = ClipDescription("Screenshot", arrayOf(clip.mimeType))
+            val description = ClipDescription("Screenshot", arrayOf(resolvedMime))
             val contentInfo = InputContentInfoCompat(clip.uri, description, null)
             val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N_MR1) {
                 InputConnectionCompat.INPUT_CONTENT_GRANT_READ_URI_PERMISSION
@@ -2592,17 +2668,17 @@ class RgbKeyboardService : InputMethodService() {
         if (!committedDirectly) {
             runCatching {
                 val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                    type = clip.mimeType
+                    type = resolvedMime
                     putExtra(Intent.EXTRA_STREAM, clip.uri)
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(shareIntent, "Paste Screenshot").apply {
+                val chooser = Intent.createChooser(shareIntent, "Share Screenshot").apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 startActivity(chooser)
             }
         }
-        clipboardManager.dismissScreenshotClip()
+        clipboardManager.markScreenshotInserted(clip.uri)
         refreshSuggestions(immediate = true)
     }
 
@@ -4272,6 +4348,15 @@ class RgbKeyboardService : InputMethodService() {
     private fun renderClipboardSnippets(snippets: List<String>) {
         val container = clipboardContainer ?: return
         val emptyView = tvClipboardEmpty
+        val autoShotDisabled = !clipboardManager.isScreenshotAutoDetectionEnabled.value
+        tvClipboardAutoShotHint?.apply {
+            visibility = if (autoShotDisabled) View.VISIBLE else View.GONE
+            background = GradientDrawable().apply {
+                setColor(Color.parseColor("#111B33"))
+                cornerRadius = 8f * resources.displayMetrics.density
+                setStroke((1f * resources.displayMetrics.density).toInt().coerceAtLeast(1), Color.parseColor("#4400E5FF"))
+            }
+        }
         container.removeAllViews()
 
         if (snippets.isEmpty()) {
@@ -4394,13 +4479,12 @@ class RgbKeyboardService : InputMethodService() {
     private fun styleSmartClipPopupViews() {
         val density = resources.displayMetrics.density
         val pillRadiusPx = 999f * density
-        val strokePx = (1.5f * density).toInt().coerceAtLeast(1)
+        val strokePx = (1.4f * density).toInt().coerceAtLeast(1)
         val glowRing = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
                 Color.parseColor("#00E5FF"),
                 Color.parseColor("#7C3AED"),
-                Color.parseColor("#2B2D33"),
                 Color.parseColor("#F41E9C"),
                 Color.parseColor("#F5C84C")
             )
@@ -4410,9 +4494,9 @@ class RgbKeyboardService : InputMethodService() {
         val innerFill = GradientDrawable(
             GradientDrawable.Orientation.LEFT_RIGHT,
             intArrayOf(
-                Color.parseColor("#1A2438"),
-                Color.parseColor("#2D2E33"),
-                Color.parseColor("#2B1B36")
+                Color.parseColor("#EB0F172A"),
+                Color.parseColor("#EB1B1E2E"),
+                Color.parseColor("#EB221433")
             )
         ).apply {
             cornerRadius = (pillRadiusPx - strokePx).coerceAtLeast(1f)
@@ -4425,9 +4509,14 @@ class RgbKeyboardService : InputMethodService() {
             background = GradientDrawable().apply {
                 setColor(Color.parseColor("#111318"))
                 cornerRadius = 7f * density
-                setStroke((0.8f * density).toInt().coerceAtLeast(1), Color.parseColor("#44FFFFFF"))
+                setStroke((0.8f * density).toInt().coerceAtLeast(1), Color.parseColor("#55FFFFFF"))
             }
             clipToOutline = true
+        }
+
+        btnSmartClipClose?.background = GradientDrawable().apply {
+            setColor(Color.parseColor("#33FFFFFF"))
+            cornerRadius = 999f * density
         }
     }
 
@@ -4464,8 +4553,7 @@ class RgbKeyboardService : InputMethodService() {
             return
         }
         val canShowOnce = if (candidate.isScreenshot) {
-            !FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(this, candidate.screenshotUri) &&
-                FinalProductionKeyboardSuite.shouldShowScreenshotSuggestionOnce(this, candidate.screenshotUri)
+            !FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(this, candidate.screenshotUri)
         } else {
             !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(this, candidate.copiedText) &&
                 !FullAndFinalVoiceAndKeyboardEngine.isClipboardDismissedOrShown(this, candidate.copiedText) &&
@@ -4477,13 +4565,6 @@ class RgbKeyboardService : InputMethodService() {
             return
         }
         if (candidate.isScreenshot) {
-            FullAndFinalKeyboardEngine.triggerScreenshotPopupOnce(
-                context = this,
-                screenshotId = candidate.screenshotUri,
-                autoHideSeconds = 5L,
-                onShowPopup = {},
-                onHidePopup = {}
-            )
             FullAndFinalVoiceAndKeyboardEngine.showScreenshotPopupOnce(this, candidate.screenshotUri) {}
         } else {
             FullAndFinalKeyboardEngine.markClipboardTextConsumed(this, candidate.copiedText)
@@ -4493,6 +4574,8 @@ class RgbKeyboardService : InputMethodService() {
 
         val density = resources.displayMetrics.density
         if (candidate.isScreenshot) {
+            ivSmartClipTypeIcon?.visibility = View.VISIBLE
+            ivSmartClipTypeIcon?.setImageResource(R.drawable.ic_kb_image)
             tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
             val cached = if (screenshotThumbCacheUri == candidate.screenshotUri) {
                 screenshotThumbCacheBitmap?.takeIf { !it.isRecycled }
@@ -4543,6 +4626,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
         } else {
+            ivSmartClipTypeIcon?.visibility = View.GONE
             tvSmartClipFallbackBadge?.visibility = View.GONE
             val padPx = (6 * density).toInt()
             ivSmartClipIcon?.apply {
@@ -5526,8 +5610,6 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     companion object {
-        private const val PREFS_PERMISSIONS = "rakib_permissions_prefs"
-        private const val KEY_MIC_PERMANENTLY_DENIED = "mic_permanently_denied"
         private const val VOICE_LOCK_HOLD_MS = 600L
         private const val VIP_SYNC_INTERVAL_MS = 30_000L
         private const val BACKSPACE_INITIAL_DELAY_MS = 300L

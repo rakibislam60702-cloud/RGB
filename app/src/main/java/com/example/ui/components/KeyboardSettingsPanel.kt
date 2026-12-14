@@ -1,7 +1,6 @@
 package com.example.ui.components
 
 import android.Manifest
-import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -43,6 +42,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -62,9 +62,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.R
+import com.example.auth.findActivity
 import com.example.emoji.EmojiUsageState
+import com.example.permissions.KeyboardPermissionHelper
 import com.example.engine.OnlineVoiceTypingController
 import com.example.model.EmojiSkinTone
 import com.example.model.ImeStatus
@@ -124,16 +128,51 @@ fun KeyboardSettingsPanel(
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     var micGranted by remember {
-        mutableStateOf(
-            ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) ==
-                PackageManager.PERMISSION_GRANTED
-        )
+        mutableStateOf(KeyboardPermissionHelper.hasAudioPermission(context))
     }
+    var micPermanentlyDenied by remember {
+        mutableStateOf(KeyboardPermissionHelper.isMicPermanentlyDenied(context))
+    }
+    var screenshotAccess by remember {
+        mutableStateOf(KeyboardPermissionHelper.getScreenshotPermissionAccess(context))
+    }
+    var storagePermanentlyDenied by remember {
+        mutableStateOf(KeyboardPermissionHelper.isStoragePermanentlyDenied(context))
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                micGranted = KeyboardPermissionHelper.hasAudioPermission(context)
+                micPermanentlyDenied = KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+                screenshotAccess = KeyboardPermissionHelper.getScreenshotPermissionAccess(context)
+                storagePermanentlyDenied = KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        micGranted = granted
+        context.findActivity()?.let { act ->
+            KeyboardPermissionHelper.recordAudioPermissionResult(act, granted)
+        }
+        micGranted = KeyboardPermissionHelper.hasAudioPermission(context)
+        micPermanentlyDenied = KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+    }
+
+    val storagePermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        context.findActivity()?.let { act ->
+            KeyboardPermissionHelper.recordStoragePermissionResult(act, results)
+        }
+        screenshotAccess = KeyboardPermissionHelper.getScreenshotPermissionAccess(context)
+        storagePermanentlyDenied = KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
     }
     var confirmResetOpen by remember { mutableStateOf(false) }
     var resetCompletedBadge by remember { mutableStateOf(false) }
@@ -557,14 +596,58 @@ fun KeyboardSettingsPanel(
                     )
                 }
                 SettingsActionButton(
-                    label = if (micGranted) "Microphone Permission: Granted ✓" else "Grant Microphone Permission →",
+                    label = when {
+                        micGranted -> "Microphone Permission: Granted ✓"
+                        micPermanentlyDenied -> "Microphone Denied — Open App Settings →"
+                        else -> "Grant Microphone Permission →"
+                    },
                     onClick = {
                         onFeedback(true)
                         if (!micGranted) {
-                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            if (micPermanentlyDenied) {
+                                KeyboardPermissionHelper.openAppSettings(context)
+                            } else {
+                                KeyboardPermissionHelper.markAudioPromptStarted(context)
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            }
                         }
                     },
                     testTag = "kb_set_mic_perm"
+                )
+                SettingsActionButton(
+                    label = when (screenshotAccess) {
+                        KeyboardPermissionHelper.ScreenshotPermissionAccess.FULL_AUTO_DETECTION ->
+                            "Auto Screenshot Detection: Active ✓"
+                        KeyboardPermissionHelper.ScreenshotPermissionAccess.PARTIAL_USER_SELECTED ->
+                            "Screenshot Access: Partial · Allow All or Pick Image →"
+                        KeyboardPermissionHelper.ScreenshotPermissionAccess.DENIED ->
+                            if (storagePermanentlyDenied) {
+                                "Screenshot Detection Off — Open App Settings →"
+                            } else {
+                                "Enable Auto Screenshot Detection →"
+                            }
+                    },
+                    onClick = {
+                        onFeedback(true)
+                        when (screenshotAccess) {
+                            KeyboardPermissionHelper.ScreenshotPermissionAccess.FULL_AUTO_DETECTION -> Unit
+                            KeyboardPermissionHelper.ScreenshotPermissionAccess.PARTIAL_USER_SELECTED -> {
+                                storagePermissionLauncher.launch(
+                                    KeyboardPermissionHelper.requiredScreenshotPermissionsForApi()
+                                )
+                            }
+                            KeyboardPermissionHelper.ScreenshotPermissionAccess.DENIED -> {
+                                if (storagePermanentlyDenied) {
+                                    KeyboardPermissionHelper.openAppSettings(context)
+                                } else {
+                                    storagePermissionLauncher.launch(
+                                        KeyboardPermissionHelper.requiredScreenshotPermissionsForApi()
+                                    )
+                                }
+                            }
+                        }
+                    },
+                    testTag = "kb_set_screenshot_perm"
                 )
                 SettingsActionButton(
                     label = if (clearedClipBadge) "Clipboard History Cleared ✓" else "Clear Clipboard History ($clipboardCount clips)",

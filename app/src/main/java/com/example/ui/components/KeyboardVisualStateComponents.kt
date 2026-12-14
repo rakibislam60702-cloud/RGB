@@ -41,8 +41,10 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardReturn
 import androidx.compose.material.icons.outlined.SentimentSatisfied
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -1043,22 +1045,21 @@ fun FinalSmartClipboardAndScreenshotPopup(
             val isScreenshot = currentPopup.isScreenshot
             Row(
                 modifier = Modifier
-                    .widthIn(min = 120.dp, max = 265.dp)
+                    .widthIn(min = 136.dp, max = 278.dp)
                     .height(40.dp)
                     .shadow(10.dp, CircleShape)
                     .clip(CircleShape)
                     .background(
                         Brush.horizontalGradient(
-                            listOf(Color(0xFF1A2438), Color(0xFF2D2E33), Color(0xFF2B1B36))
+                            listOf(Color(0xEB0F172A), Color(0xEB1B1E2E), Color(0xEB221433))
                         )
                     )
                     .border(
-                        width = 1.5.dp,
+                        width = 1.4.dp,
                         brush = Brush.horizontalGradient(
                             listOf(
                                 Color(0xFF00E5FF),
                                 Color(0xFF7C3AED),
-                                Color(0xFF2B2D33),
                                 Color(0xFFF41E9C),
                                 Color(0xFFF5C84C)
                             )
@@ -1074,10 +1075,10 @@ fun FinalSmartClipboardAndScreenshotPopup(
                             onPasteText(currentPopup.copiedText)
                         }
                     }
-                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                    .padding(start = 8.dp, end = 6.dp, top = 5.dp, bottom = 5.dp)
                     .testTag(if (isScreenshot) "smart_screenshot_pill_popup" else "smart_clipboard_pill_popup"),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 if (isScreenshot) {
                     val thumb = screenshotThumb
@@ -1110,10 +1111,16 @@ fun FinalSmartClipboardAndScreenshotPopup(
                             )
                         }
                     }
+                    Icon(
+                        imageVector = Icons.Rounded.Image,
+                        contentDescription = null,
+                        tint = Color(0xFF00E5FF),
+                        modifier = Modifier.size(15.dp)
+                    )
                     Text(
                         text = if (isBanglaOrBanglish) "ছবি" else "Screenshot",
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false
@@ -1136,11 +1143,31 @@ fun FinalSmartClipboardAndScreenshotPopup(
                     Text(
                         text = currentPopup.copiedText,
                         color = Color.White,
-                        fontSize = 13.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         softWrap = false,
-                        overflow = TextOverflow.Ellipsis
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .clickable {
+                            visibleCandidate = null
+                            onDismissPopup(currentPopup)
+                        }
+                        .testTag("smart_clip_dismiss_button"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.cd_dismiss_preview),
+                        tint = Color(0xFFD5E3F7),
+                        modifier = Modifier.size(14.dp)
                     )
                 }
             }

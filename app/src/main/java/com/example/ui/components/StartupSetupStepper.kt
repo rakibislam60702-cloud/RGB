@@ -119,6 +119,14 @@ fun StartupSetupStepper(
             .putBoolean("mic_permission_prompted_once", true)
             .putBoolean("mic_activity_prompted_once", true)
             .apply()
+        if (results.containsKey(Manifest.permission.RECORD_AUDIO)) {
+            (context as? android.app.Activity)?.let { act ->
+                com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(
+                    act,
+                    results[Manifest.permission.RECORD_AUDIO] == true
+                )
+            }
+        }
         permissionsGranted = results.values.all { it } || checkPermissionsGranted()
     }
 

@@ -4,24 +4,8 @@
     android:supportsSwitchingToNextInputMethod="true">
     <subtype
         android:icon="@mipmap/ic_launcher"
-        android:imeSubtypeLocale="en_US"
+        android:imeSubtypeLocale=""
         android:imeSubtypeMode="keyboard"
         android:isAsciiCapable="true"
-        android:label="@string/subtype_en_us" />
-    <subtype
-        android:imeSubtypeLocale="bn_BD"
-        android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_bn_bd" />
-    <subtype
-        android:imeSubtypeLocale="hi_IN"
-        android:imeSubtypeMode="keyboard"
-        android:label="@string/subtype_hi_in" />
-    <subtype
-        android:imeSubtypeLocale="ar_SA"
-        android:imeSubtypeMode="keyboard"
-        android:label="العربية (Arabic)" />
-    <subtype
-        android:imeSubtypeLocale="ur_PK"
-        android:imeSubtypeMode="keyboard"
-        android:label="اردو (Urdu)" />
+        android:label="@string/subtype_default_keyboard" />
 </input-method>

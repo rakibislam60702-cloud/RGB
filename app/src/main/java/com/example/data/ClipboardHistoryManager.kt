@@ -2,19 +2,25 @@ package com.example.data
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentResolver
 import android.content.ContentUris
 import android.content.Context
 import android.database.ContentObserver
+import android.database.Cursor
 import android.net.Uri
+import android.os.Build
+import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
+import com.example.permissions.KeyboardPermissionHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class ScreenshotClip(
     val uri: Uri,
@@ -28,14 +34,18 @@ private data class StoredClipRecord(
 )
 
 /**
- * Manages real system clipboard history for both RgbKeyboardService and the Companion Studio.
+ * Manages real system clipboard history and lifecycle-safe MediaStore screenshot detection:
  * - Filters out internal app URLs / RTDB endpoints / UPI payment intents.
  * - Auto-deletes saved clipboard items older than 1 hour ([ONE_HOUR_MS]).
- * - Surfaces copy / screenshot quick-paste chips once until pasted or dismissed when typing begins.
+ * - Registers a MediaStore [ContentObserver] only while the keyboard is visible and storage
+ *   permission is granted, inspecting only the newest eligible screenshot row (never full gallery).
+ * - Preserves original MediaStore / Photo Picker URIs without duplicating or compressing images.
+ * - Keeps screenshot previews visible until the user starts typing, manually dismisses, or taps.
  */
 class ClipboardHistoryManager private constructor(context: Context) {
 
     private val appContext = context.applicationContext ?: context
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val clipboardManager = runCatching {
         appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
     }.getOrNull()
@@ -59,10 +69,37 @@ class ClipboardHistoryManager private constructor(context: Context) {
     private val _latestScreenshotClip = MutableStateFlow<ScreenshotClip?>(null)
     val latestScreenshotClip: StateFlow<ScreenshotClip?> = _latestScreenshotClip.asStateFlow()
 
+    private val _isScreenshotAutoDetectionEnabled = MutableStateFlow(
+        KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)
+    )
+    val isScreenshotAutoDetectionEnabled: StateFlow<Boolean> = _isScreenshotAutoDetectionEnabled.asStateFlow()
+
+    @Volatile
+    private var pendingManualPickedImage: ScreenshotClip? = null
+
     private var lastPastedTextSignature: String? = null
     private var lastDismissedTextSignature: String? = null
     private var lastObservedTextSignature: String? = null
-    private var lastDismissedScreenshotUri: String? = null
+    private var lastDismissedScreenshotUri: String? = runCatching {
+        prefs?.getString(KEY_LAST_HANDLED_SHOT_URI, null)
+    }.getOrNull()
+    private var lastDetectedMediaId: Long = -1L
+
+    private val isObserverRegistered = AtomicBoolean(false)
+
+    @Volatile
+    private var observerSessionStartedSec: Long = 0L
+
+    @Volatile
+    private var lastChangedUri: Uri? = null
+
+    private val pendingInspectRunnable = Runnable {
+        val targetUri = lastChangedUri
+        lastChangedUri = null
+        if (isObserverRegistered.get() && KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)) {
+            inspectNewestScreenshotOnly(targetUri)
+        }
+    }
 
     private val clipListener = ClipboardManager.OnPrimaryClipChangedListener {
         runCatching {
@@ -74,13 +111,21 @@ class ClipboardHistoryManager private constructor(context: Context) {
 
     private val mediaObserver: ContentObserver? by lazy {
         runCatching {
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
+            object : ContentObserver(mainHandler) {
                 override fun onChange(selfChange: Boolean, uri: Uri?) {
                     runCatching {
                         super.onChange(selfChange, uri)
-                        if (uri != null) {
-                            inspectPotentialScreenshotUri(uri)
+                        if (!isObserverRegistered.get()) return
+                        if (!KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)) {
+                            stopScreenshotObserver()
+                            return
                         }
+                        if (uri != null && uri.lastPathSegment?.toLongOrNull() != null) {
+                            lastChangedUri = uri
+                        }
+                        // Debounce slightly so Android MediaStore clears IS_PENDING=1 -> 0 before query
+                        mainHandler.removeCallbacks(pendingInspectRunnable)
+                        mainHandler.postDelayed(pendingInspectRunnable, MEDIA_SETTLE_DELAY_MS)
                     }
                 }
             }
@@ -88,7 +133,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
     }
 
     init {
-        Handler(Looper.getMainLooper()).post {
+        mainHandler.post {
             runCatching {
                 clipboardManager?.addPrimaryClipChangedListener(clipListener)
             }
@@ -97,6 +142,56 @@ class ClipboardHistoryManager private constructor(context: Context) {
                 captureCurrentPrimaryClip(fromClipChangedEvent = false, suppressInitialColdPopup = true)
             }
         }
+    }
+
+    /**
+     * Registers MediaStore ContentObserver when the keyboard becomes visible, ONLY if the
+     * version-appropriate image permission is granted. Otherwise disables auto-detection gracefully.
+     */
+    fun startScreenshotObserver() {
+        val hasPerm = KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)
+        _isScreenshotAutoDetectionEnabled.value = hasPerm
+        if (!hasPerm) {
+            stopScreenshotObserver()
+            return
+        }
+        val observer = mediaObserver ?: return
+        if (isObserverRegistered.compareAndSet(false, true)) {
+            observerSessionStartedSec = System.currentTimeMillis() / 1000L
+            runCatching {
+                appContext.contentResolver.registerContentObserver(
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
+                    true,
+                    observer
+                )
+            }.onFailure {
+                isObserverRegistered.set(false)
+            }
+        }
+    }
+
+    /**
+     * Unregisters MediaStore ContentObserver when the keyboard is hidden or destroyed.
+     */
+    fun stopScreenshotObserver() {
+        mainHandler.removeCallbacks(pendingInspectRunnable)
+        lastChangedUri = null
+        if (isObserverRegistered.compareAndSet(true, false)) {
+            mediaObserver?.let { observer ->
+                runCatching {
+                    appContext.contentResolver.unregisterContentObserver(observer)
+                }
+            }
+        }
+    }
+
+    fun refreshScreenshotPermissionStatus(): Boolean {
+        val granted = KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)
+        _isScreenshotAutoDetectionEnabled.value = granted
+        if (!granted) {
+            stopScreenshotObserver()
+        }
+        return granted
     }
 
     fun pruneExpiredClips(nowMs: Long = System.currentTimeMillis()) {
@@ -114,10 +209,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
                     _hasFreshTextClip.value = false
                 }
             }
-            val activeShot = _latestScreenshotClip.value
-            if (activeShot != null && (nowMs - activeShot.timestampMs) > SCREENSHOT_FRESH_WINDOW_MS) {
-                _latestScreenshotClip.value = null
-            }
+            // Note: never auto-remove an active screenshot preview while the keyboard is visible.
         }
     }
 
@@ -132,7 +224,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
             if (clipData.itemCount <= 0) return
             val item = clipData.getItemAt(0) ?: return
 
-            // Ignore rich/image URI clips so screenshot URIs never clutter the keyboard preview
+            // Ignore rich/image URI clips so screenshot URIs never clutter the text preview
             if (item.uri != null) return
 
             // Capture sanitized text clip and expose 1-tap auto-paste chip ONLY for newly copied text
@@ -141,7 +233,6 @@ class ClipboardHistoryManager private constructor(context: Context) {
                 val signature = text.take(MAX_CLIP_CHARS)
                 val persistedSeen = runCatching { prefs?.getString(KEY_LAST_SEEN_CLIP_SIG, null) }.getOrNull()
                 if (suppressInitialColdPopup || (!fromClipChangedEvent && persistedSeen == null)) {
-                    // Cold startup / first baseline scan: record pre-existing clipboard without showing an unwanted popup
                     lastObservedTextSignature = signature
                     runCatching {
                         prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, signature)?.apply()
@@ -181,7 +272,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         _hasFreshTextClip.value = false
     }
 
-    /** Dismisses the one-time clipboard quick-paste suggestion chip as soon as user types. */
+    /** Dismisses the one-time clipboard quick-paste suggestion chip as soon as user types or closes it. */
     fun dismissFreshTextClip() {
         val sig = lastObservedTextSignature ?: _clips.value.firstOrNull()
         if (!sig.isNullOrBlank()) {
@@ -196,25 +287,64 @@ class ClipboardHistoryManager private constructor(context: Context) {
     fun dismissScreenshotClip() {
         _latestScreenshotClip.value?.uri?.toString()?.let { uriStr ->
             lastDismissedScreenshotUri = uriStr
+            runCatching { prefs?.edit()?.putString(KEY_LAST_HANDLED_SHOT_URI, uriStr)?.apply() }
+            FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(appContext)
         }
         _latestScreenshotClip.value = null
     }
 
-    fun setScreenshotClipForTesting(uri: Uri, mimeType: String = "image/png") {
-        lastDismissedScreenshotUri = null
-        updateScreenshotClip(uri, mimeType, forceNew = true)
+    fun markScreenshotInserted(uri: Uri) {
+        val uriStr = uri.toString()
+        lastDismissedScreenshotUri = uriStr
+        runCatching { prefs?.edit()?.putString(KEY_LAST_HANDLED_SHOT_URI, uriStr)?.apply() }
+        _latestScreenshotClip.value = null
     }
 
-    private fun updateScreenshotClip(uri: Uri, mimeType: String, forceNew: Boolean = false) {
+    fun setManualPickedImageClip(uri: Uri, mimeType: String = "image/png") {
+        val clip = ScreenshotClip(
+            uri = uri,
+            timestampMs = System.currentTimeMillis(),
+            mimeType = mimeType.ifBlank { "image/png" }
+        )
+        pendingManualPickedImage = clip
+        lastDismissedScreenshotUri = null
+        _latestScreenshotClip.value = clip
+    }
+
+    fun consumePendingManualImageClip(): ScreenshotClip? {
+        val picked = pendingManualPickedImage
+        pendingManualPickedImage = null
+        return picked
+    }
+
+    fun setScreenshotClipForTesting(uri: Uri, mimeType: String = "image/png") {
+        lastDismissedScreenshotUri = null
+        lastDetectedMediaId = -1L
+        updateScreenshotClip(uri = uri, mimeType = mimeType, mediaId = -1L, forceNew = true)
+    }
+
+    private fun updateScreenshotClip(
+        uri: Uri,
+        mimeType: String,
+        mediaId: Long = -1L,
+        forceNew: Boolean = false
+    ) {
         val uriStr = uri.toString()
         if (!forceNew && uriStr == lastDismissedScreenshotUri) {
             return
         }
-        val current = _latestScreenshotClip.value
-        if (current != null && current.uri == uri &&
-            (System.currentTimeMillis() - current.timestampMs) < 5_000L
-        ) {
+        if (!forceNew && FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(appContext, uriStr)) {
             return
+        }
+        val current = _latestScreenshotClip.value
+        if (!forceNew && current != null && current.uri == uri) {
+            return
+        }
+        if (!forceNew && mediaId > 0L && mediaId == lastDetectedMediaId) {
+            return
+        }
+        if (mediaId > 0L) {
+            lastDetectedMediaId = mediaId
         }
         lastDismissedScreenshotUri = null
         _latestScreenshotClip.value = ScreenshotClip(
@@ -224,48 +354,130 @@ class ClipboardHistoryManager private constructor(context: Context) {
         )
     }
 
-    private fun inspectPotentialScreenshotUri(uri: Uri) {
+    /**
+     * Queries ONLY the single newest eligible screenshot from MediaStore (never the whole gallery).
+     */
+    private fun inspectNewestScreenshotOnly(candidateItemUri: Uri?) {
         ioExecutor?.execute {
             runCatching {
-                val projection = arrayOf(
-                    MediaStore.Images.Media._ID,
-                    MediaStore.Images.Media.DISPLAY_NAME,
-                    MediaStore.Images.Media.BUCKET_DISPLAY_NAME,
-                    MediaStore.Images.Media.MIME_TYPE,
-                    MediaStore.Images.Media.DATE_ADDED
-                )
-                appContext.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+                if (!KeyboardPermissionHelper.hasScreenshotDetectionPermission(appContext)) {
+                    return@runCatching
+                }
+                val columns = buildList {
+                    add(MediaStore.Images.Media._ID)
+                    add(MediaStore.Images.Media.DISPLAY_NAME)
+                    add(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
+                    add(MediaStore.Images.Media.MIME_TYPE)
+                    add(MediaStore.Images.Media.DATE_ADDED)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        add(MediaStore.Images.Media.RELATIVE_PATH)
+                        add(MediaStore.Images.Media.IS_PENDING)
+                    }
+                }.toTypedArray()
+
+                val minAddedSec = maxOf(
+                    (observerSessionStartedSec - 10L),
+                    (System.currentTimeMillis() / 1000L) - 90L
+                ).coerceAtLeast(0L)
+
+                val useSpecificUri = candidateItemUri != null &&
+                    candidateItemUri.lastPathSegment?.toLongOrNull() != null
+                val queryUri = if (useSpecificUri) {
+                    candidateItemUri!!
+                } else {
+                    MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                }
+
+                querySingleNewestRow(queryUri, columns, minAddedSec, useSpecificUri)?.use { cursor ->
                     if (!cursor.moveToFirst()) return@use
                     val idIdx = cursor.getColumnIndex(MediaStore.Images.Media._ID)
                     val nameIdx = cursor.getColumnIndex(MediaStore.Images.Media.DISPLAY_NAME)
                     val bucketIdx = cursor.getColumnIndex(MediaStore.Images.Media.BUCKET_DISPLAY_NAME)
                     val mimeIdx = cursor.getColumnIndex(MediaStore.Images.Media.MIME_TYPE)
                     val dateIdx = cursor.getColumnIndex(MediaStore.Images.Media.DATE_ADDED)
+                    val relIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Images.Media.RELATIVE_PATH)
+                    } else {
+                        -1
+                    }
+                    val pendingIdx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                        cursor.getColumnIndex(MediaStore.Images.Media.IS_PENDING)
+                    } else {
+                        -1
+                    }
 
+                    val isPending = if (pendingIdx >= 0) cursor.getInt(pendingIdx) == 1 else false
+                    if (isPending) return@use
+
+                    val mediaId = if (idIdx >= 0) cursor.getLong(idIdx) else -1L
                     val displayName = if (nameIdx >= 0) cursor.getString(nameIdx).orEmpty() else ""
                     val bucketName = if (bucketIdx >= 0) cursor.getString(bucketIdx).orEmpty() else ""
+                    val relativePath = if (relIdx >= 0) cursor.getString(relIdx).orEmpty() else ""
                     val mime = if (mimeIdx >= 0) cursor.getString(mimeIdx).orEmpty() else "image/png"
                     val dateAddedSec = if (dateIdx >= 0) cursor.getLong(dateIdx) else 0L
                     val nowSec = System.currentTimeMillis() / 1000L
 
-                    val isRecent = dateAddedSec == 0L || (nowSec - dateAddedSec) in -5..120
-                    val looksLikeScreenshot =
-                        displayName.contains("screenshot", ignoreCase = true) ||
-                            bucketName.contains("screenshot", ignoreCase = true)
-                    if (isRecent && looksLikeScreenshot) {
-                        val contentUri = if (idIdx >= 0) {
-                            val id = cursor.getLong(idIdx)
-                            ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+                    val isNewlyCapturedWhileVisible = dateAddedSec == 0L ||
+                        (dateAddedSec >= minAddedSec && (nowSec - dateAddedSec) in -5..120)
+                    val looksLikeScreenshot = isEligibleScreenshotMetadata(
+                        displayName = displayName,
+                        bucketName = bucketName,
+                        relativePath = relativePath,
+                        mimeType = mime
+                    )
+
+                    if (isNewlyCapturedWhileVisible && looksLikeScreenshot) {
+                        val contentUri = if (mediaId > 0L) {
+                            ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, mediaId)
                         } else {
-                            uri
+                            queryUri
                         }
                         updateScreenshotClip(
                             uri = contentUri,
-                            mimeType = mime.ifBlank { "image/png" }
+                            mimeType = mime.ifBlank { "image/png" },
+                            mediaId = mediaId
                         )
                     }
                 }
             }
+        }
+    }
+
+    private fun querySingleNewestRow(
+        queryUri: Uri,
+        projection: Array<String>,
+        minAddedSec: Long,
+        isSpecificItemUri: Boolean
+    ): Cursor? {
+        val selection = if (isSpecificItemUri) {
+            null
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.Images.Media.DATE_ADDED} >= ? AND ${MediaStore.Images.Media.IS_PENDING} = 0"
+        } else {
+            "${MediaStore.Images.Media.DATE_ADDED} >= ?"
+        }
+        val selectionArgs = if (isSpecificItemUri) null else arrayOf(minAddedSec.toString())
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val args = Bundle().apply {
+                if (selection != null) {
+                    putString(ContentResolver.QUERY_ARG_SQL_SELECTION, selection)
+                    putStringArray(ContentResolver.QUERY_ARG_SQL_SELECTION_ARGS, selectionArgs)
+                }
+                putStringArray(
+                    ContentResolver.QUERY_ARG_SORT_COLUMNS,
+                    arrayOf(MediaStore.Images.Media.DATE_ADDED, MediaStore.Images.Media._ID)
+                )
+                putInt(
+                    ContentResolver.QUERY_ARG_SORT_DIRECTION,
+                    ContentResolver.QUERY_SORT_DIRECTION_DESCENDING
+                )
+                putInt(ContentResolver.QUERY_ARG_LIMIT, 1)
+            }
+            appContext.contentResolver.query(queryUri, projection, args, null)
+        } else {
+            val sortOrder = "${MediaStore.Images.Media.DATE_ADDED} DESC, ${MediaStore.Images.Media._ID} DESC"
+            appContext.contentResolver.query(queryUri, projection, selection, selectionArgs, sortOrder)
         }
     }
 
@@ -277,7 +489,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         lastDismissedTextSignature = null
         lastObservedTextSignature = sig
         runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
-        FinalKeyboardAndAdsFix.safeCopyText(appContext, "Pro RGB Keyboard", cleaned)
+        FinalKeyboardAndAdsFix.safeCopyText(appContext, "AI Keyboard", cleaned)
         val ts = System.currentTimeMillis()
         addSnippetInternal(cleaned, ts)
         _freshTextClipTimestampMs.value = ts
@@ -296,6 +508,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         _clips.value = emptyList()
         _hasFreshTextClip.value = false
         _latestScreenshotClip.value = null
+        pendingManualPickedImage = null
         FullAndFinalKeyboardEngine.clearOldClipboardHistory(appContext)
         FullAndFinalVoiceAndKeyboardEngine.onTypingDismissPopups(appContext)
         persistRecords(emptyList())
@@ -373,10 +586,24 @@ class ClipboardHistoryManager private constructor(context: Context) {
         private const val PREFS_NAME = "pro_rgb_clipboard_history"
         private const val KEY_CLIPS = "clips_json"
         private const val KEY_LAST_SEEN_CLIP_SIG = "last_seen_system_clip_sig"
+        private const val KEY_LAST_HANDLED_SHOT_URI = "last_handled_shot_uri"
         private const val MAX_CLIPS = 20
         private const val MAX_CLIP_CHARS = 500
+        private const val MEDIA_SETTLE_DELAY_MS = 280L
         const val ONE_HOUR_MS = 3_600_000L
         const val SCREENSHOT_FRESH_WINDOW_MS = 180_000L
+
+        fun isEligibleScreenshotMetadata(
+            displayName: String,
+            bucketName: String,
+            relativePath: String,
+            mimeType: String
+        ): Boolean {
+            if (!mimeType.startsWith("image/", ignoreCase = true)) return false
+            return displayName.contains("screenshot", ignoreCase = true) ||
+                bucketName.contains("screenshot", ignoreCase = true) ||
+                relativePath.contains("screenshot", ignoreCase = true)
+        }
 
         fun isBlockedInternalClip(text: String): Boolean {
             val lower = text.lowercase()

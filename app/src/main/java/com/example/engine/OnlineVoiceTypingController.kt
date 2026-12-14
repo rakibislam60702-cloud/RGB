@@ -1,9 +1,7 @@
 package com.example.engine
 
-import android.Manifest
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFormat
 import android.media.AudioManager
@@ -14,8 +12,8 @@ import android.os.Looper
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
-import androidx.core.content.ContextCompat
 import com.example.model.LanguageCatalog
+import com.example.permissions.KeyboardPermissionHelper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -133,13 +131,12 @@ class OnlineVoiceTypingController(
     }
 
     fun hasAudioPermission(): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        return KeyboardPermissionHelper.hasAudioPermission(context)
     }
 
-    fun isAvailable(): Boolean = SpeechRecognizer.isRecognitionAvailable(context)
+    fun isAvailable(): Boolean = runCatching {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    }.getOrDefault(false)
 
     fun getCurrentLocale(): VoiceLocale = currentLocale
 
@@ -148,8 +145,13 @@ class OnlineVoiceTypingController(
     fun isContinuousLocked(): Boolean = isLockedContinuous
 
     fun startListening(locale: VoiceLocale, lockedContinuous: Boolean = false) {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { startListening(locale, lockedContinuous) }
+            return
+        }
         cancelLifecycleRunnables()
         if (!hasAudioPermission()) {
+            stopInternal()
             isLockedContinuous = false
             isListening = false
             currentAnimationState = MicAnimationState.MIC_OFF
@@ -326,14 +328,17 @@ class OnlineVoiceTypingController(
                 if (isLockedContinuous &&
                     error != SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS &&
                     error != SpeechRecognizer.ERROR_NETWORK &&
-                    error != SpeechRecognizer.ERROR_NETWORK_TIMEOUT
+                    error != SpeechRecognizer.ERROR_NETWORK_TIMEOUT &&
+                    hasAudioPermission()
                 ) {
+                    stopInternal()
                     scheduleContinuousRestart()
                     return
                 }
 
                 isListening = false
                 isLockedContinuous = false
+                stopInternal()
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                     SpeechRecognizer.ERROR_NETWORK,
@@ -477,6 +482,10 @@ class OnlineVoiceTypingController(
     }
 
     fun stopListening() {
+        if (Looper.myLooper() != Looper.getMainLooper()) {
+            mainHandler.post { stopListening() }
+            return
+        }
         isUserStopped = true
         isLockedContinuous = false
         lastEmittedPartial = ""

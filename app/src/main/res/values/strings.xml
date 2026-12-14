@@ -1,8 +1,7 @@
 <resources>
     <string name="app_name">AI Keyboard</string>
-    <string name="subtype_en_us">English (QWERTY)</string>
-    <string name="subtype_bn_bd">বাংলা (Bengali)</string>
-    <string name="subtype_hi_in">हिन्दी (Hindi)</string>
+    <string name="ime_service_name">AI Keyboard</string>
+    <string name="subtype_default_keyboard">Multilingual</string>
     <string name="quick_language_label">KEYBOARD LANGUAGE</string>
     <string name="label_default_language">Active Input Language</string>
     <string name="cd_switch_language">Switch keyboard language</string>
@@ -110,6 +109,11 @@
     <string name="clipboard_empty">Copied text snippets will appear here. Tap any clip to paste instantly.</string>
     <string name="clipboard_clear_all">Clear</string>
     <string name="clipboard_add_sample">Copy Playground</string>
+    <string name="clipboard_pick_image">Pick Image</string>
+    <string name="cd_clipboard_pick_image">Pick image from Photo Picker</string>
+    <string name="manual_image_pick_failed">Unable to open image picker</string>
+    <string name="clipboard_auto_shot_disabled_hint">Auto screenshot detection is off — tap here or Pick Image to insert a photo.</string>
+    <string name="cd_dismiss_preview">Dismiss preview</string>
 
     <!-- Download Languages Tab -->
     <string name="languages_header">Languages</string>
@@ -143,6 +147,8 @@
     <string name="voice_locked_continuous_bn">🔒 ভয়েস লক চালু • বন্ধ করতে মাইকে ট্যাপ করুন</string>
     <string name="voice_tap_to_speak">Tap mic to speak directly</string>
     <string name="voice_permission_needed">Microphone permission required for voice typing</string>
+    <string name="voice_permission_tap_grant">Mic permission needed — tap here to grant in AI Keyboard</string>
+    <string name="voice_permission_tap_settings">Mic permission denied — tap here to open App Settings</string>
     <string name="voice_error_retry">Could not hear clearly — tap mic to retry</string>
 
     <!-- Instant RGB Neon Text Stickers & Smart Suggestions -->

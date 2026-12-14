@@ -1,8 +1,6 @@
 package com.example.ime
 
-import android.Manifest
 import android.content.Context
-import android.content.pm.PackageManager
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -13,7 +11,6 @@ import android.view.inputmethod.InputMethodManager
 import android.widget.LinearLayout
 import android.widget.SeekBar
 import android.widget.TextView
-import androidx.core.content.ContextCompat
 import com.example.data.ClipboardHistoryManager
 import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.KeyboardPreferencesRepository
@@ -46,6 +43,7 @@ class ImeKeyboardSettingsController(
     private val onRequestThemeCustomizer: () -> Unit,
     private val onRequestLanguagesSetup: () -> Unit,
     private val onRequestMicPermission: () -> Unit,
+    private val onRequestScreenshotPermission: () -> Unit = {},
     private val onSelectLanguageImmediate: (String) -> Unit,
     private val onRefreshEmojiPanel: () -> Unit,
     private val onClosePanel: () -> Unit
@@ -284,20 +282,68 @@ class ImeKeyboardSettingsController(
 
         // 8. Privacy and Permissions
         addSectionCard("Privacy and Permissions") { card ->
-            val micGranted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
+            val micGranted = com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
+            val micPermanentlyDenied = !micGranted &&
+                com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
             addSubLabel(
                 card,
-                if (micGranted) "Microphone Permission: Granted ✓" else "Microphone Permission: Needed",
-                color = if (micGranted) Color.parseColor("#34D399") else cyanBright
+                when {
+                    micGranted -> "Microphone Permission: Granted ✓"
+                    micPermanentlyDenied -> "Microphone Permission: Denied (Open App Settings)"
+                    else -> "Microphone Permission: Needed for Voice Typing"
+                },
+                color = when {
+                    micGranted -> Color.parseColor("#34D399")
+                    micPermanentlyDenied -> Color.parseColor("#FFB300")
+                    else -> cyanBright
+                }
             )
             if (!micGranted) {
-                addActionRow(card, "Grant Microphone Permission →") {
+                addActionRow(
+                    card,
+                    if (micPermanentlyDenied) "Open App Settings for Microphone →" else "Grant Microphone Permission →"
+                ) {
                     onRequestMicPermission()
                 }
             }
+
+            val shotAccess = com.example.permissions.KeyboardPermissionHelper.getScreenshotPermissionAccess(context)
+            val shotPermanentlyDenied = shotAccess ==
+                com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.DENIED &&
+                com.example.permissions.KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
+            addSubLabel(
+                card,
+                when (shotAccess) {
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.FULL_AUTO_DETECTION ->
+                        "Screenshot Auto-Detection: Active ✓"
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.PARTIAL_USER_SELECTED ->
+                        "Screenshot Auto-Detection: Partial Access (Pick Image Ready)"
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.DENIED ->
+                        "Screenshot Auto-Detection: Off (Manual Pick Image Ready)"
+                },
+                color = when (shotAccess) {
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.FULL_AUTO_DETECTION ->
+                        Color.parseColor("#34D399")
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.PARTIAL_USER_SELECTED ->
+                        Color.parseColor("#FFB300")
+                    com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.DENIED ->
+                        textSoft
+                }
+            )
+            if (shotAccess != com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.FULL_AUTO_DETECTION) {
+                addActionRow(
+                    card,
+                    when {
+                        shotPermanentlyDenied -> "Open App Settings for Screenshots →"
+                        shotAccess == com.example.permissions.KeyboardPermissionHelper.ScreenshotPermissionAccess.PARTIAL_USER_SELECTED ->
+                            "Allow Full Screenshot Access →"
+                        else -> "Enable Auto Screenshot Detection →"
+                    }
+                ) {
+                    onRequestScreenshotPermission()
+                }
+            }
+
             val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
             val enabledList = runCatching { imm?.enabledInputMethodList.orEmpty() }.getOrDefault(emptyList())
             val isEnabled = enabledList.any { it.packageName == context.packageName }

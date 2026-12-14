@@ -243,13 +243,31 @@ class MainActivity : ComponentActivity() {
     private var openSettingsTrigger by mutableIntStateOf(0)
     private var openThemeCustomizerTrigger by mutableIntStateOf(0)
     private var requestAudioPermissionTrigger by mutableIntStateOf(0)
+    private var requestScreenshotPermissionTrigger by mutableIntStateOf(0)
+    private var showMicDeniedSettingsTrigger by mutableIntStateOf(0)
+    private var showScreenshotDeniedSettingsTrigger by mutableIntStateOf(0)
 
     // MainActivity extends ComponentActivity (does not host Fragments); transitive fragment 1.1.0 is unused.
     @SuppressLint("InvalidFragmentVersionForActivityResult")
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
-    ) { _ ->
-        // Permission result is automatically observed by RgbKeyboardService next time mic is tapped
+    ) { granted ->
+        com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(this, granted)
+        if (!granted && com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+            showMicDeniedSettingsTrigger++
+        }
+    }
+
+    @SuppressLint("InvalidFragmentVersionForActivityResult")
+    private val screenshotPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        com.example.permissions.KeyboardPermissionHelper.recordStoragePermissionResult(this, results)
+        if (!com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(this) &&
+            com.example.permissions.KeyboardPermissionHelper.isStoragePermanentlyDenied(this)
+        ) {
+            showScreenshotDeniedSettingsTrigger++
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -278,12 +296,17 @@ class MainActivity : ComponentActivity() {
                     openSettingsTrigger = openSettingsTrigger,
                     openThemeCustomizerTrigger = openThemeCustomizerTrigger,
                     requestAudioPermissionTrigger = requestAudioPermissionTrigger,
+                    requestScreenshotPermissionTrigger = requestScreenshotPermissionTrigger,
+                    showMicDeniedSettingsTrigger = showMicDeniedSettingsTrigger,
+                    showScreenshotDeniedSettingsTrigger = showScreenshotDeniedSettingsTrigger,
                     onRequestSystemAudioPermission = {
-                        getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                            .edit()
-                            .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                            .apply()
+                        com.example.permissions.KeyboardPermissionHelper.markAudioPromptStarted(this)
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                    },
+                    onRequestSystemScreenshotPermission = {
+                        screenshotPermissionLauncher.launch(
+                            com.example.permissions.KeyboardPermissionHelper.requiredScreenshotPermissionsForApi()
+                        )
                     }
                 )
             }
@@ -307,12 +330,22 @@ class MainActivity : ComponentActivity() {
         runCatching {
             if (intent?.getBooleanExtra(EXTRA_REQUEST_AUDIO_PERMISSION, false) == true) {
                 intent.removeExtra(EXTRA_REQUEST_AUDIO_PERMISSION)
-                val granted = ContextCompat.checkSelfPermission(
-                    this,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
-                if (!granted) {
-                    requestAudioPermissionTrigger++
+                if (!com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(this)) {
+                    if (com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+                        showMicDeniedSettingsTrigger++
+                    } else {
+                        requestAudioPermissionTrigger++
+                    }
+                }
+            }
+            if (intent?.getBooleanExtra(EXTRA_REQUEST_SCREENSHOT_PERMISSION, false) == true) {
+                intent.removeExtra(EXTRA_REQUEST_SCREENSHOT_PERMISSION)
+                if (!com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(this)) {
+                    if (com.example.permissions.KeyboardPermissionHelper.isStoragePermanentlyDenied(this)) {
+                        showScreenshotDeniedSettingsTrigger++
+                    } else {
+                        requestScreenshotPermissionTrigger++
+                    }
                 }
             }
             if (intent?.getBooleanExtra(EXTRA_OPEN_UNLOCK_SCREEN, false) == true) {
@@ -332,11 +365,10 @@ class MainActivity : ComponentActivity() {
 
     companion object {
         const val EXTRA_REQUEST_AUDIO_PERMISSION = "extra_request_audio_permission"
+        const val EXTRA_REQUEST_SCREENSHOT_PERMISSION = "extra_request_screenshot_permission"
         const val EXTRA_OPEN_UNLOCK_SCREEN = "extra_open_unlock_screen"
         const val EXTRA_OPEN_KEYBOARD_SETTINGS = "extra_open_keyboard_settings"
         const val EXTRA_OPEN_THEME_CUSTOMIZER = "extra_open_theme_customizer"
-        private const val PREFS_PERMISSIONS = "rakib_permissions_prefs"
-        private const val KEY_MIC_PROMPTED_ONCE = "mic_permission_prompted_once"
     }
 }
 
@@ -347,7 +379,11 @@ fun ProRgbKeyboardApp(
     openSettingsTrigger: Int = 0,
     openThemeCustomizerTrigger: Int = 0,
     requestAudioPermissionTrigger: Int = 0,
+    requestScreenshotPermissionTrigger: Int = 0,
+    showMicDeniedSettingsTrigger: Int = 0,
+    showScreenshotDeniedSettingsTrigger: Int = 0,
     onRequestSystemAudioPermission: () -> Unit = {},
+    onRequestSystemScreenshotPermission: () -> Unit = {},
     authViewModel: AuthViewModel = viewModel(),
     studioViewModel: StudioViewModel = viewModel()
 ) {
@@ -392,7 +428,11 @@ fun ProRgbKeyboardApp(
                 openSettingsTrigger = openSettingsTrigger,
                 openThemeCustomizerTrigger = openThemeCustomizerTrigger,
                 requestAudioPermissionTrigger = requestAudioPermissionTrigger,
+                requestScreenshotPermissionTrigger = requestScreenshotPermissionTrigger,
+                showMicDeniedSettingsTrigger = showMicDeniedSettingsTrigger,
+                showScreenshotDeniedSettingsTrigger = showScreenshotDeniedSettingsTrigger,
                 onRequestSystemAudioPermission = onRequestSystemAudioPermission,
+                onRequestSystemScreenshotPermission = onRequestSystemScreenshotPermission,
                 viewModel = studioViewModel
             )
         }
@@ -411,7 +451,11 @@ private fun AuthenticatedStudioContent(
     openSettingsTrigger: Int,
     openThemeCustomizerTrigger: Int,
     requestAudioPermissionTrigger: Int,
+    requestScreenshotPermissionTrigger: Int,
+    showMicDeniedSettingsTrigger: Int,
+    showScreenshotDeniedSettingsTrigger: Int,
     onRequestSystemAudioPermission: () -> Unit,
+    onRequestSystemScreenshotPermission: () -> Unit,
     viewModel: StudioViewModel
 ) {
     val context = LocalContext.current
@@ -468,6 +512,9 @@ private fun AuthenticatedStudioContent(
     var showVipUnlockModal by rememberSaveable { mutableStateOf(false) }
     var showVipRequiredDialog by rememberSaveable { mutableStateOf(false) }
     var showMicPermissionDialog by rememberSaveable { mutableStateOf(false) }
+    var micPermissionRequiresSettings by rememberSaveable { mutableStateOf(false) }
+    var showScreenshotPermissionDialog by rememberSaveable { mutableStateOf(false) }
+    var screenshotPermissionRequiresSettings by rememberSaveable { mutableStateOf(false) }
 
     val claimAndApply: (String, SectionCategory, () -> Unit) -> Unit = remember(viewModel, context) {
         { itemId, category, onUnlocked ->
@@ -508,14 +555,40 @@ private fun AuthenticatedStudioContent(
     }
 
     LaunchedEffect(requestAudioPermissionTrigger) {
-        if (requestAudioPermissionTrigger > 0) {
-            val granted = ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-            if (!granted) {
-                showMicPermissionDialog = true
-            }
+        if (requestAudioPermissionTrigger > 0 &&
+            !com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
+        ) {
+            micPermissionRequiresSettings =
+                com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+            showMicPermissionDialog = true
+        }
+    }
+
+    LaunchedEffect(showMicDeniedSettingsTrigger) {
+        if (showMicDeniedSettingsTrigger > 0 &&
+            !com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
+        ) {
+            micPermissionRequiresSettings = true
+            showMicPermissionDialog = true
+        }
+    }
+
+    LaunchedEffect(requestScreenshotPermissionTrigger) {
+        if (requestScreenshotPermissionTrigger > 0 &&
+            !com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)
+        ) {
+            screenshotPermissionRequiresSettings =
+                com.example.permissions.KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
+            showScreenshotPermissionDialog = true
+        }
+    }
+
+    LaunchedEffect(showScreenshotDeniedSettingsTrigger) {
+        if (showScreenshotDeniedSettingsTrigger > 0 &&
+            !com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)
+        ) {
+            screenshotPermissionRequiresSettings = true
+            showScreenshotPermissionDialog = true
         }
     }
 
@@ -564,7 +637,7 @@ private fun AuthenticatedStudioContent(
         }
     }
 
-    // Automatically re-check Android IME enabled & default status, license, languages, and clipboard on resume
+    // Automatically re-check Android IME enabled & default status, license, languages, permissions, and clipboard on resume
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
@@ -572,6 +645,12 @@ private fun AuthenticatedStudioContent(
                 viewModel.syncDeviceInfoOnResume()
                 viewModel.refreshClipboard()
                 viewModel.refreshDownloadedLanguages()
+                if (com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)) {
+                    showMicPermissionDialog = false
+                }
+                if (com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)) {
+                    showScreenshotPermissionDialog = false
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1000,21 +1079,60 @@ private fun AuthenticatedStudioContent(
                 }
 
                 if (showMicPermissionDialog) {
+                    val useAppSettings = micPermissionRequiresSettings ||
+                        com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
                     RakibNeonPermissionDialog(
                         title = "Microphone Permission",
-                        description = "Please allow microphone permission to use voice input feature.",
+                        description = if (useAppSettings) {
+                            "Microphone permission was permanently denied. Open App Settings and enable Microphone to use voice typing."
+                        } else {
+                            "Please allow microphone permission to use voice input feature."
+                        },
                         isVipAccent = false,
-                        primaryButtonText = "Allow",
+                        primaryButtonText = if (useAppSettings) "Open App Settings" else "Allow",
                         secondaryButtonText = "Not Now",
                         primaryTestTag = "mic_dialog_allow_btn",
                         secondaryTestTag = "mic_dialog_not_now_btn",
                         dismissTestTag = "mic_dialog_close_btn",
                         onPrimaryClick = {
                             showMicPermissionDialog = false
-                            onRequestSystemAudioPermission()
+                            if (useAppSettings) {
+                                com.example.permissions.KeyboardPermissionHelper.openAppSettings(context)
+                            } else {
+                                onRequestSystemAudioPermission()
+                            }
                         },
                         onSecondaryClick = { showMicPermissionDialog = false },
                         onDismiss = { showMicPermissionDialog = false }
+                    )
+                }
+
+                if (showScreenshotPermissionDialog) {
+                    val useStorageSettings = screenshotPermissionRequiresSettings ||
+                        com.example.permissions.KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
+                    RakibNeonPermissionDialog(
+                        title = "Screenshot Auto-Detection",
+                        description = if (useStorageSettings) {
+                            "Photo access is disabled in Android settings. Open App Settings to enable Photos/Images for automatic screenshot previews, or use Pick Image anytime."
+                        } else {
+                            "Allow image access so AI Keyboard can show newly captured screenshots in the suggestion bar for 1-tap paste."
+                        },
+                        isVipAccent = false,
+                        primaryButtonText = if (useStorageSettings) "Open App Settings" else "Allow",
+                        secondaryButtonText = "Not Now",
+                        primaryTestTag = "screenshot_dialog_allow_btn",
+                        secondaryTestTag = "screenshot_dialog_not_now_btn",
+                        dismissTestTag = "screenshot_dialog_close_btn",
+                        onPrimaryClick = {
+                            showScreenshotPermissionDialog = false
+                            if (useStorageSettings) {
+                                com.example.permissions.KeyboardPermissionHelper.openAppSettings(context)
+                            } else {
+                                onRequestSystemScreenshotPermission()
+                            }
+                        },
+                        onSecondaryClick = { showScreenshotPermissionDialog = false },
+                        onDismiss = { showScreenshotPermissionDialog = false }
                     )
                 }
             }

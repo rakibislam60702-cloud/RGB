@@ -89,6 +89,7 @@ import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.HelpOutline
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
+import com.example.auth.findActivity
 import com.example.emoji.EmojiUsageState
 import com.example.model.EmojiSkinTone
 import com.example.model.SwitchSoundProfile
@@ -625,6 +626,9 @@ fun StudioScreen(
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
+        context.findActivity()?.let { act ->
+            com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(act, granted)
+        }
         if (granted) {
             val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
             showVoiceBanner = true
@@ -633,29 +637,42 @@ fun StudioScreen(
         } else {
             pendingLockedVoiceAfterPermission = false
             showVoiceBanner = true
+            val permDenied = com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
             voiceState = OnlineVoiceTypingController.VoiceListeningState(
                 isListening = false,
                 locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId),
-                errorMessage = context.getString(R.string.voice_permission_needed)
+                errorMessage = context.getString(
+                    if (permDenied) R.string.voice_permission_tap_settings else R.string.voice_permission_needed
+                )
             )
         }
     }
 
     if (showMicPermissionDialog) {
+        val micPermanentlyDenied = com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
         RakibNeonPermissionDialog(
             title = "Microphone Permission",
-            description = "Please allow microphone permission to use voice input feature.",
+            description = if (micPermanentlyDenied) {
+                "Microphone permission was permanently denied. Open App Settings to enable Microphone for voice typing."
+            } else {
+                "Please allow microphone permission to use voice input feature."
+            },
             icon = Icons.Rounded.Mic,
             isVipAccent = false,
-            primaryButtonText = "Allow",
+            primaryButtonText = if (micPermanentlyDenied) "Open App Settings" else "Allow",
             secondaryButtonText = "Not Now",
             primaryTestTag = "studio_mic_dialog_allow_btn",
             secondaryTestTag = "studio_mic_dialog_not_now_btn",
             dismissTestTag = "studio_mic_dialog_close_btn",
             onPrimaryClick = {
                 showMicPermissionDialog = false
-                pendingLockedVoiceAfterPermission = pendingVoiceLockRequested
-                audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                if (micPermanentlyDenied) {
+                    com.example.permissions.KeyboardPermissionHelper.openAppSettings(context)
+                } else {
+                    pendingLockedVoiceAfterPermission = pendingVoiceLockRequested
+                    com.example.permissions.KeyboardPermissionHelper.markAudioPromptStarted(context)
+                    audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                }
             },
             onSecondaryClick = {
                 showMicPermissionDialog = false
