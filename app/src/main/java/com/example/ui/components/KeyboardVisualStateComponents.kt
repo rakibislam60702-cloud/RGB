@@ -1002,6 +1002,15 @@ fun FinalSmartClipboardAndScreenshotPopup(
         visibleCandidate = if (candidate != null && candidate.key !in dismissedKeys) candidate else null
     }
 
+    LaunchedEffect(visibleCandidate?.key) {
+        val current = visibleCandidate ?: return@LaunchedEffect
+        kotlinx.coroutines.delay(if (current.isScreenshot) 5_000L else 4_000L)
+        if (visibleCandidate?.key == current.key) {
+            visibleCandidate = null
+            onDismissPopup(current)
+        }
+    }
+
     LaunchedEffect(typedTextLength) {
         if (typedTextLength != lastTextLength) {
             lastTextLength = typedTextLength

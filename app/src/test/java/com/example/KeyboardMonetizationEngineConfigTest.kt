@@ -166,4 +166,25 @@ class KeyboardMonetizationEngineConfigTest {
         assertTrue(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Touch FX", isVip = false))
         assertFalse(com.example.data.FinalProductionKeyboardSuite.shouldShowAd("Touch FX", isVip = true))
     }
+
+    @Test
+    fun fullAndFinalKeyboardEngine_enforcesFreeCategoriesAdIdsAndCleanLabel() {
+        assertEquals(
+            "ca-app-pub-4131072313382717/8308987310",
+            com.example.data.FullAndFinalKeyboardEngine.REWARDED_AD_UNIT_ID
+        )
+        assertEquals(
+            "ca-app-pub-3940256099942544/5224354917",
+            com.example.data.FullAndFinalKeyboardEngine.FALLBACK_TEST_REWARDED_ID
+        )
+        assertEquals("AI Keyboard", com.example.data.FullAndFinalKeyboardEngine.getInputMethodDisplayName())
+
+        assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Photo"))
+        assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Banner"))
+        assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Background"))
+        assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Sticker"))
+        assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Emoji"))
+        assertFalse(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Touch FX"))
+        assertFalse(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Theme"))
+    }
 }

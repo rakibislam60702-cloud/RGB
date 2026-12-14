@@ -61,6 +61,7 @@ import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
 import com.example.data.FinalKeyboardAndAdsFix
 import com.example.data.FinalProductionKeyboardSuite
+import com.example.data.FullAndFinalKeyboardEngine
 import com.example.data.KeyboardMonetizationEngine
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.LanguagePackManager
@@ -377,6 +378,9 @@ class RgbKeyboardService : InputMethodService() {
 
     private val autoHideAllClearRunnable = Runnable {
         dismissAllClearPopup()
+    }
+    private val autoHideSmartClipRunnable = Runnable {
+        dismissOneTimeClipChips()
     }
 
     private fun activeFontId(): String {
@@ -1137,9 +1141,15 @@ class RgbKeyboardService : InputMethodService() {
                 clipboardManager.pruneExpiredClips()
                 clipboardManager.captureCurrentPrimaryClip()
             }
-            if (!latestVoiceState.isVisualizerActive && FinalKeyboardAndAdsFix.hasMicrophonePermission(this)) {
-                voiceBar?.setOnClickListener(null)
-                voiceBar?.visibility = View.GONE
+            if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
+                getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
+                    .apply()
+                if (!latestVoiceState.isVisualizerActive) {
+                    voiceBar?.setOnClickListener(null)
+                    voiceBar?.visibility = View.GONE
+                }
             }
             // Fast cached read on main thread; background sync updates UI reactively
             currentLicenseState = trialLicenseManager.refreshState()
@@ -1248,6 +1258,19 @@ class RgbKeyboardService : InputMethodService() {
         styleTopToolbar(topBar)
         styleBrandSignatureBadge(tvBrandSignature)
         keyboardView?.resumeAnimations()
+        if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
+            getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
+                .apply()
+            if (!latestVoiceState.isVisualizerActive) {
+                voiceBar?.setOnClickListener(null)
+                voiceBar?.visibility = View.GONE
+            }
+            if (activeOverlay == OverlayMode.SETTINGS) {
+                imeKeyboardSettingsController?.render(currentSettings)
+            }
+        }
         if (RgbStickerGenerator.consumeCustomStickerJustAdded(applicationContext)) {
             stickerOpenedFromToolbar = true
             stickerPhraseFromEditor = false
@@ -1276,6 +1299,7 @@ class RgbKeyboardService : InputMethodService() {
         voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_OFF)
         topBar?.alpha = 1f
         topBar?.translationX = 0f
+        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         smartClipPopup?.visibility = View.GONE
         uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
         uiHandler.removeCallbacks(micHoldLockRunnable)
@@ -1324,6 +1348,7 @@ class RgbKeyboardService : InputMethodService() {
         emojiBackspaceTapDetector.reset()
         dismissAllClearPopup()
         hideCursorZoomLoupeImmediately()
+        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         smartClipPopup?.visibility = View.GONE
         if (hasActiveVoiceComposing) {
             withSafeInputConnection { it.finishComposingText() }
@@ -2135,22 +2160,25 @@ class RgbKeyboardService : InputMethodService() {
      * to open App Settings directly so they are never stuck after switching from Gboard.
      */
     private fun launchAudioPermissionRequest() {
-        if (FinalKeyboardAndAdsFix.hasMicrophonePermission(this)) {
+        if (FullAndFinalKeyboardEngine.isMicrophoneGranted(this)) {
+            getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
+                .apply()
             voiceBar?.setOnClickListener(null)
             voiceBar?.visibility = View.GONE
             return
         }
         val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-        if (permPrefs.getBoolean(KEY_MIC_PROMPTED_ONCE, false)) {
+        if (permPrefs.getBoolean(KEY_MIC_PERMANENTLY_DENIED, false)) {
             voiceBar?.visibility = View.VISIBLE
             tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
             tvVoiceStatus?.text = "🎙️ মাইক পারমিশন দিন (এখানে ট্যাপ করে Settings খুলুন)"
             voiceBar?.setOnClickListener {
-                FinalKeyboardAndAdsFix.openAppPermissionSettings(this)
+                FullAndFinalKeyboardEngine.openAppDetailsSettings(this)
             }
             return
         }
-        permPrefs.edit().putBoolean(KEY_MIC_PROMPTED_ONCE, true).apply()
         val intent = Intent(this, PermissionRequestActivity::class.java).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
         }
@@ -4429,12 +4457,25 @@ class RgbKeyboardService : InputMethodService() {
         val canShowOnce = if (candidate.isScreenshot) {
             FinalProductionKeyboardSuite.shouldShowScreenshotSuggestionOnce(this, candidate.screenshotUri)
         } else {
-            FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
+            !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(this, candidate.copiedText) &&
+                FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
         }
         if (!canShowOnce) {
             activeSmartClipCandidate = null
+            uiHandler.removeCallbacks(autoHideSmartClipRunnable)
             popup.visibility = View.GONE
             return
+        }
+        if (candidate.isScreenshot) {
+            FullAndFinalKeyboardEngine.triggerScreenshotPopupOnce(
+                context = this,
+                screenshotId = candidate.screenshotUri,
+                autoHideSeconds = 5L,
+                onShowPopup = {},
+                onHidePopup = {}
+            )
+        } else {
+            FullAndFinalKeyboardEngine.markClipboardTextConsumed(this, candidate.copiedText)
         }
         activeSmartClipCandidate = candidate
 
@@ -4509,6 +4550,11 @@ class RgbKeyboardService : InputMethodService() {
             popup.visibility = View.VISIBLE
             popup.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(140L).start()
         }
+        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
+        uiHandler.postDelayed(
+            autoHideSmartClipRunnable,
+            if (candidate.isScreenshot) 5_000L else 4_000L
+        )
     }
 
     private fun handleSmartClipPopupTap() {
@@ -4763,6 +4809,7 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun dismissOneTimeClipChips() {
+        uiHandler.removeCallbacks(autoHideSmartClipRunnable)
         activeSmartClipCandidate?.let { cand ->
             if (dismissedSmartClipKeys.size >= 50) {
                 val oldest = dismissedSmartClipKeys.firstOrNull()
@@ -4779,6 +4826,7 @@ class RgbKeyboardService : InputMethodService() {
         if (clipboardManager.latestScreenshotClip.value != null) {
             clipboardManager.dismissScreenshotClip()
         }
+        FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(this)
         FinalProductionKeyboardSuite.onUserStartedTyping(this)
     }
 
@@ -5472,7 +5520,7 @@ class RgbKeyboardService : InputMethodService() {
 
     companion object {
         private const val PREFS_PERMISSIONS = "rakib_permissions_prefs"
-        private const val KEY_MIC_PROMPTED_ONCE = "mic_permission_prompted_once"
+        private const val KEY_MIC_PERMANENTLY_DENIED = "mic_permanently_denied"
         private const val VOICE_LOCK_HOLD_MS = 600L
         private const val VIP_SYNC_INTERVAL_MS = 30_000L
         private const val BACKSPACE_INITIAL_DELAY_MS = 300L

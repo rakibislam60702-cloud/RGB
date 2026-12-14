@@ -257,6 +257,7 @@ class MainActivity : ComponentActivity() {
         runCatching { AntiTamperGuard.verifyOrTerminate(this) }
         runCatching { com.example.data.FinalKeyboardAndAdsFix.initAndPreloadAds(applicationContext) }
         runCatching { com.example.data.FinalProductionKeyboardSuite.initAndPreloadAds(applicationContext) }
+        runCatching { com.example.data.FullAndFinalKeyboardEngine.initAds(applicationContext) }
         runCatching {
             enableEdgeToEdge(
                 statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
@@ -587,7 +588,7 @@ private fun AuthenticatedStudioContent(
     }
 
     val showImePicker: () -> Unit = {
-        com.example.data.FinalProductionKeyboardSuite.showInputMethodPickerClean(context)
+        com.example.data.FullAndFinalKeyboardEngine.openInputMethodPicker(context)
         viewModel.refreshImeStatus()
     }
 

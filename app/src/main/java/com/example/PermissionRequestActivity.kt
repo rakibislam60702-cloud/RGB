@@ -17,17 +17,19 @@ class PermissionRequestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val alreadyGranted = com.example.data.FinalKeyboardAndAdsFix.hasMicrophonePermission(this)
-
-        val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE)
-        if (alreadyGranted || permPrefs.getBoolean(KEY_MIC_ACTIVITY_PROMPTED_ONCE, false)) {
+        val alreadyGranted = com.example.data.FullAndFinalKeyboardEngine.isMicrophoneGranted(this)
+        if (alreadyGranted) {
+            getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE)
+                .edit()
+                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
+                .apply()
             finishQuietly()
             return
         }
 
+        val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE)
         permPrefs.edit()
             .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-            .putBoolean(KEY_MIC_ACTIVITY_PROMPTED_ONCE, true)
             .apply()
 
         ActivityCompat.requestPermissions(
@@ -43,6 +45,27 @@ class PermissionRequestActivity : Activity() {
         grantResults: IntArray
     ) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == REQ_RECORD_AUDIO) {
+            val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED ||
+                ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+            val permPrefs = getSharedPreferences(PREFS_PERMISSIONS, MODE_PRIVATE)
+            if (granted) {
+                permPrefs.edit()
+                    .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
+                    .putBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, true)
+                    .apply()
+            } else {
+                val hadDialogBefore = permPrefs.getBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, false)
+                val canShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(
+                    this,
+                    Manifest.permission.RECORD_AUDIO
+                )
+                permPrefs.edit()
+                    .putBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, true)
+                    .putBoolean(KEY_MIC_PERMANENTLY_DENIED, hadDialogBefore && !canShowRationale)
+                    .apply()
+            }
+        }
         finishQuietly()
     }
 
@@ -56,6 +79,7 @@ class PermissionRequestActivity : Activity() {
         private const val REQ_RECORD_AUDIO = 4091
         private const val PREFS_PERMISSIONS = "rakib_permissions_prefs"
         private const val KEY_MIC_PROMPTED_ONCE = "mic_permission_prompted_once"
-        private const val KEY_MIC_ACTIVITY_PROMPTED_ONCE = "mic_activity_prompted_once"
+        private const val KEY_MIC_DIALOG_SHOWN_ONCE = "mic_dialog_shown_once"
+        private const val KEY_MIC_PERMANENTLY_DENIED = "mic_permanently_denied"
     }
 }

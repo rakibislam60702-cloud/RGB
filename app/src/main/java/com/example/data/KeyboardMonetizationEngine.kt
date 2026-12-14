@@ -716,6 +716,7 @@ class KeyboardMonetizationEngine(
         val ad = rewardedAd
             ?: FinalKeyboardAndAdsFix.consumePreloadedAdOrNull()
             ?: FinalProductionKeyboardSuite.consumeCachedRewardedAdOrNull()
+            ?: FullAndFinalKeyboardEngine.consumeCachedRewardedAdOrNull()
         if (ad == null) {
             preloadRewardedAd(activity, adUnitId)
             dispatchResult(false, "Ad is loading, tap again...")
@@ -745,6 +746,7 @@ class KeyboardMonetizationEngine(
                         syncClaimToCloudIfSignedIn(category)
                         if (category == SectionCategory.TOUCH_EFFECT || category == SectionCategory.TRIAL_TOUCH_EFFECT) {
                             FinalProductionKeyboardSuite.onTouchResponseAdEarned(appContext) {}
+                            FullAndFinalKeyboardEngine.grantFreeBannerFromTouchAd(appContext) {}
                             dispatchResult(true, "Claimed for $days days! +1 Free Banner unlocked.")
                         } else {
                             dispatchResult(true, "Claimed for $days days!")

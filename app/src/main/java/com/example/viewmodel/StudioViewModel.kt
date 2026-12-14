@@ -26,6 +26,7 @@ import com.example.data.FinalKeyboardAndAdsFix
 import com.example.data.FinalProductionKeyboardSuite
 import com.example.data.FirebaseAppRules
 import com.example.data.FirestoreResource
+import com.example.data.FullAndFinalKeyboardEngine
 import com.example.data.GlobalAdConfig
 import com.example.data.ItemClaimState
 import com.example.data.ItemLockState
@@ -384,6 +385,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             EmojiCompatHelper.ensureInitialized(application)
             FinalKeyboardAndAdsFix.initAndPreloadAds(application)
             FinalProductionKeyboardSuite.initAndPreloadAds(application)
+            FullAndFinalKeyboardEngine.initAds(application)
             viewModelScope.launch(Dispatchers.IO) {
                 runCatching { SmartWordPredictor.init(application) }.onFailure {
                     StartupRecoveryTracker.recordRecovery(
@@ -481,17 +483,23 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             cloudRepo.saveCloudKeyboardPreferences(settings.value)
             val userEmail = currentUser.email.orEmpty()
             if (userEmail.isNotBlank()) {
+                val localVip = isEffectiveVip.value
                 FinalProductionKeyboardSuite.syncVerifiedVipAcrossDevices(
                     context = getApplication(),
                     googleEmail = userEmail,
                     rkId = licenseState.value.deviceId,
-                    hasLocalVerifiedVip = isEffectiveVip.value
+                    hasLocalVerifiedVip = localVip
                 ) { restoredFromCloud ->
                     if (restoredFromCloud) {
                         monetizationEngine?.setUserVipVerified(true, source = KeyboardMonetizationEngine.VIP_SOURCE_FIREBASE)
                         _monetizationVip.value = true
                         _claimRefreshTick.update { it + 1 }
                     }
+                    FullAndFinalKeyboardEngine.signInWithGoogleFreeAndRestoreVip(
+                        context = getApplication(),
+                        emailInput = userEmail,
+                        unlockVip = localVip || restoredFromCloud
+                    ) { _, _ -> }
                 }
             }
         }
@@ -704,6 +712,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         if (activity != null) {
             runCatching { FinalKeyboardAndAdsFix.initAndPreloadAds(activity) }
             runCatching { FinalProductionKeyboardSuite.preloadRewardedAd(activity) }
+            runCatching { FullAndFinalKeyboardEngine.preloadRewarded(activity) }
             runCatching { noLoginKeyboardManager?.preloadAd(activity) }
             runCatching { monetizationEngine?.preloadRewardedAd(activity) }
         }
@@ -771,6 +780,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         cloudFirestoreRepository?.detachAllListeners()
         adSecurityManager?.resetOnSignOut()
         FinalProductionKeyboardSuite.clearLinkedVipOnSignOut(getApplication())
+        FullAndFinalKeyboardEngine.clearSignedInVipOnSignOut(getApplication())
         _cloudProfile.value = null
         _featureUnlocks.value = FirestoreResource.Loading
         _cloudSyncMessage.value = null
@@ -1482,11 +1492,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     fun dismissFreshTextClip() {
         clipboardManager?.dismissFreshTextClip()
         FinalProductionKeyboardSuite.dismissClipboardSuggestion(getApplication())
+        FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
     }
 
     fun dismissScreenshotClip() {
         clipboardManager?.dismissScreenshotClip()
         FinalProductionKeyboardSuite.dismissScreenshotSuggestion(getApplication())
+        FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
     }
 
     private fun dismissOneTimeClipsOnTyping() {
@@ -1497,6 +1509,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             clipboardManager?.dismissScreenshotClip()
         }
         FinalProductionKeyboardSuite.onUserStartedTyping(getApplication())
+        FullAndFinalKeyboardEngine.onTypingStartedDismissPopups(getApplication())
     }
 
     // Dynamic Language Pack & Switching Actions

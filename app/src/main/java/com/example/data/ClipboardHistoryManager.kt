@@ -94,7 +94,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
             }
             FinalKeyboardAndAdsFix.runSmoothBackground {
                 pruneExpiredClips()
-                captureCurrentPrimaryClip(fromClipChangedEvent = false)
+                captureCurrentPrimaryClip(fromClipChangedEvent = false, suppressInitialColdPopup = true)
             }
         }
     }
@@ -121,7 +121,10 @@ class ClipboardHistoryManager private constructor(context: Context) {
         }
     }
 
-    fun captureCurrentPrimaryClip(fromClipChangedEvent: Boolean = false) {
+    fun captureCurrentPrimaryClip(
+        fromClipChangedEvent: Boolean = false,
+        suppressInitialColdPopup: Boolean = false
+    ) {
         val nowMs = System.currentTimeMillis()
         pruneExpiredClips(nowMs)
         runCatching {
@@ -132,18 +135,31 @@ class ClipboardHistoryManager private constructor(context: Context) {
             // Ignore rich/image URI clips so screenshot URIs never clutter the keyboard preview
             if (item.uri != null) return
 
-            // Capture sanitized text clip and expose 1-tap auto-paste chip once while fresh
+            // Capture sanitized text clip and expose 1-tap auto-paste chip ONLY for newly copied text
             val text = runCatching { item.coerceToText(appContext)?.toString()?.trim() }.getOrNull()
             if (!text.isNullOrEmpty() && !isBlockedInternalClip(text)) {
                 val signature = text.take(MAX_CLIP_CHARS)
+                val persistedSeen = runCatching { prefs?.getString(KEY_LAST_SEEN_CLIP_SIG, null) }.getOrNull()
+                if (suppressInitialColdPopup || (!fromClipChangedEvent && persistedSeen == null)) {
+                    // Cold startup / first baseline scan: record pre-existing clipboard without showing an unwanted popup
+                    lastObservedTextSignature = signature
+                    runCatching {
+                        prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, signature)?.apply()
+                    }
+                    FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, signature)
+                    return
+                }
                 val isBrandNewObservation = fromClipChangedEvent ||
-                    (lastObservedTextSignature == null && signature != lastPastedTextSignature && signature != lastDismissedTextSignature) ||
-                    (lastObservedTextSignature != null && signature != lastObservedTextSignature)
+                    (signature != persistedSeen && signature != lastObservedTextSignature)
                 lastObservedTextSignature = signature
+                runCatching {
+                    prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, signature)?.apply()
+                }
                 addSnippetInternal(signature, nowMs)
                 if (isBrandNewObservation &&
                     signature != lastPastedTextSignature &&
-                    signature != lastDismissedTextSignature
+                    signature != lastDismissedTextSignature &&
+                    !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(appContext, signature)
                 ) {
                     _freshTextClipTimestampMs.value = nowMs
                     _hasFreshTextClip.value = true
@@ -156,6 +172,9 @@ class ClipboardHistoryManager private constructor(context: Context) {
         val sig = pastedText.trim().take(MAX_CLIP_CHARS)
         lastPastedTextSignature = sig
         lastDismissedTextSignature = sig
+        lastObservedTextSignature = sig
+        runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
+        FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, sig)
         _hasFreshTextClip.value = false
     }
 
@@ -164,6 +183,8 @@ class ClipboardHistoryManager private constructor(context: Context) {
         val sig = lastObservedTextSignature ?: _clips.value.firstOrNull()
         if (!sig.isNullOrBlank()) {
             lastDismissedTextSignature = sig
+            runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
+            FullAndFinalKeyboardEngine.markClipboardTextConsumed(appContext, sig)
         }
         _hasFreshTextClip.value = false
     }
@@ -247,9 +268,11 @@ class ClipboardHistoryManager private constructor(context: Context) {
     fun copyAndSave(text: String) {
         val cleaned = text.trim()
         if (cleaned.isEmpty() || isBlockedInternalClip(cleaned)) return
+        val sig = cleaned.take(MAX_CLIP_CHARS)
         lastPastedTextSignature = null
         lastDismissedTextSignature = null
-        lastObservedTextSignature = cleaned.take(MAX_CLIP_CHARS)
+        lastObservedTextSignature = sig
+        runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
         FinalKeyboardAndAdsFix.safeCopyText(appContext, "Pro RGB Keyboard", cleaned)
         val ts = System.currentTimeMillis()
         addSnippetInternal(cleaned, ts)
@@ -269,6 +292,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         _clips.value = emptyList()
         _hasFreshTextClip.value = false
         _latestScreenshotClip.value = null
+        FullAndFinalKeyboardEngine.clearOldClipboardHistory(appContext)
         persistRecords(emptyList())
     }
 
@@ -343,6 +367,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
     companion object {
         private const val PREFS_NAME = "pro_rgb_clipboard_history"
         private const val KEY_CLIPS = "clips_json"
+        private const val KEY_LAST_SEEN_CLIP_SIG = "last_seen_system_clip_sig"
         private const val MAX_CLIPS = 20
         private const val MAX_CLIP_CHARS = 500
         const val ONE_HOUR_MS = 3_600_000L
