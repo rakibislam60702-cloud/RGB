@@ -4,6 +4,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
@@ -15,7 +16,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -23,8 +23,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,7 +57,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -69,13 +68,16 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.model.ImeStatus
 import com.example.ui.theme.GlassDialogSurface
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
 import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonMagenta
 import com.example.ui.theme.NeonMagentaContainer
+import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.NotoSansBengaliFamily
+import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
@@ -88,7 +90,13 @@ enum class FeatureTourTarget {
     RGB_STICKER,
     FONTS_AND_CLIPBOARD,
     VOICE_AND_GLOBE,
-    TOUCH_SPARK_DECK
+    TOUCH_SPARK_DECK,
+    NAV_STUDIO,
+    NAV_LANGUAGES,
+    NAV_EFFECTS,
+    NAV_FEEL,
+    NAV_SETTINGS,
+    NAV_DEVICE_INFO
 }
 
 class FeatureTourCoordinates {
@@ -137,69 +145,92 @@ class FeatureTourCoordinates {
 }
 
 @Immutable
-private data class TourStepSpec(
+data class TourStepSpec(
     val target: FeatureTourTarget,
-    val titleRes: Int,
-    val subtitleRes: Int,
-    val arrowColor: Color
+    val title: String,
+    val bengaliDesc: String,
+    val englishDesc: String,
+    val accentColor: Color
 )
 
 private val NeonTourGreen = Color(0xFF00FF88)
 private val NeonTourRed = Color(0xFFFF2E63)
 
-private fun buildSilentTourSteps(imeStatus: ImeStatus): List<TourStepSpec> {
+internal fun buildInteractiveTourSteps(imeStatus: ImeStatus): List<TourStepSpec> {
     val list = mutableListOf<TourStepSpec>()
     if (!imeStatus.isEnabled) {
         list += TourStepSpec(
             target = FeatureTourTarget.ENABLE_KEYBOARD,
-            titleRes = R.string.tour_step_enable_title,
-            subtitleRes = R.string.tour_step_enable_desc,
-            arrowColor = NeonTourGreen
+            title = "1. Enable Zara Keyboard",
+            bengaliDesc = "এখান থেকে Android সেটিংসে গিয়ে Zara Keyboard অন করুন।",
+            englishDesc = "Turn on Zara Keyboard inside Android Language & Input settings.",
+            accentColor = NeonTourGreen
         )
     }
     if (!imeStatus.isSelected) {
         list += TourStepSpec(
             target = FeatureTourTarget.SELECT_KEYBOARD,
-            titleRes = R.string.tour_step_select_title,
-            subtitleRes = R.string.tour_step_select_desc,
-            arrowColor = NeonTourRed
+            title = "2. Select Active Keyboard",
+            bengaliDesc = "তালিকা থেকে সক্রিয় কীবোর্ড হিসেবে Zara Keyboard বেছে নিন।",
+            englishDesc = "Switch your default input method to Zara Keyboard.",
+            accentColor = NeonCyan
         )
     }
     list += TourStepSpec(
-        target = FeatureTourTarget.ADD_LANGUAGES,
-        titleRes = R.string.tour_step_languages_title,
-        subtitleRes = R.string.tour_step_languages_desc,
-        arrowColor = NeonTourGreen
-    )
-    list += TourStepSpec(
         target = FeatureTourTarget.AI_HUB,
-        titleRes = R.string.tour_step_1_title,
-        subtitleRes = R.string.tour_step_1_desc,
-        arrowColor = NeonTourRed
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.RGB_STICKER,
-        titleRes = R.string.tour_step_2_title,
-        subtitleRes = R.string.tour_step_2_desc,
-        arrowColor = NeonTourGreen
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.FONTS_AND_CLIPBOARD,
-        titleRes = R.string.tour_step_3_title,
-        subtitleRes = R.string.tour_step_3_desc,
-        arrowColor = NeonTourRed
+        title = "Feather Poetry & Quotes",
+        bengaliDesc = "পালক আইকনে ট্যাপ করলে বাংলা ছড়া, কবিতা ও স্ট্যাটাস প্যানেল খুলবে (অটো পেস্ট হবে না)।",
+        englishDesc = "Tap the Feather button to open Poetry & Quotes and press Insert on any card you want.",
+        accentColor = NeonMagenta
     )
     list += TourStepSpec(
         target = FeatureTourTarget.VOICE_AND_GLOBE,
-        titleRes = R.string.tour_step_4_title,
-        subtitleRes = R.string.tour_step_4_desc,
-        arrowColor = NeonTourGreen
+        title = "Voice Typing & 🌐 Switch",
+        bengaliDesc = "🎙️ দিয়ে মুখে বলুন এবং 🌐 বাটনে EN, বাংলা ও বাংলিশ বদলান।",
+        englishDesc = "Dictate effortlessly with Voice Mic or swap typing languages with the globe button.",
+        accentColor = NeonTourGreen
     )
     list += TourStepSpec(
         target = FeatureTourTarget.TOUCH_SPARK_DECK,
-        titleRes = R.string.tour_step_5_title,
-        subtitleRes = R.string.tour_step_5_desc,
-        arrowColor = NeonTourRed
+        title = "Live RGB Keyboard Deck",
+        bengaliDesc = "নিচের লাইভ কীবোর্ডে প্রতিটি ট্যাপেই আপনার নির্বাচিত RGB ও সাউন্ড প্রিভিউ দেখতে পাবেন।",
+        englishDesc = "Test your active RGB effects, themes, and key sound profile right inside Studio.",
+        accentColor = NeonCyan
+    )
+    list += TourStepSpec(
+        target = FeatureTourTarget.NAV_LANGUAGES,
+        title = "Language Packs",
+        bengaliDesc = "English, বাংলা ও Banglish ডিকশনারি এবং অফলাইন প্যাক এখান থেকে ম্যানেজ করুন।",
+        englishDesc = "Switch typing languages or download additional offline dictionaries.",
+        accentColor = NeonViolet
+    )
+    list += TourStepSpec(
+        target = FeatureTourTarget.NAV_EFFECTS,
+        title = "Effects, Themes & Photos",
+        bengaliDesc = "এখানে Touch FX, RGB অ্যানিমেশন, থিম, HD ব্যানার ও নিজের ছবি সেট করতে পারবেন।",
+        englishDesc = "Customize Touch FX, RGB waves, designer themes, banners, and gallery photos.",
+        accentColor = NeonMagenta
+    )
+    list += TourStepSpec(
+        target = FeatureTourTarget.NAV_FEEL,
+        title = "Feel • Sound & Haptics",
+        bengaliDesc = "মেকানিক্যাল সুইচ সাউন্ড, ভাইব্রেশন ও কীবোর্ডের উচ্চতা (Compact/Standard/Tall) ঠিক করুন।",
+        englishDesc = "Adjust switch sound profiles, haptic strength, number row, and keyboard height.",
+        accentColor = NeonAmber
+    )
+    list += TourStepSpec(
+        target = FeatureTourTarget.NAV_SETTINGS,
+        title = "Settings & Replay Guide",
+        bengaliDesc = "অ্যাপের ভাষা (বাংলা/English/हिन्दी), স্মার্ট সাজেশন, কী-বর্ডার এবং গাইড অপশন পাবেন এখানে।",
+        englishDesc = "Manage app language, auto-suggestions, cloud sync, and reopen the guide anytime.",
+        accentColor = NeonEmerald
+    )
+    list += TourStepSpec(
+        target = FeatureTourTarget.NAV_DEVICE_INFO,
+        title = "Device Info & VIP ID",
+        bengaliDesc = "আপনার ডিভাইস স্পেক্স, RK Device ID ও VIP লাইসেন্স স্ট্যাটাস এখানে নিরাপদে থাকে।",
+        englishDesc = "View your hardware info, RK Device ID, cloud sync health, and VIP activation status.",
+        accentColor = NeonCyan
     )
     return list
 }
@@ -211,25 +242,27 @@ private fun toBengaliStepBadge(current: Int, total: Int): String {
 }
 
 /**
- * 100% SILENT (ZERO VOICE) dark spotlight onboarding walkthrough with a glowing bouncing
- * Neon Green (#00FF88) / Neon Red (#FF2E63) pointer arrow (`👇`) and compact Bengali callout.
- * - Fixed "Skip ✕" pill stays pinned strictly at the top-right corner of the screen.
- * - Tapping the pointed spotlight area advances step-by-step.
+ * Interactive non-blocking spotlight walkthrough.
+ * - Never blocks normal app navigation (background touches pass cleanly to the app UI).
+ * - Smoothly animates spotlight ring & bouncing arrow between real UI & navigation targets.
+ * - Provides explicit Back, Next/Finish, and Skip Guide controls.
  */
 @Composable
 fun SilentFeatureTourOverlay(
     coordinates: FeatureTourCoordinates,
     imeStatus: ImeStatus,
     onActiveTargetChanged: (FeatureTourTarget) -> Unit,
-    onFinishOrSkip: () -> Unit,
+    onFinishOrSkip: (completedFullTour: Boolean) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val steps = remember(imeStatus.isEnabled, imeStatus.isSelected) {
-        buildSilentTourSteps(imeStatus)
+        buildInteractiveTourSteps(imeStatus)
     }
     var currentStepIndex by remember { mutableIntStateOf(0) }
     val safeIndex = currentStepIndex.coerceIn(0, steps.lastIndex)
     val step = steps[safeIndex]
+    val isFirstStep = safeIndex == 0
+    val isLastStep = safeIndex == steps.lastIndex
     val density = LocalDensity.current
 
     LaunchedEffect(step.target) {
@@ -239,38 +272,26 @@ fun SilentFeatureTourOverlay(
     val bounceTransition = rememberInfiniteTransition(label = "tour_arrow_bounce")
     val bounceOffsetDp by bounceTransition.animateFloat(
         initialValue = 0f,
-        targetValue = 12f,
+        targetValue = 10f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "arrow_bounce_y"
     )
     val ringPulseAlpha by bounceTransition.animateFloat(
-        initialValue = 0.55f,
+        initialValue = 0.58f,
         targetValue = 1.0f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 680, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "spotlight_ring_alpha"
     )
 
-    val advanceStep: () -> Unit = {
-        if (safeIndex < steps.lastIndex) {
-            currentStepIndex = safeIndex + 1
-        } else {
-            onFinishOrSkip()
-        }
-    }
-
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .pointerInput(Unit) {
-                // Absorb background taps so only tapping the pointed spotlight area or top-right Skip advances
-                detectTapGestures { }
-            }
             .testTag("silent_feature_tour_overlay")
     ) {
         val screenWidthPx = with(density) { maxWidth.toPx() }
@@ -279,7 +300,7 @@ fun SilentFeatureTourOverlay(
         val cornerPx = with(density) { 14.dp.toPx() }
 
         val rawRect = coordinates.rects[step.target]
-        val spotlightRect = if (rawRect != null && rawRect.width > 4f && rawRect.height > 4f) {
+        val targetRect = if (rawRect != null && rawRect.width > 4f && rawRect.height > 4f) {
             Rect(
                 left = (rawRect.left - padPx).coerceIn(4f, screenWidthPx - 48f),
                 top = (rawRect.top - padPx).coerceIn(4f, screenHeightPx - 48f),
@@ -287,31 +308,35 @@ fun SilentFeatureTourOverlay(
                 bottom = (rawRect.bottom + padPx).coerceIn(52f, screenHeightPx - 4f)
             )
         } else {
-            // Safe fallback while coordinates settle after scroll
             val fallbackW = screenWidthPx * 0.72f
-            val fallbackH = with(density) { 64.dp.toPx() }
+            val fallbackH = with(density) { 58.dp.toPx() }
             val left = (screenWidthPx - fallbackW) / 2f
-            val top = if (step.target == FeatureTourTarget.ENABLE_KEYBOARD ||
-                step.target == FeatureTourTarget.SELECT_KEYBOARD ||
-                step.target == FeatureTourTarget.ADD_LANGUAGES
-            ) {
-                screenHeightPx * 0.34f
-            } else {
-                screenHeightPx * 0.62f
+            val top = when {
+                step.target.name.startsWith("NAV_") -> screenHeightPx - with(density) { 96.dp.toPx() }
+                step.target == FeatureTourTarget.ENABLE_KEYBOARD ||
+                    step.target == FeatureTourTarget.SELECT_KEYBOARD -> screenHeightPx * 0.30f
+                else -> screenHeightPx * 0.56f
             }
             Rect(left, top, left + fallbackW, top + fallbackH)
         }
 
-        // Dark spotlight scrim with rounded clear cutout + glowing Neon Green/Red border ring
+        // Smooth spotlight interpolation between targets
+        val animLeft by animateFloatAsState(targetRect.left, tween(280), label = "spot_l")
+        val animTop by animateFloatAsState(targetRect.top, tween(280), label = "spot_t")
+        val animRight by animateFloatAsState(targetRect.right, tween(280), label = "spot_r")
+        val animBottom by animateFloatAsState(targetRect.bottom, tween(280), label = "spot_b")
+        val spotlightRect = Rect(animLeft, animTop, animRight, animBottom)
+
+        // Visual-only vignette spotlight (no pointerInput blocker so navigation remains interactive)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         ) {
-            drawRect(color = Color.Black.copy(alpha = 0.78f))
+            drawRect(color = Color.Black.copy(alpha = 0.60f))
 
             val rectTopLeft = Offset(spotlightRect.left, spotlightRect.top)
-            val rectSize = Size(spotlightRect.width, spotlightRect.height)
+            val rectSize = Size(spotlightRect.width.coerceAtLeast(16f), spotlightRect.height.coerceAtLeast(16f))
 
             drawRoundRect(
                 color = Color.Transparent,
@@ -322,15 +347,15 @@ fun SilentFeatureTourOverlay(
             )
 
             drawRoundRect(
-                color = step.arrowColor.copy(alpha = 0.34f * ringPulseAlpha),
+                color = step.accentColor.copy(alpha = 0.36f * ringPulseAlpha),
                 topLeft = Offset(rectTopLeft.x - 4f, rectTopLeft.y - 4f),
                 size = Size(rectSize.width + 8f, rectSize.height + 8f),
                 cornerRadius = CornerRadius(cornerPx + 4f, cornerPx + 4f),
-                style = Stroke(width = 9f)
+                style = Stroke(width = 8f)
             )
 
             drawRoundRect(
-                color = step.arrowColor.copy(alpha = ringPulseAlpha),
+                color = step.accentColor.copy(alpha = ringPulseAlpha),
                 topLeft = rectTopLeft,
                 size = rectSize,
                 cornerRadius = CornerRadius(cornerPx, cornerPx),
@@ -338,81 +363,68 @@ fun SilentFeatureTourOverlay(
             )
         }
 
-        // Interactive tap target strictly over the pointed feature area
-        val minHitPx = with(density) { 52.dp.toPx() }
-        val hitW = maxOf(spotlightRect.width, minHitPx)
-        val hitH = maxOf(spotlightRect.height, minHitPx)
-        val hitLeft = (spotlightRect.center.x - hitW / 2f).coerceIn(0f, (screenWidthPx - hitW).coerceAtLeast(0f))
-        val hitTop = (spotlightRect.center.y - hitH / 2f).coerceIn(0f, (screenHeightPx - hitH).coerceAtLeast(0f))
-
-        Box(
-            modifier = Modifier
-                .offset { IntOffset(hitLeft.roundToInt(), hitTop.roundToInt()) }
-                .width(with(density) { hitW.toDp() })
-                .height(with(density) { hitH.toDp() })
-                .clip(RoundedCornerShape(14.dp))
-                .clickable(onClick = advanceStep)
-                .testTag("feature_tour_target_${step.target.name.lowercase()}")
-        )
-
-        // Position bouncing Neon Arrow cleanly above (or below) the target
-        val placeAbove = spotlightRect.top > with(density) { 185.dp.toPx() }
-        val arrowSizeDp = 46.dp
+        // Position bouncing arrow near the highlighted element
+        val placeAbove = spotlightRect.top > with(density) { 215.dp.toPx() }
+        val arrowSizeDp = 38.dp
         val arrowSizePx = with(density) { arrowSizeDp.toPx() }
         val bouncePx = with(density) { bounceOffsetDp.dp.toPx() }
-        val gapPx = with(density) { 6.dp.toPx() }
+        val gapPx = with(density) { 4.dp.toPx() }
 
         val arrowLeftPx = (spotlightRect.center.x - arrowSizePx / 2f)
             .coerceIn(with(density) { 12.dp.toPx() }, screenWidthPx - arrowSizePx - with(density) { 12.dp.toPx() })
         val arrowTopPx = if (placeAbove) {
-            (spotlightRect.top - arrowSizePx - gapPx - bouncePx).coerceAtLeast(with(density) { 68.dp.toPx() })
+            (spotlightRect.top - arrowSizePx - gapPx - bouncePx).coerceAtLeast(with(density) { 64.dp.toPx() })
         } else {
-            (spotlightRect.bottom + gapPx + bouncePx).coerceAtMost(screenHeightPx - arrowSizePx - with(density) { 110.dp.toPx() })
+            (spotlightRect.bottom + gapPx + bouncePx).coerceAtMost(screenHeightPx - arrowSizePx - with(density) { 120.dp.toPx() })
         }
 
         Box(
             modifier = Modifier
                 .offset { IntOffset(arrowLeftPx.roundToInt(), arrowTopPx.roundToInt()) }
                 .size(arrowSizeDp)
-                .clickable(onClick = advanceStep)
                 .testTag("feature_tour_bouncing_arrow")
         ) {
             NeonBouncingArrowCanvas(
-                color = step.arrowColor,
+                color = step.accentColor,
                 pointingDown = placeAbove,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Compact Bengali Label Card anchored cleanly next to the arrow (never overlapping top-right Skip)
-        val cardMaxW = minOf(maxWidth - 32.dp, 296.dp)
+        // Floating Guide Callout Card with Back / Next (Finish) / Skip Guide buttons
+        val cardMaxW = minOf(maxWidth - 28.dp, 360.dp)
         val cardWidthPx = with(density) { cardMaxW.toPx() }
         val cardLeftPx = (spotlightRect.center.x - cardWidthPx / 2f)
-            .coerceIn(with(density) { 16.dp.toPx() }, (screenWidthPx - cardWidthPx - with(density) { 16.dp.toPx() }).coerceAtLeast(16f))
-        val estimatedCardHeightPx = with(density) { 102.dp.toPx() }
-        val safeTopPx = with(density) { 78.dp.toPx() }
+            .coerceIn(
+                with(density) { 14.dp.toPx() },
+                (screenWidthPx - cardWidthPx - with(density) { 14.dp.toPx() }).coerceAtLeast(14f)
+            )
+        val estimatedCardHeightPx = with(density) { 168.dp.toPx() }
+        val safeTopPx = with(density) { 68.dp.toPx() }
+        val safeBottomMaxPx = (screenHeightPx - estimatedCardHeightPx - with(density) { 14.dp.toPx() })
+            .coerceAtLeast(safeTopPx)
         val cardTopPx = if (placeAbove) {
-            (arrowTopPx - estimatedCardHeightPx - with(density) { 6.dp.toPx() }).coerceAtLeast(safeTopPx)
+            (arrowTopPx - estimatedCardHeightPx - with(density) { 8.dp.toPx() }).coerceIn(safeTopPx, safeBottomMaxPx)
         } else {
-            (arrowTopPx + arrowSizePx + with(density) { 6.dp.toPx() }).coerceAtMost(screenHeightPx - estimatedCardHeightPx - with(density) { 16.dp.toPx() })
+            (arrowTopPx + arrowSizePx + with(density) { 8.dp.toPx() }).coerceIn(safeTopPx, safeBottomMaxPx)
         }
 
-        val cardAccentColor = if (step.arrowColor == NeonTourGreen) NeonEmerald else NeonMagenta
         Column(
             modifier = Modifier
                 .offset { IntOffset(cardLeftPx.roundToInt(), cardTopPx.roundToInt()) }
                 .width(cardMaxW)
-                .clip(RoundedCornerShape(16.dp))
+                .clip(RoundedCornerShape(18.dp))
                 .background(GlassDialogSurface.copy(alpha = 0.97f))
                 .border(
                     width = 1.5.dp,
-                    color = cardAccentColor.copy(alpha = 0.85f),
-                    shape = RoundedCornerShape(16.dp)
+                    brush = Brush.horizontalGradient(
+                        listOf(step.accentColor, NeonViolet, NeonMagenta)
+                    ),
+                    shape = RoundedCornerShape(18.dp)
                 )
-                .clickable(onClick = advanceStep)
-                .padding(horizontal = 13.dp, vertical = 10.dp)
+                .padding(horizontal = 14.dp, vertical = 12.dp)
                 .testTag("feature_tour_label_card"),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -420,51 +432,145 @@ fun SilentFeatureTourOverlay(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = stringResource(step.titleRes),
-                    fontFamily = NotoSansBengaliFamily,
-                    fontSize = 13.5.sp,
+                    text = step.title,
+                    fontFamily = PlusJakartaSansFamily,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.ExtraBold,
-                    color = cardAccentColor,
+                    color = step.accentColor,
                     modifier = Modifier.weight(1f)
                 )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(cardAccentColor.copy(alpha = 0.14f))
-                        .border(1.dp, cardAccentColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .background(step.accentColor.copy(alpha = 0.16f))
+                        .border(1.dp, step.accentColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 2.dp)
                 ) {
                     Text(
-                        text = toBengaliStepBadge(safeIndex + 1, steps.size),
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 10.5.sp,
+                        text = "${safeIndex + 1}/${steps.size} • ${toBengaliStepBadge(safeIndex + 1, steps.size)}",
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        color = cardAccentColor
+                        color = step.accentColor
                     )
                 }
             }
+
             Text(
-                text = stringResource(step.subtitleRes),
+                text = step.bengaliDesc,
                 fontFamily = NotoSansBengaliFamily,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                fontSize = 12.sp,
+                lineHeight = 17.sp,
                 color = TextPrimary
             )
+
             Text(
-                text = stringResource(R.string.tour_tap_pointed_area_hint),
-                fontFamily = NotoSansBengaliFamily,
-                fontSize = 10.5.sp,
-                fontWeight = FontWeight.SemiBold,
+                text = step.englishDesc,
+                fontFamily = PlusJakartaSansFamily,
+                fontSize = 11.sp,
+                lineHeight = 15.5.sp,
                 color = TextSecondary
             )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF131936))
+                        .border(
+                            width = 1.dp,
+                            color = if (isFirstStep) NeonMagenta.copy(alpha = 0.65f) else NeonCyan.copy(alpha = 0.45f),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                        .clickable {
+                            if (isFirstStep) {
+                                onFinishOrSkip(false)
+                            } else {
+                                currentStepIndex = (safeIndex - 1).coerceAtLeast(0)
+                            }
+                        }
+                        .padding(horizontal = 12.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isFirstStep) "Skip Guide" else "← Back",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isFirstStep) NeonMagenta else TextPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+
+                if (!isFirstStep) {
+                    Box(
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF131936))
+                            .border(1.dp, NeonMagenta.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                            .clickable { onFinishOrSkip(false) }
+                            .padding(horizontal = 10.dp)
+                            .testTag("feature_tour_skip_inline_btn"),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "Skip",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = NeonMagenta,
+                            maxLines = 1
+                        )
+                    }
+                }
+
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                listOf(NeonCyan, NeonViolet)
+                            )
+                        )
+                        .clickable {
+                            if (isLastStep) {
+                                onFinishOrSkip(true)
+                            } else {
+                                currentStepIndex = safeIndex + 1
+                            }
+                        }
+                        .padding(horizontal = 12.dp)
+                        .testTag("feature_tour_next_btn"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = if (isLastStep) "Finish ✓" else "Next →",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = Color(0xFF050914),
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
         }
 
-        // Fixed Top-Right "Skip ✕" Pill Button (strictly pinned to screen top-right)
+        // Fixed Top-Right "Skip Guide ✕" Pill Button
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
-                .padding(top = 12.dp, end = 16.dp)
+                .navigationBarsPadding()
+                .padding(top = 12.dp, end = 14.dp)
                 .heightIn(min = 48.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(GlassDialogSurface.copy(alpha = 0.96f))
@@ -473,14 +579,14 @@ fun SilentFeatureTourOverlay(
                     brush = Brush.horizontalGradient(listOf(NeonMagenta, NeonCyan)),
                     shape = RoundedCornerShape(999.dp)
                 )
-                .clickable(onClick = onFinishOrSkip)
-                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .clickable { onFinishOrSkip(false) }
+                .padding(horizontal = 16.dp, vertical = 10.dp)
                 .testTag("feature_tour_skip_btn"),
             contentAlignment = Alignment.Center
         ) {
             Text(
-                text = stringResource(R.string.tour_skip_button),
-                fontSize = 13.sp,
+                text = "Skip Guide ✕",
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -549,10 +655,6 @@ private fun NeonBouncingArrowCanvas(
     }
 }
 
-/**
- * Auto-disappearing glowing neon VIP banner shown in the center of the screen right after
- * the walkthrough finishes or is skipped, fading out completely after 3 seconds.
- */
 @Composable
 fun FinalLifetimeVipAutoBanner(
     visible: Boolean,

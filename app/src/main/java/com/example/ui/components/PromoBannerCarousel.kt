@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.R
 import com.example.data.PromoBannerConfig
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipGoldCyanBrush
@@ -285,34 +286,52 @@ private fun PromoBannerCard(
             verticalArrangement = Arrangement.SpaceBetween
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val pillBg = if (slide.index == 0) PillIceBlueBg else PillMutedGoldBg
-                val pillBorder = if (slide.index == 0) PillIceBlueBorder else PillMutedGoldBorder
-                val pillFg = if (slide.index == 0) PillIceBlueText else PillMutedGoldText
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(pillBg)
-                        .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text(
-                        text = slide.badge,
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = pillFg,
-                        maxLines = 1
+                    val pillBg = if (slide.index == 0) PillIceBlueBg else PillMutedGoldBg
+                    val pillBorder = if (slide.index == 0) PillIceBlueBorder else PillMutedGoldBorder
+                    val pillFg = if (slide.index == 0) PillIceBlueText else PillMutedGoldText
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(pillBg)
+                            .border(1.dp, pillBorder, RoundedCornerShape(999.dp))
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = slide.badge,
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = pillFg,
+                            maxLines = 1
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(pillFg.copy(alpha = 0.85f))
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(pillFg.copy(alpha = 0.85f))
-                )
+
+                if (slide.index == 0) {
+                    ForcedNewAppIcon(
+                        logoResId = R.drawable.zara_keyboard_logo,
+                        size = 46.dp,
+                        modifier = Modifier.border(
+                            1.dp,
+                            FlagshipCyanMagentaBrush,
+                            RoundedCornerShape(12.dp)
+                        )
+                    )
+                }
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {

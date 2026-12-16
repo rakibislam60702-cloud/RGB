@@ -136,19 +136,16 @@
                         android:src="@drawable/ic_kb_mic" />
                 </FrameLayout>
 
-                <TextView
+                <ImageButton
                     android:id="@+id/btnAiHub"
-                    android:layout_width="wrap_content"
+                    android:layout_width="46dp"
                     android:layout_height="28dp"
                     android:layout_marginStart="3dp"
                     android:contentDescription="@string/cd_ai_hub"
-                    android:gravity="center"
-                    android:minWidth="46dp"
                     android:paddingHorizontal="9dp"
-                    android:text="@string/toolbar_ai_hub"
-                    android:textColor="#FFFFFF"
-                    android:textSize="11sp"
-                    android:textStyle="bold" />
+                    android:paddingVertical="4dp"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_kb_ai_feather" />
 
                 <ImageButton
                     android:id="@+id/btnKeyboardSettings"

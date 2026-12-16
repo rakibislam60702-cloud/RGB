@@ -115,6 +115,8 @@ import com.example.model.AppUiStrings
 import com.example.model.LanguagePackUiState
 import com.example.model.LocalAppStrings
 import com.example.model.appStringsFor
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import com.example.ui.components.DirectEntryGateScreen
 import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
@@ -126,6 +128,8 @@ import com.example.ui.components.SilentFeatureTourOverlay
 import com.example.ui.components.StartupSecurityGate
 import com.example.ui.components.StartupSetupStepper
 import com.example.ui.components.StudioEffectsCategory
+import com.example.ui.components.ZaraFeatureAreaId
+import com.example.ui.components.ZaraGuidePage
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.screens.DeviceInfoScreen
 import com.example.ui.screens.EffectsScreen
@@ -234,6 +238,15 @@ private enum class StudioTab(
         SETTINGS -> LuxuryGold
         DEVICE_INFO -> NeonEmerald
     }
+
+    fun tourTarget(): FeatureTourTarget = when (this) {
+        STUDIO -> FeatureTourTarget.NAV_STUDIO
+        LANGUAGES -> FeatureTourTarget.NAV_LANGUAGES
+        EFFECTS -> FeatureTourTarget.NAV_EFFECTS
+        HARDWARE -> FeatureTourTarget.NAV_FEEL
+        SETTINGS -> FeatureTourTarget.NAV_SETTINGS
+        DEVICE_INFO -> FeatureTourTarget.NAV_DEVICE_INFO
+    }
 }
 
 class MainActivity : ComponentActivity() {
@@ -252,8 +265,8 @@ class MainActivity : ComponentActivity() {
     private val audioPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
-        com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(this, granted)
-        if (!granted && com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+        val state = com.example.permissions.MicrophonePermissionManager.onPermissionResult(this, granted)
+        if (state == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED) {
             showMicDeniedSettingsTrigger++
         }
     }
@@ -300,7 +313,7 @@ class MainActivity : ComponentActivity() {
                     showMicDeniedSettingsTrigger = showMicDeniedSettingsTrigger,
                     showScreenshotDeniedSettingsTrigger = showScreenshotDeniedSettingsTrigger,
                     onRequestSystemAudioPermission = {
-                        com.example.permissions.KeyboardPermissionHelper.markAudioPromptStarted(this)
+                        com.example.permissions.MicrophonePermissionManager.onPromptStarted(this)
                         audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                     },
                     onRequestSystemScreenshotPermission = {
@@ -330,10 +343,14 @@ class MainActivity : ComponentActivity() {
         runCatching {
             if (intent?.getBooleanExtra(EXTRA_REQUEST_AUDIO_PERMISSION, false) == true) {
                 intent.removeExtra(EXTRA_REQUEST_AUDIO_PERMISSION)
-                if (!com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(this)) {
-                    if (com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
+                val micState = com.example.permissions.MicrophonePermissionManager.evaluateState(this, this)
+                when (micState) {
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED -> Unit
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED -> {
                         showMicDeniedSettingsTrigger++
-                    } else {
+                    }
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT,
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME -> {
                         requestAudioPermissionTrigger++
                     }
                 }
@@ -500,6 +517,8 @@ private fun AuthenticatedStudioContent(
     val downloadedThemeIds by viewModel.downloadedThemeIds.collectAsStateWithLifecycle()
     val downloadingThemeIds by viewModel.downloadingThemeIds.collectAsStateWithLifecycle()
     val showStartupStepper by viewModel.showStartupStepper.collectAsStateWithLifecycle()
+    val guideInitialPage by viewModel.guideInitialPage.collectAsStateWithLifecycle()
+    val isGuideReplayMode by viewModel.isGuideReplayMode.collectAsStateWithLifecycle()
     val showFeatureTour by viewModel.showFeatureTour.collectAsStateWithLifecycle()
     val showFinalVipBanner by viewModel.showFinalVipBanner.collectAsStateWithLifecycle()
     val startupRecoveryMessage by viewModel.startupRecoveryMessage.collectAsStateWithLifecycle()
@@ -555,18 +574,22 @@ private fun AuthenticatedStudioContent(
     }
 
     LaunchedEffect(requestAudioPermissionTrigger) {
-        if (requestAudioPermissionTrigger > 0 &&
-            !com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
-        ) {
-            micPermissionRequiresSettings =
-                com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
-            showMicPermissionDialog = true
+        if (requestAudioPermissionTrigger > 0) {
+            val micState = com.example.permissions.MicrophonePermissionManager.evaluateState(
+                context,
+                context.findActivity()
+            )
+            if (micState != com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED) {
+                micPermissionRequiresSettings =
+                    micState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
+                showMicPermissionDialog = true
+            }
         }
     }
 
     LaunchedEffect(showMicDeniedSettingsTrigger) {
         if (showMicDeniedSettingsTrigger > 0 &&
-            !com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
+            !com.example.permissions.MicrophonePermissionManager.hasPermission(context)
         ) {
             micPermissionRequiresSettings = true
             showMicPermissionDialog = true
@@ -645,7 +668,7 @@ private fun AuthenticatedStudioContent(
                 viewModel.syncDeviceInfoOnResume()
                 viewModel.refreshClipboard()
                 viewModel.refreshDownloadedLanguages()
-                if (com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)) {
+                if (com.example.permissions.MicrophonePermissionManager.hasPermission(context)) {
                     showMicPermissionDialog = false
                 }
                 if (com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)) {
@@ -729,7 +752,11 @@ private fun AuthenticatedStudioContent(
                                     unselectedIconColor = TextMuted,
                                     unselectedTextColor = TextMuted
                                 ),
-                                modifier = Modifier.testTag(tab.testTag)
+                                modifier = Modifier
+                                    .onGloballyPositioned { coords ->
+                                        featureTourCoordinates.register(tab.tourTarget(), coords.boundsInRoot())
+                                    }
+                                    .testTag(tab.testTag)
                             )
                         }
                     }
@@ -804,7 +831,9 @@ private fun AuthenticatedStudioContent(
                             isBanglishUnlocked = viewModel.isBanglishUnlockedNow(licenseState),
                             onGetItemClaimState = viewModel::getSectionItemClaimState,
                             onClaimAndApply = claimAndApply,
-                            onPreloadRewardedAd = preloadRewardedAd
+                            onPreloadRewardedAd = preloadRewardedAd,
+                            onOpenIntroFeatureGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
+                            onStartInteractiveTour = viewModel::replayFeatureTour
                         )
                     }
                 }
@@ -886,6 +915,9 @@ private fun AuthenticatedStudioContent(
                                                 }
                                             )
                                             .clickable { currentTab = tab }
+                                            .onGloballyPositioned { coords ->
+                                                featureTourCoordinates.register(tab.tourTarget(), coords.boundsInRoot())
+                                            }
                                             .padding(vertical = 6.dp, horizontal = 2.dp)
                                             .testTag(tab.testTag),
                                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1006,7 +1038,9 @@ private fun AuthenticatedStudioContent(
                             isBanglishUnlocked = viewModel.isBanglishUnlockedNow(licenseState),
                             onGetItemClaimState = viewModel::getSectionItemClaimState,
                             onClaimAndApply = claimAndApply,
-                            onPreloadRewardedAd = preloadRewardedAd
+                            onPreloadRewardedAd = preloadRewardedAd,
+                            onOpenIntroFeatureGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
+                            onStartInteractiveTour = viewModel::replayFeatureTour
                         )
                     }
                 }
@@ -1019,23 +1053,71 @@ private fun AuthenticatedStudioContent(
                     onRetry = viewModel::retryServerVerification
                 )
             } else {
-                // Stage 1: Clean One-Time Startup Setup Stepper (requests Mic + Notifications once together & hides forever)
+                // Stage 1: Full Zara Keyboard Intro, Setup Guide, 8-Card Feature Guide & Completion
                 if (showStartupStepper) {
                     StartupSetupStepper(
                         imeStatus = imeStatus,
                         onOpenImeSettings = openImeSettings,
                         onShowImePicker = showImePicker,
-                        onCompleteSetup = viewModel::completeStartupStepper
+                        onCompleteSetup = viewModel::completeStartupStepper,
+                        initialPage = guideInitialPage,
+                        isReplayMode = isGuideReplayMode,
+                        onStartInteractiveTour = viewModel::startInteractiveTourFromGuide,
+                        onOpenFeatureArea = { area ->
+                            viewModel.completeStartupStepper()
+                            when (area) {
+                                ZaraFeatureAreaId.KEYBOARD -> currentTab = StudioTab.STUDIO
+                                ZaraFeatureAreaId.THEMES -> {
+                                    selectedEffectsCategory = StudioEffectsCategory.THEMES
+                                    effectsCategoryJumpTrigger++
+                                    currentTab = StudioTab.EFFECTS
+                                }
+                                ZaraFeatureAreaId.PHOTOS -> {
+                                    selectedEffectsCategory = StudioEffectsCategory.PHOTOS
+                                    effectsCategoryJumpTrigger++
+                                    currentTab = StudioTab.EFFECTS
+                                }
+                                ZaraFeatureAreaId.LANGUAGE -> currentTab = StudioTab.LANGUAGES
+                                ZaraFeatureAreaId.EFFECTS -> {
+                                    selectedEffectsCategory = StudioEffectsCategory.TOUCH_RESPONSES
+                                    effectsCategoryJumpTrigger++
+                                    currentTab = StudioTab.EFFECTS
+                                }
+                                ZaraFeatureAreaId.FEEL -> currentTab = StudioTab.HARDWARE
+                                ZaraFeatureAreaId.SETTINGS -> currentTab = StudioTab.SETTINGS
+                                ZaraFeatureAreaId.DEVICE_INFO -> currentTab = StudioTab.DEVICE_INFO
+                            }
+                        }
                     )
                 }
 
-                // Stage 2: 100% Silent Bouncing Green/Red Arrow Feature Tour with fixed top-right "Skip ✕"
+                // Stage 2: Non-blocking Interactive Feature Tour across navigation & toolbar targets
                 if (!showStartupStepper && showFeatureTour && !showVipUnlockModal) {
                     SilentFeatureTourOverlay(
                         coordinates = featureTourCoordinates,
                         imeStatus = imeStatus,
-                        onActiveTargetChanged = { activeTourTarget = it },
-                        onFinishOrSkip = viewModel::finishOrSkipFeatureTour
+                        onActiveTargetChanged = { target ->
+                            activeTourTarget = target
+                            when (target) {
+                                FeatureTourTarget.NAV_LANGUAGES -> currentTab = StudioTab.LANGUAGES
+                                FeatureTourTarget.NAV_EFFECTS -> currentTab = StudioTab.EFFECTS
+                                FeatureTourTarget.NAV_FEEL -> currentTab = StudioTab.HARDWARE
+                                FeatureTourTarget.NAV_SETTINGS -> currentTab = StudioTab.SETTINGS
+                                FeatureTourTarget.NAV_DEVICE_INFO -> currentTab = StudioTab.DEVICE_INFO
+                                FeatureTourTarget.NAV_STUDIO,
+                                FeatureTourTarget.ENABLE_KEYBOARD,
+                                FeatureTourTarget.SELECT_KEYBOARD,
+                                FeatureTourTarget.AI_HUB,
+                                FeatureTourTarget.VOICE_AND_GLOBE,
+                                FeatureTourTarget.TOUCH_SPARK_DECK,
+                                FeatureTourTarget.ADD_LANGUAGES,
+                                FeatureTourTarget.RGB_STICKER,
+                                FeatureTourTarget.FONTS_AND_CLIPBOARD -> currentTab = StudioTab.STUDIO
+                            }
+                        },
+                        onFinishOrSkip = { completedFullTour ->
+                            viewModel.finishOrSkipFeatureTour(completedFullTour)
+                        }
                     )
                 }
 
@@ -1079,17 +1161,22 @@ private fun AuthenticatedStudioContent(
                 }
 
                 if (showMicPermissionDialog) {
+                    val micState = com.example.permissions.MicrophonePermissionManager.evaluateState(
+                        context,
+                        context.findActivity()
+                    )
                     val useAppSettings = micPermissionRequiresSettings ||
-                        com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+                        micState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
+                    val dialogState = if (useAppSettings) {
+                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
+                    } else {
+                        micState
+                    }
                     RakibNeonPermissionDialog(
                         title = "Microphone Permission",
-                        description = if (useAppSettings) {
-                            "Microphone permission was permanently denied. Open App Settings and enable Microphone to use voice typing."
-                        } else {
-                            "Please allow microphone permission to use voice input feature."
-                        },
+                        description = com.example.permissions.MicrophonePermissionManager.getUserMessage(dialogState),
                         isVipAccent = false,
-                        primaryButtonText = if (useAppSettings) "Open App Settings" else "Allow",
+                        primaryButtonText = com.example.permissions.MicrophonePermissionManager.getPrimaryActionLabel(dialogState),
                         secondaryButtonText = "Not Now",
                         primaryTestTag = "mic_dialog_allow_btn",
                         secondaryTestTag = "mic_dialog_not_now_btn",
@@ -1097,7 +1184,7 @@ private fun AuthenticatedStudioContent(
                         onPrimaryClick = {
                             showMicPermissionDialog = false
                             if (useAppSettings) {
-                                com.example.permissions.KeyboardPermissionHelper.openAppSettings(context)
+                                com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
                             } else {
                                 onRequestSystemAudioPermission()
                             }
@@ -1115,7 +1202,7 @@ private fun AuthenticatedStudioContent(
                         description = if (useStorageSettings) {
                             "Photo access is disabled in Android settings. Open App Settings to enable Photos/Images for automatic screenshot previews, or use Pick Image anytime."
                         } else {
-                            "Allow image access so AI Keyboard can show newly captured screenshots in the suggestion bar for 1-tap paste."
+                            "Allow image access so Zara Keyboard can show newly captured screenshots in the suggestion bar for 1-tap paste."
                         },
                         isVipAccent = false,
                         primaryButtonText = if (useStorageSettings) "Open App Settings" else "Allow",
@@ -1249,7 +1336,7 @@ private fun ServerVerificationGateOverlay(
             if (isConnecting) {
                 Box(contentAlignment = Alignment.Center) {
                     ForcedNewAppIcon(
-                        logoResId = R.drawable.app_logo_ai_keyboard,
+                        logoResId = R.drawable.zara_keyboard_logo,
                         size = 64.dp,
                         modifier = Modifier.border(1.5.dp, FlagshipEmeraldCyanBrush, RoundedCornerShape(12.dp))
                     )
@@ -1416,7 +1503,9 @@ private fun TabContent(
         defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
     },
     onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
-    onPreloadRewardedAd: () -> Unit = {}
+    onPreloadRewardedAd: () -> Unit = {},
+    onOpenIntroFeatureGuide: () -> Unit = {},
+    onStartInteractiveTour: () -> Unit = {}
 ) {
     Crossfade(targetState = currentTab, label = "tab_crossfade") { tab ->
         when (tab) {
@@ -1503,6 +1592,8 @@ private fun TabContent(
                 onAutoCapitalizeChange = viewModel::setAutoCapitalize,
                 onDoubleSpacePeriodChange = viewModel::setDoubleSpacePeriod,
                 onSmartSuggestionsChange = viewModel::setSmartSuggestionsEnabled,
+                onPersonalLearningChange = viewModel::setPersonalLearningEnabled,
+                onClearLearnedWords = viewModel::clearLearnedWords,
                 onShowNumberRowChange = viewModel::setShowNumberRow,
                 onHeightPresetChange = viewModel::setHeightPreset,
                 onResetDefaults = viewModel::resetDefaults,
@@ -1516,7 +1607,9 @@ private fun TabContent(
                 isBanglishUnlocked = isBanglishUnlocked,
                 onGetItemClaimState = onGetItemClaimState,
                 onClaimAndApply = onClaimAndApply,
-                onPreloadRewardedAd = onPreloadRewardedAd
+                onPreloadRewardedAd = onPreloadRewardedAd,
+                onOpenIntroFeatureGuide = onOpenIntroFeatureGuide,
+                onStartInteractiveTour = onStartInteractiveTour
             )
 
             StudioTab.LANGUAGES -> LanguagesScreen(
@@ -1630,9 +1723,12 @@ private fun TabContent(
                 onMuteSoundOnDeleteChange = viewModel::setMuteSoundOnDelete,
                 onHapticEnabledChange = viewModel::setHapticEnabled,
                 onSmartSuggestionsChange = viewModel::setSmartSuggestionsEnabled,
+                onPersonalLearningChange = viewModel::setPersonalLearningEnabled,
+                onClearLearnedWords = viewModel::clearLearnedWords,
                 onShowKeyBordersChange = viewModel::setShowKeyBorders,
                 onOpenThemeCustomizer = onOpenThemeCustomizer,
                 onReplayFeatureGuide = viewModel::replayFeatureTour,
+                onOpenFullGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
                 onOpenUnlockScreen = onOpenUnlockScreen,
                 accountSummary = accountSummary,
                 isSigningInGoogle = isSigningInGoogle,

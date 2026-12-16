@@ -6,22 +6,28 @@ import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.example.permissions.KeyboardPermissionHelper
+import com.example.permissions.MicrophonePermissionManager
 
 /**
- * Legacy helper Activity aligned with KeyboardPermissionHelper so any permission result stays
- * synchronized with the foreground Activity permission tracker.
+ * Legacy helper Activity aligned with MicrophonePermissionManager so any permission result stays
+ * synchronized with the unified foreground Activity permission tracker.
  */
 class PermissionRequestActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        if (KeyboardPermissionHelper.hasAudioPermission(this)) {
+        val state = MicrophonePermissionManager.evaluateState(this, this)
+        if (state == MicrophonePermissionManager.MicPermissionState.GRANTED) {
+            finishQuietly()
+            return
+        }
+        if (state == MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED) {
+            MicrophonePermissionManager.openAppSettings(this)
             finishQuietly()
             return
         }
 
-        KeyboardPermissionHelper.markAudioPromptStarted(this)
+        MicrophonePermissionManager.onPromptStarted(this)
         ActivityCompat.requestPermissions(
             this,
             arrayOf(Manifest.permission.RECORD_AUDIO),
@@ -38,7 +44,7 @@ class PermissionRequestActivity : Activity() {
         if (requestCode == REQ_RECORD_AUDIO) {
             val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED ||
                 ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
-            KeyboardPermissionHelper.recordAudioPermissionResult(this, granted)
+            MicrophonePermissionManager.onPermissionResult(this, granted)
         }
         finishQuietly()
     }

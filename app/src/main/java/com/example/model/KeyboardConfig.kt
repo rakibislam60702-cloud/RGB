@@ -3098,13 +3098,13 @@ enum class KeyboardLanguage(
         localeTag = "en_US",
         displayName = "English (QWERTY)",
         shortBadge = "EN",
-        spacebarLabel = "ENGLISH · PRO RGB"
+        spacebarLabel = "ENGLISH · Zara Keyboard"
     ),
     BENGALI(
         localeTag = "bn_BD",
         displayName = "বাংলা (Bengali)",
         shortBadge = "বাং",
-        spacebarLabel = "বাংলা · PRO RGB"
+        spacebarLabel = "বাংলা · Zara Keyboard"
     );
 
     fun toggle(): KeyboardLanguage = when (this) {
@@ -3170,6 +3170,7 @@ data class KeyboardSettings(
     val autoCapitalize: Boolean = true,
     val doubleSpacePeriod: Boolean = true,
     val smartSuggestionsEnabled: Boolean = true,
+    val personalLearningEnabled: Boolean = true,
     val englishFontId: String = "en_normal",
     val bengaliFontId: String = "bn_normal",
     val emojiSkinTone: EmojiSkinTone = EmojiSkinTone.DEFAULT,

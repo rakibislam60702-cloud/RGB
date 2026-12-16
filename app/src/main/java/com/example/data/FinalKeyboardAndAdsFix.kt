@@ -232,10 +232,7 @@ object FinalKeyboardAndAdsFix {
     // 4. MIC PERMISSION CHECK AFTER SWITCHING FROM GBOARD (NO STUCK RE-PROMPTS)
     // -------------------------------------------------------------------------
     fun hasMicrophonePermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        return com.example.permissions.MicrophonePermissionManager.hasPermission(context)
     }
 
     fun handleMicTapAfterSwitch(
@@ -243,7 +240,7 @@ object FinalKeyboardAndAdsFix {
         onPermissionGranted: () -> Unit,
         onNeedPermission: () -> Unit
     ) {
-        if (hasMicrophonePermission(context)) {
+        if (com.example.permissions.MicrophonePermissionManager.hasPermission(context)) {
             onPermissionGranted()
         } else {
             onNeedPermission()
@@ -251,15 +248,7 @@ object FinalKeyboardAndAdsFix {
     }
 
     fun openAppPermissionSettings(context: Context) {
-        runCatching {
-            val intent = Intent(
-                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-                Uri.fromParts("package", context.packageName, null)
-            ).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            context.startActivity(intent)
-        }
+        com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
     }
 
     // -------------------------------------------------------------------------

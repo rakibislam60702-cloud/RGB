@@ -53,6 +53,7 @@ class ImeKeyboardSettingsController(
     private var statusResetDone = false
     private var statusEmojiCleared = false
     private var statusClipboardCleared = false
+    private var statusLearnedWordsCleared = false
     private var latestSettings = KeyboardSettings()
 
     private val bgDeep = Color.parseColor("#050814")
@@ -201,6 +202,10 @@ class ImeKeyboardSettingsController(
             addToggleRow(card, "Smart Suggestions", settings.smartSuggestionsEnabled) { next ->
                 persistAsync { preferencesRepository.updateSmartSuggestionsEnabled(next) }
             }
+            addToggleRow(card, "Personal Word Learning", settings.personalLearningEnabled) { next ->
+                com.example.engine.SmartWordPredictor.setPersonalLearningEnabled(next)
+                persistAsync { preferencesRepository.updatePersonalLearningEnabled(next) }
+            }
             addToggleRow(card, "Dedicated Number Row", settings.showNumberRow) { next ->
                 FinalProductionKeyboardSuite.updateQuickSettings(context, numberRowEnabled = next)
                 persistAsync { preferencesRepository.updateShowNumberRow(next) }
@@ -282,15 +287,20 @@ class ImeKeyboardSettingsController(
 
         // 8. Privacy and Permissions
         addSectionCard("Privacy and Permissions") { card ->
-            val micGranted = com.example.permissions.KeyboardPermissionHelper.hasAudioPermission(context)
-            val micPermanentlyDenied = !micGranted &&
-                com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+            val micState = com.example.permissions.MicrophonePermissionManager.evaluateState(context)
+            val micGranted = micState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED
+            val micPermanentlyDenied = micState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
             addSubLabel(
                 card,
-                when {
-                    micGranted -> "Microphone Permission: Granted ✓"
-                    micPermanentlyDenied -> "Microphone Permission: Denied (Open App Settings)"
-                    else -> "Microphone Permission: Needed for Voice Typing"
+                when (micState) {
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED ->
+                        "Microphone Permission: Granted ✓"
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                        "Microphone Permission: Denied (Open App Settings)"
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                        "Microphone Permission: Expired / Revoked (Tap to Re-Allow)"
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT ->
+                        "Microphone Permission: Needed for Voice Typing"
                 },
                 color = when {
                     micGranted -> Color.parseColor("#34D399")
@@ -301,7 +311,13 @@ class ImeKeyboardSettingsController(
             if (!micGranted) {
                 addActionRow(
                     card,
-                    if (micPermanentlyDenied) "Open App Settings for Microphone →" else "Grant Microphone Permission →"
+                    when (micState) {
+                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                            "Open App Settings for Microphone →"
+                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                            "Allow Microphone Again →"
+                        else -> "Grant Microphone Permission →"
+                    }
                 ) {
                     onRequestMicPermission()
                 }
@@ -358,6 +374,21 @@ class ImeKeyboardSettingsController(
                 clipboardManager.clearAll()
                 statusClipboardCleared = true
                 render(latestSettings)
+            }
+            val learnedCount = com.example.engine.SmartWordPredictor.getLearnedWordCount()
+            val learnedLabel = if (statusLearnedWordsCleared) {
+                "Learned Words Cleared ✓"
+            } else {
+                "Clear Learned Words ($learnedCount saved)"
+            }
+            addActionRow(card, learnedLabel) {
+                persistAsync {
+                    com.example.engine.SmartWordPredictor.clearLearnedWords(context)
+                    withContext(Dispatchers.Main) {
+                        statusLearnedWordsCleared = true
+                        render(latestSettings)
+                    }
+                }
             }
         }
 

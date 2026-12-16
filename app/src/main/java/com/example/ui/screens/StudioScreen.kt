@@ -78,6 +78,7 @@ import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Palette
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
@@ -97,6 +98,7 @@ import com.example.ui.components.BlueVerifiedBadge
 import com.example.ui.components.ExactEmojiGlyphIcon
 import com.example.ui.components.ExactStickerGlyphIcon
 import com.example.ui.components.ExactVoiceGlyphIcon
+import com.example.ui.components.GlowingFeatherGlyphIcon
 import com.example.ui.components.KeyboardSettingsPanel
 import com.example.ui.components.ModernEmojiLibraryPanel
 import com.example.ui.components.Premium3DStickerTile
@@ -419,6 +421,8 @@ fun StudioScreen(
     onAutoCapitalizeChange: (Boolean) -> Unit = {},
     onDoubleSpacePeriodChange: (Boolean) -> Unit = {},
     onSmartSuggestionsChange: (Boolean) -> Unit = {},
+    onPersonalLearningChange: (Boolean) -> Unit = {},
+    onClearLearnedWords: () -> Unit = {},
     onShowNumberRowChange: (Boolean) -> Unit = {},
     onHeightPresetChange: (KeyboardHeightPreset) -> Unit = {},
     onResetDefaults: () -> Unit = {},
@@ -437,6 +441,8 @@ fun StudioScreen(
         onUnlocked()
     },
     onPreloadRewardedAd: () -> Unit = {},
+    onOpenIntroFeatureGuide: () -> Unit = {},
+    onStartInteractiveTour: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -623,13 +629,29 @@ fun StudioScreen(
         onDispose { voiceController.destroy() }
     }
 
+    val studioLifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(studioLifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME &&
+                com.example.permissions.MicrophonePermissionManager.hasPermission(context)
+            ) {
+                showMicPermissionDialog = false
+            }
+        }
+        studioLifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { studioLifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     val audioPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        context.findActivity()?.let { act ->
-            com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(act, granted)
+        val act = context.findActivity()
+        val permState = if (act != null) {
+            com.example.permissions.MicrophonePermissionManager.onPermissionResult(act, granted)
+        } else {
+            com.example.permissions.MicrophonePermissionManager.evaluateState(context)
         }
-        if (granted) {
+        if (permState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED) {
             val locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId)
             showVoiceBanner = true
             voiceController.startListening(locale, lockedContinuous = pendingLockedVoiceAfterPermission)
@@ -637,7 +659,7 @@ fun StudioScreen(
         } else {
             pendingLockedVoiceAfterPermission = false
             showVoiceBanner = true
-            val permDenied = com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+            val permDenied = permState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
             voiceState = OnlineVoiceTypingController.VoiceListeningState(
                 isListening = false,
                 locale = OnlineVoiceTypingController.localeForLanguageId(latestActiveLangId),
@@ -649,17 +671,18 @@ fun StudioScreen(
     }
 
     if (showMicPermissionDialog) {
-        val micPermanentlyDenied = com.example.permissions.KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+        val micState = com.example.permissions.MicrophonePermissionManager.evaluateState(
+            context,
+            context.findActivity()
+        )
+        val micPermanentlyDenied =
+            micState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
         RakibNeonPermissionDialog(
             title = "Microphone Permission",
-            description = if (micPermanentlyDenied) {
-                "Microphone permission was permanently denied. Open App Settings to enable Microphone for voice typing."
-            } else {
-                "Please allow microphone permission to use voice input feature."
-            },
+            description = com.example.permissions.MicrophonePermissionManager.getUserMessage(micState),
             icon = Icons.Rounded.Mic,
             isVipAccent = false,
-            primaryButtonText = if (micPermanentlyDenied) "Open App Settings" else "Allow",
+            primaryButtonText = com.example.permissions.MicrophonePermissionManager.getPrimaryActionLabel(micState),
             secondaryButtonText = "Not Now",
             primaryTestTag = "studio_mic_dialog_allow_btn",
             secondaryTestTag = "studio_mic_dialog_not_now_btn",
@@ -667,10 +690,10 @@ fun StudioScreen(
             onPrimaryClick = {
                 showMicPermissionDialog = false
                 if (micPermanentlyDenied) {
-                    com.example.permissions.KeyboardPermissionHelper.openAppSettings(context)
+                    com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
                 } else {
                     pendingLockedVoiceAfterPermission = pendingVoiceLockRequested
-                    com.example.permissions.KeyboardPermissionHelper.markAudioPromptStarted(context)
+                    com.example.permissions.MicrophonePermissionManager.onPromptStarted(context)
                     audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
@@ -1361,9 +1384,10 @@ fun StudioScreen(
                                 )
                             }
 
-                            // 6. Uniquely Highlighted AI Pill Button with Sparkle Icon
+                            // 6. Uniquely Highlighted AI Pill Button with Glowing Feather Icon
                             val isAiUnlocked = resolvedAiUnlocked
                             val aiActive = activeOverlay == StudioOverlayMode.AI_HUB
+                            val aiHubCd = stringResource(R.string.cd_ai_hub)
                             Box(
                                 modifier = Modifier
                                     .onGloballyPositioned { coords ->
@@ -1386,6 +1410,7 @@ fun StudioScreen(
                                         ),
                                         shape = CircleShape
                                     )
+                                    .semantics { contentDescription = aiHubCd }
                                     .clickable {
                                         onKeyFeedback(true)
                                         if (!isAiUnlocked) {
@@ -1404,23 +1429,15 @@ fun StudioScreen(
                                     .testTag("studio_kb_ai_hub"),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .width(if (isCompactToolbar) 26.dp else 28.dp)
+                                        .height(17.dp),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = stringResource(R.string.cd_ai_hub),
-                                        tint = Color(0xFF66F5FF),
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "AI",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White,
-                                        maxLines = 1,
-                                        softWrap = false
+                                    GlowingFeatherGlyphIcon(
+                                        isActive = aiActive,
+                                        modifier = Modifier.size(if (isCompactToolbar) 16.dp else 17.dp)
                                     )
                                 }
                             }
@@ -1560,8 +1577,18 @@ fun StudioScreen(
                         }
                     }
                     val learningRev = MultilingualSuggestionEngine.learningRevision
-                    val prediction = remember(textBeforeCursor, settings.activeLanguageId, learningRev) {
-                        SmartWordPredictor.predict(textBeforeCursor, settings.activeLanguageId, context)
+                    val prediction = remember(
+                        textBeforeCursor,
+                        settings.activeLanguageId,
+                        settings.personalLearningEnabled,
+                        learningRev
+                    ) {
+                        SmartWordPredictor.predict(
+                            textBeforeCursor = textBeforeCursor,
+                            languageId = settings.activeLanguageId,
+                            context = context,
+                            allowPersonalLearning = settings.personalLearningEnabled
+                        )
                     }
                     val isBanglishMode = settings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
                         resolvedBanglishUnlocked
@@ -1744,9 +1771,11 @@ fun StudioScreen(
                         }
 
                         if (settings.smartSuggestionsEnabled) {
-                            val topThree = prediction.suggestions.take(3)
+                            val allSuggestions = (prediction.suggestions.take(3) + prediction.extraSuggestions)
+                                .distinct()
+                                .take(8)
                             itemsIndexed(
-                                items = topThree,
+                                items = allSuggestions,
                                 key = { idx, suggestion -> "rank_${idx}_$suggestion" }
                             ) { rankIndex, suggestion ->
                                 val isPrimary = rankIndex == 0
@@ -1910,6 +1939,8 @@ fun StudioScreen(
                             onAutoCapitalizeChange = onAutoCapitalizeChange,
                             onDoubleSpacePeriodChange = onDoubleSpacePeriodChange,
                             onSmartSuggestionsChange = onSmartSuggestionsChange,
+                            onPersonalLearningChange = onPersonalLearningChange,
+                            onClearLearnedWords = onClearLearnedWords,
                             onShowNumberRowChange = onShowNumberRowChange,
                             onHeightPresetChange = onHeightPresetChange,
                             onSelectLanguageById = onSelectLanguageById,
@@ -2365,6 +2396,8 @@ fun StudioScreen(
                             imeStatus = imeStatus,
                             onOpenImeSettings = onOpenImeSettings,
                             onShowImePicker = onShowImePicker,
+                            onOpenIntroFeatureGuide = onOpenIntroFeatureGuide,
+                            onStartInteractiveTour = onStartInteractiveTour,
                             featureTourCoordinates = featureTourCoordinates
                         )
                     }
@@ -3827,6 +3860,8 @@ private fun HomeSetupAndGuideSection(
     imeStatus: ImeStatus,
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
+    onOpenIntroFeatureGuide: () -> Unit = {},
+    onStartInteractiveTour: () -> Unit = {},
     featureTourCoordinates: FeatureTourCoordinates? = null
 ) {
     val strings = LocalAppStrings.current
@@ -3868,6 +3903,32 @@ private fun HomeSetupAndGuideSection(
             modifier = Modifier.onGloballyPositioned { coords ->
                 featureTourCoordinates?.register(FeatureTourTarget.SELECT_KEYBOARD, coords.boundsInRoot())
             }
+        )
+
+        MinimalistStepCard(
+            title = "Zara Keyboard Intro & Feature Guide",
+            subtitle = "৮টি ফিচার কার্ড, সহজ সেটআপ নির্দেশিকা ও সম্পূর্ণ গাইড দেখুন",
+            isComplete = false,
+            completeBadgeText = "",
+            completeColor = PillIceBlueText,
+            completeContainer = PillIceBlueBg,
+            idleAccent = PillIceBlueText,
+            icon = Icons.Filled.AutoAwesome,
+            onClick = onOpenIntroFeatureGuide,
+            testTag = "btn_open_intro_feature_guide"
+        )
+
+        MinimalistStepCard(
+            title = "Interactive Feature Tour",
+            subtitle = "অ্যাপের প্রতিটি বাটন ও ন্যাভিগেশন লাইভ স্পটলাইট ট্যুরের মাধ্যমে দেখুন",
+            isComplete = false,
+            completeBadgeText = "",
+            completeColor = PillIceBlueText,
+            completeContainer = PillIceBlueBg,
+            idleAccent = PillMutedGoldText,
+            icon = Icons.Filled.PlayArrow,
+            onClick = onStartInteractiveTour,
+            testTag = "btn_start_interactive_tour"
         )
     }
 }

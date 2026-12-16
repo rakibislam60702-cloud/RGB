@@ -53,7 +53,7 @@ data class PromoBannerConfig(
         get() = banner2Image.trim().ifBlank { banner2Url.trim() }
 
     companion object {
-        const val DEFAULT_BANNER1_TITLE = "AI Keyboard — Rakib official"
+        const val DEFAULT_BANNER1_TITLE = "Zara Keyboard — Rakib official"
         const val DEFAULT_BANNER1_SUBTITLE = "Touch Spark RGB • 170+ AI Shayari • Voice Lock"
         const val DEFAULT_BANNER2_TITLE = "✨ Special Features"
         const val DEFAULT_BANNER2_SUBTITLE = "Custom Photo Themes, 200+ Touch FX, Stylish Fonts & AI Hub"

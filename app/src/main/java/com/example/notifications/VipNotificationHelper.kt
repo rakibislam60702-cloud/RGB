@@ -128,7 +128,7 @@ object VipNotificationHelper {
         ensureChannels(context)
         val cfg = state.adminConfig
         val title = cfg.offerTitle.takeIf { it.isNotBlank() }
-            ?: "✨ Special VIP Offer • AI Keyboard"
+            ?: "✨ Special VIP Offer • Zara Keyboard"
         val customBn = cfg.offerMessageBn.trim()
         val customEn = cfg.offerMessageEn.trim()
         val body = when {
@@ -210,7 +210,7 @@ object VipNotificationHelper {
                     "VIP Special Offers",
                     NotificationManager.IMPORTANCE_LOW
                 ).apply {
-                    description = "Periodic special offers for AI Keyboard VIP features"
+                    description = "Periodic special offers for Zara Keyboard VIP features"
                 }
             )
         }

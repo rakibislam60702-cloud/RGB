@@ -3,80 +3,74 @@ package com.example.ui.components
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Keyboard
-import androidx.compose.material.icons.filled.Mic
-import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.TouchApp
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
-import com.example.R
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.model.ImeStatus
-import com.example.ui.theme.ActionTextSoftWhite
-import com.example.ui.theme.FlagshipHeroTitleBrush
+import com.example.permissions.MicrophonePermissionManager
+import com.example.ui.theme.GlassBorder
+import com.example.ui.theme.GlassCardInner
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.NeonActionPillButton
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonEmerald
-import com.example.ui.theme.NeonGlassCardContainer
-import com.example.ui.theme.NeonSetupPermissionRowCard
-import com.example.ui.theme.NotoSansBengaliFamily
-import com.example.ui.theme.OrbitronFamily
-import com.example.ui.theme.RakibNeonThemeTokens
-import com.example.ui.theme.RoyalGold
-import com.example.ui.theme.RoyalIndigoActionButton
+import com.example.ui.theme.NeonMagenta
+import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import com.example.ui.theme.midnightNavyIndigoWallpaper
-import com.example.ui.theme.rememberNeonBorderBrush
 
 /**
- * Clean One-Time Startup Setup Stepper shown once on first launch (`setupCompleted == false`):
- *  - Step 1: Requests RECORD_AUDIO and POST_NOTIFICATIONS (API 33+) together in one tap.
- *  - Step 2: Guides enabling "AI Keyboard" in Android Language & Input settings.
- *  - Step 3: Guides selecting "AI Keyboard" as the active input method.
- * Once finished (or skipped), persists `setupCompleted = true` and never appears again.
+ * Full Zara Keyboard Onboarding & Feature Guide experience:
+ *  1. Intro Welcome Screen (animated dark-navy neon logo + Get Started & Skip)
+ *  2. Keyboard Setup Guide (Illustrated Step 1 Enable, Step 2 Select + Voice Mic/Notifications)
+ *  3. Feature Guide (8 separate neon cards covering genuine app features)
+ *  4. Guide Completion Screen ("You're ready to use Zara Keyboard!" + Start Using / Interactive Tour)
  */
 @Composable
 fun StartupSetupStepper(
@@ -84,233 +78,233 @@ fun StartupSetupStepper(
     onOpenImeSettings: () -> Unit,
     onShowImePicker: () -> Unit,
     onCompleteSetup: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    initialPage: ZaraGuidePage = ZaraGuidePage.INTRO,
+    isReplayMode: Boolean = false,
+    onStartInteractiveTour: (() -> Unit)? = null,
+    onOpenFeatureArea: ((ZaraFeatureAreaId) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val scrollState = rememberScrollState()
+    var currentPage by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
 
-    val requiredPermissions = remember {
-        buildList {
-            add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-    }
-
-    fun checkPermissionsGranted(): Boolean {
-        return requiredPermissions.all { perm ->
-            ContextCompat.checkSelfPermission(context, perm) == PackageManager.PERMISSION_GRANTED
+    fun checkNotifGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+        } else {
+            true
         }
     }
 
-    val permPrefs = remember(context) {
-        context.getSharedPreferences("rakib_permissions_prefs", android.content.Context.MODE_PRIVATE)
+    var micPermState by remember {
+        mutableStateOf(
+            MicrophonePermissionManager.evaluateState(
+                context,
+                context as? android.app.Activity
+            )
+        )
     }
-    var permissionsGranted by remember { mutableStateOf(checkPermissionsGranted()) }
-    var permissionsRequestedOnce by remember {
-        mutableStateOf(permPrefs.getBoolean("mic_permission_prompted_once", false))
+    var notifGranted by remember { mutableStateOf(checkNotifGranted()) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                micPermState = MicrophonePermissionManager.evaluateState(
+                    context,
+                    context as? android.app.Activity
+                )
+                notifGranted = checkNotifGranted()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     val multiPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestMultiplePermissions()
     ) { results ->
-        permissionsRequestedOnce = true
-        permPrefs.edit()
-            .putBoolean("mic_permission_prompted_once", true)
-            .putBoolean("mic_activity_prompted_once", true)
-            .apply()
         if (results.containsKey(Manifest.permission.RECORD_AUDIO)) {
             (context as? android.app.Activity)?.let { act ->
-                com.example.permissions.KeyboardPermissionHelper.recordAudioPermissionResult(
+                MicrophonePermissionManager.onPermissionResult(
                     act,
                     results[Manifest.permission.RECORD_AUDIO] == true
                 )
             }
         }
-        permissionsGranted = results.values.all { it } || checkPermissionsGranted()
+        micPermState = MicrophonePermissionManager.evaluateState(
+            context,
+            context as? android.app.Activity
+        )
+        notifGranted = checkNotifGranted()
     }
 
-    val micGranted = ContextCompat.checkSelfPermission(
-        context,
-        Manifest.permission.RECORD_AUDIO
-    ) == PackageManager.PERMISSION_GRANTED
-    val step1Done = permissionsGranted || micGranted
+    LaunchedEffect(currentPage) {
+        scrollState.scrollTo(0)
+    }
+
+    // Sub-screen Back navigation: step backward cleanly or dismiss when in replay mode
+    BackHandler(enabled = currentPage != ZaraGuidePage.INTRO || isReplayMode) {
+        when (currentPage) {
+            ZaraGuidePage.INTRO -> if (isReplayMode) onCompleteSetup()
+            ZaraGuidePage.SETUP -> currentPage = ZaraGuidePage.INTRO
+            ZaraGuidePage.FEATURES -> currentPage = ZaraGuidePage.SETUP
+            ZaraGuidePage.COMPLETE -> currentPage = ZaraGuidePage.FEATURES
+        }
+    }
+
+    val micGranted = micPermState == MicrophonePermissionManager.MicPermissionState.GRANTED
+    val isMicPermDenied = micPermState == MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
+
+    val handleRequestPermissions = {
+        val liveMicState = MicrophonePermissionManager.evaluateState(
+            context,
+            context as? android.app.Activity
+        )
+        if (liveMicState == MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED) {
+            MicrophonePermissionManager.openAppSettings(context)
+        } else {
+            val permsToRequest = buildList {
+                if (liveMicState != MicrophonePermissionManager.MicPermissionState.GRANTED) {
+                    add(Manifest.permission.RECORD_AUDIO)
+                }
+                if (!checkNotifGranted() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    add(Manifest.permission.POST_NOTIFICATIONS)
+                }
+            }.toTypedArray()
+            if (permsToRequest.isNotEmpty()) {
+                if (Manifest.permission.RECORD_AUDIO in permsToRequest) {
+                    MicrophonePermissionManager.onPromptStarted(context)
+                }
+                multiPermissionLauncher.launch(permsToRequest)
+            } else {
+                micPermState = liveMicState
+                notifGranted = true
+            }
+        }
+    }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .midnightNavyIndigoWallpaper()
             .statusBarsPadding()
+            .navigationBarsPadding()
             .testTag("startup_setup_stepper"),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .widthIn(max = 520.dp)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 18.dp, vertical = 20.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .widthIn(max = 560.dp)
+                .verticalScroll(scrollState)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // Futuristic Neon Permission Header Card
-            NeonGlassCardContainer(
+            // Top step bar + compact close/skip
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                cornerRadius = 22.dp,
-                borderWidth = 1.6.dp,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 16.dp)
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ForcedNewAppIcon(
-                        logoResId = R.drawable.app_logo_ai_keyboard,
-                        size = 64.dp,
-                        modifier = Modifier.border(1.5.dp, rememberNeonBorderBrush(), RoundedCornerShape(12.dp))
-                    )
-
+                ZaraGuidePage.entries.forEach { page ->
+                    val isActive = currentPage == page
+                    val isDone = page.stepIndex < currentPage.stepIndex
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(RakibNeonThemeTokens.GlassChipBg)
-                            .border(1.dp, RoyalGold.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
-                            .padding(horizontal = 12.dp, vertical = 4.dp)
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                if (isActive) {
+                                    Brush.horizontalGradient(
+                                        listOf(
+                                            NeonCyan.copy(alpha = 0.22f),
+                                            NeonViolet.copy(alpha = 0.22f)
+                                        )
+                                    )
+                                } else {
+                                    Brush.horizontalGradient(
+                                        listOf(GlassCardInner, GlassCardInner)
+                                    )
+                                }
+                            )
+                            .border(
+                                width = if (isActive) 1.3.dp else 1.dp,
+                                color = when {
+                                    isActive -> NeonCyan
+                                    isDone -> NeonMagenta.copy(alpha = 0.55f)
+                                    else -> GlassBorder
+                                },
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .clickable { currentPage = page }
+                            .padding(horizontal = 4.dp, vertical = 6.dp)
+                            .testTag("guide_step_tab_${page.name.lowercase()}"),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "⚡ ONE-TIME QUICK SETUP",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = RoyalGold
-                        )
-                    }
-
-                    Text(
-                        text = "AI Keyboard — Rakib official",
-                        style = androidx.compose.material3.MaterialTheme.typography.titleMedium.copy(
-                            fontFamily = OrbitronFamily,
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            brush = FlagshipHeroTitleBrush
-                        ),
-                        textAlign = TextAlign.Center
-                    )
-
-                    Text(
-                        text = "একবার সেটআপ করলেই ভয়েস টাইপিং ও RGB কীবোর্ড সবসময় স্মুথভাবে চলবে।",
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
-                    ) {
-                        MiniPermissionStatusCircle(
-                            icon = Icons.Filled.Mic,
-                            label = "Voice Mic",
-                            done = step1Done
-                        )
-                        MiniPermissionStatusCircle(
-                            icon = Icons.Filled.NotificationsActive,
-                            label = "Alerts",
-                            done = step1Done
-                        )
-                        MiniPermissionStatusCircle(
-                            icon = Icons.Filled.Keyboard,
-                            label = "Keyboard",
-                            done = imeStatus.isEnabled && imeStatus.isSelected
-                        )
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Text(
+                                text = "${page.stepIndex + 1}/4",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 9.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isActive) NeonCyan else TextSecondary
+                            )
+                            Text(
+                                text = page.badgeTitleEn,
+                                fontSize = 10.sp,
+                                fontWeight = if (isActive) FontWeight.ExtraBold else FontWeight.Medium,
+                                color = if (isActive) TextPrimary else TextSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
 
-            // STEP 1: One-Tap Permissions (Mic + Notifications)
-            NeonSetupPermissionRowCard(
-                title = "Microphone Permission",
-                subtitle = "ভয়েস টাইপিং (Mic) ও দরকারি নোটিফিকেশন চালু করতে একবার Allow করুন।",
-                icon = if (step1Done) Icons.Filled.CheckCircle else Icons.Filled.Mic,
-                actionLabel = if (step1Done) "Granted ✓" else "Allow",
-                isCompleted = step1Done,
-                actionEnabled = !step1Done,
-                actionTestTag = "stepper_btn_permissions",
-                onActionClick = {
-                    val alreadyPromptedMic = permPrefs.getBoolean("mic_permission_prompted_once", false)
-                    val permissionsToRequest = if (alreadyPromptedMic) {
-                        requiredPermissions.filterNot { it == Manifest.permission.RECORD_AUDIO }.toTypedArray()
-                    } else {
-                        requiredPermissions
-                    }
-                    if (!alreadyPromptedMic) {
-                        permissionsRequestedOnce = true
-                        permPrefs.edit()
-                            .putBoolean("mic_permission_prompted_once", true)
-                            .putBoolean("mic_activity_prompted_once", true)
-                            .apply()
-                    }
-                    if (permissionsToRequest.isNotEmpty()) {
-                        multiPermissionLauncher.launch(permissionsToRequest)
-                    }
-                }
-            )
+            AnimatedContent(
+                targetState = currentPage,
+                transitionSpec = { fadeIn() togetherWith fadeOut() },
+                label = "zara_guide_page_transition"
+            ) { page ->
+                when (page) {
+                    ZaraGuidePage.INTRO -> ZaraIntroWelcomePage(
+                        onGetStarted = { currentPage = ZaraGuidePage.SETUP },
+                        onSkip = onCompleteSetup
+                    )
 
-            // STEP 2: Enable AI Keyboard in Android Settings
-            NeonSetupPermissionRowCard(
-                title = "Enable AI Keyboard",
-                subtitle = "ফোনের Keyboard Settings-এ গিয়ে \"AI Keyboard\" সুইচটি ON করে ফিরে আসুন।",
-                icon = if (imeStatus.isEnabled) Icons.Filled.CheckCircle else Icons.Filled.Keyboard,
-                actionLabel = if (imeStatus.isEnabled) "Enabled ✓" else "Enable",
-                isCompleted = imeStatus.isEnabled,
-                actionEnabled = !imeStatus.isEnabled,
-                actionTestTag = "stepper_btn_enable_ime",
-                onActionClick = onOpenImeSettings
-            )
+                    ZaraGuidePage.SETUP -> ZaraKeyboardSetupPage(
+                        imeStatus = imeStatus,
+                        micGranted = micGranted,
+                        notifGranted = notifGranted,
+                        isMicPermDenied = isMicPermDenied,
+                        onRequestPermissions = handleRequestPermissions,
+                        onOpenImeSettings = onOpenImeSettings,
+                        onShowImePicker = onShowImePicker,
+                        onBack = { currentPage = ZaraGuidePage.INTRO },
+                        onNextFeatureGuide = { currentPage = ZaraGuidePage.FEATURES }
+                    )
 
-            // STEP 3: Select AI Keyboard as Default Input Method
-            NeonSetupPermissionRowCard(
-                title = "Select AI Keyboard",
-                subtitle = "আপনার ডিফল্ট কীবোর্ড হিসেবে \"AI Keyboard\" বেছে নিন।",
-                icon = if (imeStatus.isSelected) Icons.Filled.CheckCircle else Icons.Filled.TouchApp,
-                actionLabel = if (imeStatus.isSelected) "Active ✓" else "Select",
-                isCompleted = imeStatus.isSelected,
-                actionEnabled = !imeStatus.isSelected,
-                actionTestTag = "stepper_btn_select_ime",
-                onActionClick = onShowImePicker
-            )
+                    ZaraGuidePage.FEATURES -> ZaraFeatureGuidePage(
+                        onOpenFeatureArea = onOpenFeatureArea,
+                        onBack = { currentPage = ZaraGuidePage.SETUP },
+                        onNextComplete = { currentPage = ZaraGuidePage.COMPLETE }
+                    )
 
-            // Primary Continue / Finish CTA
-            val allReady = step1Done && imeStatus.isEnabled && imeStatus.isSelected
-            NeonActionPillButton(
-                text = if (allReady) "🚀 সব প্রস্তুত! স্টুডিও শুরু করুন" else "সেটআপ সম্পন্ন / অ্যাপে প্রবেশ করুন",
-                isVipGold = allReady,
-                showArrow = true,
-                onClick = onCompleteSetup,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = 52.dp)
-                    .testTag("stepper_btn_finish")
-            )
-
-            if (!allReady) {
-                RoyalIndigoActionButton(
-                    onClick = onCompleteSetup,
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(min = 48.dp)
-                        .testTag("stepper_btn_skip")
-                ) {
-                    Text(
-                        text = if (permissionsRequestedOnce) "পরে সেট করব (Skip)" else "এখন বাদ দিন (Skip)",
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ActionTextSoftWhite
+                    ZaraGuidePage.COMPLETE -> ZaraGuideCompletionPage(
+                        imeStatus = imeStatus,
+                        micGranted = micGranted,
+                        onStartUsingKeyboard = onCompleteSetup,
+                        onStartInteractiveTour = {
+                            onStartInteractiveTour?.invoke() ?: onCompleteSetup()
+                        },
+                        onBack = { currentPage = ZaraGuidePage.FEATURES }
                     )
                 }
             }
@@ -319,40 +313,3 @@ fun StartupSetupStepper(
         }
     }
 }
-
-@Composable
-private fun MiniPermissionStatusCircle(
-    icon: ImageVector,
-    label: String,
-    done: Boolean
-) {
-    val accent = if (done) NeonEmerald else NeonCyan
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .size(42.dp)
-                .clip(CircleShape)
-                .background(RakibNeonThemeTokens.GlassChipBg)
-                .border(1.3.dp, accent.copy(alpha = 0.85f), CircleShape),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = if (done) Icons.Filled.CheckCircle else icon,
-                contentDescription = label,
-                tint = accent,
-                modifier = Modifier.size(20.dp)
-            )
-        }
-        Text(
-            text = label,
-            fontFamily = JetBrainsMonoFamily,
-            fontSize = 10.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = if (done) NeonEmerald else TextPrimary
-        )
-    }
-}
-

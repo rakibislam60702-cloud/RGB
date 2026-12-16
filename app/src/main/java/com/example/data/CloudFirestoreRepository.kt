@@ -170,7 +170,7 @@ class CloudFirestoreRepository private constructor(context: Context) {
             val existing = docRef.get().await()
             val cleanDeviceName = FirebaseRemoteManager.buildCleanDeviceName(Build.MANUFACTURER, Build.MODEL)
                 .take(120)
-            val safeDisplayName = user.displayName.orEmpty().trim().ifBlank { "AI Keyboard User" }.take(120)
+            val safeDisplayName = user.displayName.orEmpty().trim().ifBlank { "Zara Keyboard User" }.take(120)
             val safeEmail = user.email.orEmpty().trim().take(160)
             val safePhotoUrl = user.photoUrl?.toString().orEmpty().trim().take(512)
             val safeRkId = rkId.trim().ifBlank { "RK-00000000" }.take(64)

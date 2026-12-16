@@ -75,21 +75,15 @@ object FullAndFinalVoiceAndKeyboardEngine {
         callbacks: VoiceTypingCallbacks
     ) {
         try {
-            if (!hasAudioPermission(context)) {
-                if (context is Activity && !context.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)) {
-                    postMain {
-                        try {
-                            callbacks.onOpenSettings()
-                        } catch (_: Exception) {
-                        }
-                    }
+            val permState = com.example.permissions.MicrophonePermissionManager.evaluateState(
+                context = context,
+                activity = context as? Activity
+            )
+            if (permState != com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED) {
+                if (permState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED) {
+                    postMain { runCatching { callbacks.onOpenSettings() } }
                 } else {
-                    postMain {
-                        try {
-                            callbacks.onNeedPermission()
-                        } catch (_: Exception) {
-                        }
-                    }
+                    postMain { runCatching { callbacks.onNeedPermission() } }
                 }
                 return
             }
@@ -109,7 +103,15 @@ object FullAndFinalVoiceAndKeyboardEngine {
 
             postMain {
                 try {
-                    val recognizer = SpeechRecognizer.createSpeechRecognizer(appCtx)
+                    val recognizer = try {
+                        SpeechRecognizer.createSpeechRecognizer(appCtx)
+                    } catch (_: SecurityException) {
+                        val rev = com.example.permissions.MicrophonePermissionManager.onSecurityExceptionOrRevoked(appCtx)
+                        callbacks.onVoiceStoppedOrError(
+                            com.example.permissions.MicrophonePermissionManager.getUserMessage(rev)
+                        )
+                        return@postMain
+                    }
                     speechRecognizer = recognizer
 
                     val localeTag = when (languageCode.trim().lowercase()) {
@@ -152,7 +154,10 @@ object FullAndFinalVoiceAndKeyboardEngine {
                             val msg = when (error) {
                                 SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                                 SpeechRecognizer.ERROR_CLIENT -> "Voice client reset"
-                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+                                SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                                    val rev = com.example.permissions.MicrophonePermissionManager.onSecurityExceptionOrRevoked(appCtx)
+                                    com.example.permissions.MicrophonePermissionManager.getUserMessage(rev)
+                                }
                                 SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Check internet for voice typing"
                                 SpeechRecognizer.ERROR_NO_MATCH -> "No speech matched"
                                 SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Voice busy, try again"
@@ -192,7 +197,17 @@ object FullAndFinalVoiceAndKeyboardEngine {
                         override fun onEvent(eventType: Int, params: Bundle?) {}
                     })
 
-                    recognizer.startListening(intent)
+                    try {
+                        recognizer.startListening(intent)
+                    } catch (_: SecurityException) {
+                        isVoiceListening = false
+                        val rev = com.example.permissions.MicrophonePermissionManager.onSecurityExceptionOrRevoked(appCtx)
+                        runCatching {
+                            callbacks.onVoiceStoppedOrError(
+                                com.example.permissions.MicrophonePermissionManager.getUserMessage(rev)
+                            )
+                        }
+                    }
                 } catch (_: Exception) {
                     isVoiceListening = false
                     try {
@@ -221,17 +236,9 @@ object FullAndFinalVoiceAndKeyboardEngine {
 
     fun isVoiceCurrentlyListening(): Boolean = isVoiceListening
 
-    // 2. Microphone permission check: when granted, never re-ask or open Settings
+    // 2. Microphone permission check: always live via MicrophonePermissionManager
     fun hasAudioPermission(context: Context): Boolean {
-        return try {
-            val appCtx = context.applicationContext ?: context
-            ContextCompat.checkSelfPermission(
-                appCtx,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-        } catch (_: Exception) {
-            false
-        }
+        return com.example.permissions.MicrophonePermissionManager.hasPermission(context)
     }
 
     // 3. Clipboard popup: shows ONCE above keyboard with colorful border, no auto-vanish timer,
@@ -409,8 +416,8 @@ object FullAndFinalVoiceAndKeyboardEngine {
         return nextLang
     }
 
-    // 7. Clean "AI Keyboard" label & crash guards for typing/voice hold
-    fun getCleanInputMethodLabel(): String = "AI Keyboard"
+    // 7. Clean "Zara Keyboard" label & crash guards for typing/voice hold
+    fun getCleanInputMethodLabel(): String = "Zara Keyboard"
 
     fun showInputPicker(context: Context) {
         try {

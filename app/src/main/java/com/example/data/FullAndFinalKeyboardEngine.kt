@@ -333,10 +333,7 @@ object FullAndFinalKeyboardEngine {
     // 5. Mic button: if RECORD_AUDIO is already granted, start voice immediately;
     //    never force-open settings when permission is already granted
     fun isMicrophoneGranted(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        return com.example.permissions.MicrophonePermissionManager.hasPermission(context)
     }
 
     fun onMicIconClicked(
@@ -345,30 +342,16 @@ object FullAndFinalKeyboardEngine {
         onRequestRuntimePermission: () -> Unit,
         onOpenAppSettingsIfPermanentlyDenied: () -> Unit
     ) {
-        if (isMicrophoneGranted(context)) {
-            postOnMain { onStartVoiceInput() }
-            return
-        }
-        if (context is Activity) {
-            val shouldShowRationale = context.shouldShowRequestPermissionRationale(Manifest.permission.RECORD_AUDIO)
-            if (shouldShowRationale) {
-                postOnMain { onRequestRuntimePermission() }
-            } else {
-                val permPrefs = context.getSharedPreferences("rakib_permissions_prefs", Context.MODE_PRIVATE)
-                val permanentlyDenied = permPrefs.getBoolean("mic_permanently_denied", false)
-                if (permanentlyDenied) {
-                    postOnMain { onOpenAppSettingsIfPermanentlyDenied() }
-                } else {
-                    postOnMain { onRequestRuntimePermission() }
-                }
-            }
-        } else {
-            postOnMain { onRequestRuntimePermission() }
-        }
+        com.example.permissions.MicrophonePermissionManager.handleMicRequest(
+            context = context,
+            onGranted = { postOnMain { onStartVoiceInput() } },
+            onRequestViaActivity = { postOnMain { onRequestRuntimePermission() } },
+            onOpenAppSettings = { postOnMain { onOpenAppSettingsIfPermanentlyDenied() } }
+        )
     }
 
-    // 6. Input Method Switcher clean label ("AI Keyboard")
-    fun getInputMethodDisplayName(): String = "AI Keyboard"
+    // 6. Input Method Switcher clean label ("Zara Keyboard")
+    fun getInputMethodDisplayName(): String = "Zara Keyboard"
 
     fun openInputMethodPicker(context: Context) {
         try {

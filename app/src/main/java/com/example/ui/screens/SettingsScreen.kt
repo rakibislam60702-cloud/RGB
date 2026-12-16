@@ -159,9 +159,12 @@ fun SettingsScreen(
     onMuteSoundOnDeleteChange: (Boolean) -> Unit = {},
     onHapticEnabledChange: (Boolean) -> Unit,
     onSmartSuggestionsChange: (Boolean) -> Unit,
+    onPersonalLearningChange: (Boolean) -> Unit = {},
+    onClearLearnedWords: () -> Unit = {},
     onShowKeyBordersChange: (Boolean) -> Unit,
     onOpenThemeCustomizer: () -> Unit,
     onReplayFeatureGuide: () -> Unit,
+    onOpenFullGuide: () -> Unit = {},
     onOpenUnlockScreen: () -> Unit,
     accountSummary: AuthAccountSummary? = null,
     isSigningInGoogle: Boolean = false,
@@ -189,6 +192,7 @@ fun SettingsScreen(
     val context = LocalContext.current
     val bodyFont = if (appUiLanguage == AppUiLanguage.BENGALI) NotoSansBengaliFamily else FontFamily.Default
     var copiedDeviceId by remember { mutableStateOf(false) }
+    var learnedWordsCleared by remember { mutableStateOf(false) }
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
 
     LaunchedEffect(Unit) {
@@ -199,6 +203,13 @@ fun SettingsScreen(
         if (copiedDeviceId) {
             delay(2_000L)
             copiedDeviceId = false
+        }
+    }
+
+    LaunchedEffect(learnedWordsCleared) {
+        if (learnedWordsCleared) {
+            delay(2_500L)
+            learnedWordsCleared = false
         }
     }
 
@@ -221,7 +232,7 @@ fun SettingsScreen(
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 ForcedNewAppIcon(
-                    logoResId = R.drawable.app_logo_ai_keyboard,
+                    logoResId = R.drawable.zara_keyboard_logo,
                     size = 40.dp
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -468,9 +479,41 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_toggle_smart_suggestions")
                     )
                 }
+
+                ToggleSettingRow(
+                    title = "Personal Word Learning",
+                    subtitle = "Learn your frequent phrases offline on-device (never in passwords/OTPs)",
+                    checked = settings.personalLearningEnabled,
+                    onCheckedChange = onPersonalLearningChange,
+                    testTag = "settings_toggle_personal_learning"
+                )
+
+                OutlinedButton(
+                    onClick = {
+                        onClearLearnedWords()
+                        learnedWordsCleared = true
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("settings_btn_clear_learned_words")
+                ) {
+                    Text(
+                        text = if (learnedWordsCleared) {
+                            "Learned Words Cleared ✓"
+                        } else {
+                            "Clear Learned Words"
+                        },
+                        fontFamily = bodyFont,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (learnedWordsCleared) NeonEmerald else TextPrimary
+                    )
+                }
             }
 
-            // 4. Replay Interactive Feature Guide
+            // 4. Intro, Feature Guide & Interactive Tour
             SettingsCard(
                 icon = Icons.Filled.HelpOutline,
                 iconTint = NeonEmerald,
@@ -483,6 +526,29 @@ fun SettingsScreen(
                     fontSize = 12.sp,
                     color = TextSecondary
                 )
+                RoyalIndigoActionButton(
+                    onClick = onOpenFullGuide,
+                    emphasized = true,
+                    shape = RoundedCornerShape(16.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("settings_btn_open_intro_feature_guide")
+                ) {
+                    Text(
+                        text = if (appUiLanguage == AppUiLanguage.BENGALI) {
+                            "✨ Zara Keyboard ইন্ট্রো ও ফিচার গাইড"
+                        } else {
+                            "✨ Open Intro & Feature Guide"
+                        },
+                        fontFamily = bodyFont,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ActionTextSoftWhite,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
                 RoyalIndigoActionButton(
                     onClick = onReplayFeatureGuide,
                     shape = RoundedCornerShape(16.dp),
@@ -590,7 +656,7 @@ fun SettingsScreen(
                         onClick = {
                             if (com.example.data.FinalKeyboardAndAdsFix.safeCopyText(
                                     context,
-                                    "AI Keyboard Device ID",
+                                    "Zara Keyboard Device ID",
                                     licenseState.deviceId
                                 )
                             ) {

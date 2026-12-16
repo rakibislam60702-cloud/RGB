@@ -82,6 +82,7 @@ import com.example.engine.MultilingualSuggestionEngine
 import com.example.engine.GeneratedShayariResult
 import com.example.engine.MechanicalFeedbackEngine
 import com.example.engine.OnlineVoiceTypingController
+import com.example.engine.PoetryQuotesCatalog
 import com.example.engine.PremiumStickerCatalog
 import com.example.engine.PremiumStickerCategory
 import com.example.engine.PremiumStickerItem
@@ -97,6 +98,7 @@ import com.example.engine.SmartDeletionTracker
 import com.example.engine.SmartWordPredictor
 import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.StylishFontEngine
+import com.example.engine.prediction.InputPrivacyGuard
 import com.example.ime.ImeKeyboardSettingsController
 import com.example.keyboard.SpacebarPrecisionCursorEngine
 import com.example.model.EmojiCatalog
@@ -112,6 +114,7 @@ import com.example.security.AntiTamperGuard
 import com.example.ui.components.SmartClipPopupCandidate
 import com.example.ui.components.buildSmartClipPopupCandidate
 import com.example.ui.views.SpacebarZoomLoupeView
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -314,7 +317,7 @@ class RgbKeyboardService : InputMethodService() {
     private var btnClipboard: ImageButton? = null
     private var btnMic: ImageButton? = null
     private var btnKeyboardSettings: ImageButton? = null
-    private var btnAiHub: TextView? = null
+    private var btnAiHub: ImageButton? = null
     private var smartClipPopup: View? = null
     private var smartClipThumbContainer: View? = null
     private var ivSmartClipIcon: ImageView? = null
@@ -330,6 +333,8 @@ class RgbKeyboardService : InputMethodService() {
     private var currentLicenseState: LicenseUiState = LicenseUiState()
     private var activeOverlay: OverlayMode = OverlayMode.NONE
     private var selectedAiCategory: ShayariCategory = ShayariCategory.ROMANTIC
+    private var selectedPoetryCategoryId: String? = PoetryQuotesCatalog.categories.first().id
+    private var usePoetryEnglish: Boolean = false
     private var selectedDualSectionId: String = BanglaRomanShayariCatalog.sections.first().id
     private var useQuickReplyTab: Boolean = false
     private var useRomanizedShayari: Boolean = false
@@ -355,6 +360,9 @@ class RgbKeyboardService : InputMethodService() {
     // Zero-lag typing caches & background jobs
     private var lastVipSyncMs: Long = 0L
     private var suggestionJob: Job? = null
+    private val suggestionRequestSeq = AtomicLong(0L)
+    @Volatile
+    private var currentFieldPrivacyPolicy = InputPrivacyGuard.FieldPrivacyPolicy()
     private var spellCheckerBridge: AndroidSpellCheckerBridge? = null
     private var lastRenderedSuggestions: List<String> = emptyList()
     private var lastRenderedVipState: Boolean? = null
@@ -452,7 +460,10 @@ class RgbKeyboardService : InputMethodService() {
         }
 
         serviceScope.launch(Dispatchers.IO) {
-            runCatching { SmartWordPredictor.init(applicationContext) }
+            runCatching {
+                SmartWordPredictor.init(applicationContext)
+                SmartWordPredictor.setPersonalLearningEnabled(currentSettings.personalLearningEnabled)
+            }
             runCatching {
                 val synced = trialLicenseManager.syncNowOnLaunchOrServiceStart()
                 withContext(Dispatchers.Main) {
@@ -511,12 +522,19 @@ class RgbKeyboardService : InputMethodService() {
                         rawSpoken.trimEnd('.', '।', ',', ';', ':')
                     }
                     if (cleanSpoken.isNotEmpty()) {
-                        FullAndFinalVoiceAndKeyboardEngine.safeRunBackground {
-                            SmartWordPredictor.learnFromCompletedInput(
-                                applicationContext,
-                                cleanSpoken,
-                                langId
-                            )
+                        val privacy = currentFieldPrivacyPolicy
+                        if (currentSettings.smartSuggestionsEnabled &&
+                            currentSettings.personalLearningEnabled &&
+                            !privacy.blockPersonalLearningWrite
+                        ) {
+                            FullAndFinalVoiceAndKeyboardEngine.safeRunBackground {
+                                SmartWordPredictor.learnFromCompletedInput(
+                                    context = applicationContext,
+                                    textBeforeCursor = cleanSpoken,
+                                    languageId = langId,
+                                    isSensitiveContext = false
+                                )
+                            }
                         }
                         handleCommitText("$cleanSpoken ")
                     }
@@ -537,6 +555,7 @@ class RgbKeyboardService : InputMethodService() {
             runCatching {
                 preferencesRepository.settingsFlow.collect { latest ->
                     currentSettings = latest
+                    SmartWordPredictor.setPersonalLearningEnabled(latest.personalLearningEnabled)
                     applySettingsToViews(latest)
                 }
             }
@@ -1163,6 +1182,7 @@ class RgbKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         runCatching {
             isTypingWindowVisible = true
+            currentFieldPrivacyPolicy = InputPrivacyGuard.evaluateEditorInfo(info)
             clearBanglishBuffer(finishComposing = false)
             smartDeletionTracker.reset()
             emojiBackspaceTapDetector.reset()
@@ -1177,7 +1197,7 @@ class RgbKeyboardService : InputMethodService() {
                     handleScreenshotQuickPaste(pickedClip)
                 }
             }
-            if (KeyboardPermissionHelper.hasAudioPermission(this)) {
+            if (com.example.permissions.MicrophonePermissionManager.hasPermission(this)) {
                 if (!latestVoiceState.isVisualizerActive) {
                     voiceBar?.setOnClickListener(null)
                     voiceBar?.visibility = View.GONE
@@ -1291,7 +1311,7 @@ class RgbKeyboardService : InputMethodService() {
         styleBrandSignatureBadge(tvBrandSignature)
         keyboardView?.resumeAnimations()
         clipboardManager.startScreenshotObserver()
-        if (KeyboardPermissionHelper.hasAudioPermission(this) && !latestVoiceState.isVisualizerActive) {
+        if (com.example.permissions.MicrophonePermissionManager.hasPermission(this) && !latestVoiceState.isVisualizerActive) {
             voiceBar?.setOnClickListener(null)
             voiceBar?.visibility = View.GONE
         }
@@ -1720,7 +1740,6 @@ class RgbKeyboardService : InputMethodService() {
             )
         }
 
-        val isAiVip = isAiHubAllowed(currentLicenseState)
         val aiActive = activeOverlay == OverlayMode.AI_HUB || isAiTopicTypingMode
         val aiRadiusPx = 999f * density
         val aiStrokePx = ((if (aiActive) 1.55f else 1.35f) * density).toInt().coerceAtLeast(1)
@@ -1745,23 +1764,6 @@ class RgbKeyboardService : InputMethodService() {
             cornerRadius = (aiRadiusPx - aiStrokePx).coerceAtLeast(1f)
         }
         btnAiHub?.apply {
-            text = SpannableStringBuilder().apply {
-                append("✦ ")
-                setSpan(
-                    ForegroundColorSpan(if (aiActive) settingsHighlight else Color.parseColor("#66F5FF")),
-                    0,
-                    length,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-                val labelStart = length
-                append("AI")
-                setSpan(
-                    ForegroundColorSpan(if (isAiVip) Color.WHITE else activeGold),
-                    labelStart,
-                    length,
-                    Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-                )
-            }
             background = LayerDrawable(arrayOf(aiBorderRing, aiInnerFill)).apply {
                 setLayerInset(1, aiStrokePx, aiStrokePx, aiStrokePx, aiStrokePx)
             }
@@ -2134,7 +2136,8 @@ class RgbKeyboardService : InputMethodService() {
         FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
             dismissOneTimeClipChips()
             syncVipVisualsQuietly()
-            if (KeyboardPermissionHelper.hasAudioPermission(this)) {
+            val permState = com.example.permissions.MicrophonePermissionManager.evaluateState(this)
+            if (permState == com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED) {
                 val activeLocale = OnlineVoiceTypingController.localeForLanguageId(currentSettings.activeLanguageId)
                 voiceBar?.setOnClickListener(null)
                 voiceBar?.visibility = View.GONE
@@ -2180,7 +2183,7 @@ class RgbKeyboardService : InputMethodService() {
                     withSafeInputConnection { it.finishComposingText() }
                     hasActiveVoiceComposing = false
                 }
-                if (!KeyboardPermissionHelper.hasAudioPermission(this)) {
+                if (!com.example.permissions.MicrophonePermissionManager.hasPermission(this)) {
                     showMissingAudioPermissionBanner()
                 } else {
                     voiceBar?.setOnClickListener(null)
@@ -2206,37 +2209,46 @@ class RgbKeyboardService : InputMethodService() {
      * user to open the foreground app Activity (MainActivity) or App Settings if permanently denied.
      */
     private fun showMissingAudioPermissionBanner() {
-        if (KeyboardPermissionHelper.hasAudioPermission(this)) {
+        val state = com.example.permissions.MicrophonePermissionManager.evaluateState(this)
+        if (state == com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED) {
             voiceBar?.setOnClickListener(null)
             voiceBar?.visibility = View.GONE
             return
         }
         voiceBar?.visibility = View.VISIBLE
         tvVoiceStatus?.setTextColor(Color.parseColor("#FFB300"))
-        if (KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
-            tvVoiceStatus?.text = getString(R.string.voice_permission_tap_settings)
-            voiceBar?.setOnClickListener {
-                KeyboardPermissionHelper.openAppSettings(this)
+        when (state) {
+            com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED -> {
+                tvVoiceStatus?.text = getString(R.string.voice_permission_tap_settings)
+                voiceBar?.setOnClickListener {
+                    com.example.permissions.MicrophonePermissionManager.openAppSettings(this)
+                }
             }
-        } else {
-            tvVoiceStatus?.text = getString(R.string.voice_permission_tap_grant)
-            voiceBar?.setOnClickListener {
-                openForegroundMicPermissionActivity()
+            com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME,
+            com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT -> {
+                tvVoiceStatus?.text = getString(R.string.voice_permission_tap_grant)
+                voiceBar?.setOnClickListener {
+                    openForegroundMicPermissionActivity()
+                }
             }
+            com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED -> Unit
         }
     }
 
     private fun launchAudioPermissionRequest() {
-        if (KeyboardPermissionHelper.hasAudioPermission(this)) {
-            voiceBar?.setOnClickListener(null)
-            voiceBar?.visibility = View.GONE
-            return
-        }
-        if (KeyboardPermissionHelper.isMicPermanentlyDenied(this)) {
-            KeyboardPermissionHelper.openAppSettings(this)
-        } else {
-            openForegroundMicPermissionActivity()
-        }
+        com.example.permissions.MicrophonePermissionManager.handleMicRequest(
+            context = this,
+            onGranted = {
+                voiceBar?.setOnClickListener(null)
+                voiceBar?.visibility = View.GONE
+            },
+            onRequestViaActivity = {
+                openForegroundMicPermissionActivity()
+            },
+            onOpenAppSettings = {
+                com.example.permissions.MicrophonePermissionManager.openAppSettings(this)
+            }
+        )
     }
 
     private fun openForegroundMicPermissionActivity() {
@@ -2303,13 +2315,19 @@ class RgbKeyboardService : InputMethodService() {
         val freshCopiedAtMs = clipboardManager.freshTextClipTimestampMs.value
         val activeScreenshot = clipboardManager.latestScreenshotClip.value
 
+        val seq = suggestionRequestSeq.incrementAndGet()
+        val privacyPolicy = currentFieldPrivacyPolicy
+        val allowPersonal = currentSettings.personalLearningEnabled
+
         suggestionJob?.cancel()
         suggestionJob = serviceScope.launch(Dispatchers.Default) {
             if (!immediate) {
                 delay(16L)
             }
+            if (seq != suggestionRequestSeq.get()) return@launch
             val currentTailToken = before.takeLastWhile { !it.isWhitespace() }
-            val systemSpellHints = if (langId == LanguageCatalog.ENGLISH_ID &&
+            val systemSpellHints = if (!privacyPolicy.isSensitiveContext &&
+                langId == LanguageCatalog.ENGLISH_ID &&
                 currentTailToken.length >= 2 &&
                 LanguageDetector.isLatinToken(currentTailToken)
             ) {
@@ -2322,8 +2340,11 @@ class RgbKeyboardService : InputMethodService() {
                 textBeforeCursor = before,
                 languageId = langId,
                 context = applicationContext,
-                systemSpellHints = systemSpellHints
+                systemSpellHints = systemSpellHints,
+                isSensitiveContext = privacyPolicy.blockPersonalLearningRead,
+                allowPersonalLearning = allowPersonal
             )
+            if (seq != suggestionRequestSeq.get()) return@launch
             val selectedConverted = if (langId == LanguageCatalog.BANGLISH_ID &&
                 BengaliTransliterator.containsBengaliScript(selected)
             ) {
@@ -2342,6 +2363,7 @@ class RgbKeyboardService : InputMethodService() {
             }
             val pendingUndoText = smartDeletionTracker.pendingUndo?.textToRestore.orEmpty()
             withContext(Dispatchers.Main) {
+                if (seq != suggestionRequestSeq.get()) return@withContext
                 renderSuggestionChips(
                     prediction = prediction,
                     langId = langId,
@@ -2377,7 +2399,10 @@ class RgbKeyboardService : InputMethodService() {
             langId = langId
         )
         val container = suggestionContainer ?: return
-        val effectiveSuggestions = if (smartEnabled) prediction.suggestions else emptyList()
+        val combinedPredictions = (prediction.suggestions.take(3) + prediction.extraSuggestions)
+            .distinct()
+            .take(8)
+        val effectiveSuggestions = if (smartEnabled) combinedPredictions else emptyList()
         val isBanglishMode = langId == LanguageCatalog.BANGLISH_ID && isBanglishAllowed(currentLicenseState)
 
         val activeConvertPreview = when {
@@ -2552,11 +2577,11 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
 
-        // 2. Top-3 Ranked Smart Multilingual Prediction & Spell Correction Chips
+        // 2. Top-3 Ranked Smart Multilingual Prediction & Spell Correction Chips + Scrollable Overflow
         if (smartEnabled) {
             val fontOption = StylishFontEngine.findFontById(currentFontId)
-            val topThree = effectiveSuggestions.take(3)
-            topThree.forEachIndexed { rankIndex, suggestion ->
+            val orderedCandidates = effectiveSuggestions
+            orderedCandidates.forEachIndexed { rankIndex, suggestion ->
                 val displaySuggestion = if (!StylishFontEngine.isDefaultFont(currentFontId)) {
                     StylishFontEngine.transformKeyOutput(suggestion, currentFontId)
                 } else {
@@ -2753,17 +2778,23 @@ class RgbKeyboardService : InputMethodService() {
             before = runCatching {
                 ic.getTextBeforeCursor(60, 0)?.toString().orEmpty()
             }.getOrDefault("")
+            val afterChar = runCatching {
+                ic.getTextAfterCursor(1, 0)?.toString()?.firstOrNull()
+            }.getOrNull()
+            val needsSpace = afterChar == null ||
+                (!afterChar.isWhitespace() && afterChar !in charArrayOf('.', ',', '!', '?', '।', ';', ':', '\n'))
+            val committed = if (needsSpace) "$outputWord " else outputWord
             ic.beginBatchEdit()
             try {
                 if (hadLiveBanglishComposing) {
                     banglishRawBengaliBuffer.clear()
                     banglishWordPrefixContext = ""
-                    ic.commitText("$outputWord ", 1)
+                    ic.commitText(committed, 1)
                 } else {
                     if (replaceTokenLength > 0) {
                         ic.deleteSurroundingText(replaceTokenLength, 0)
                     }
-                    ic.commitText("$outputWord ", 1)
+                    ic.commitText(committed, 1)
                 }
             } finally {
                 runCatching { ic.endBatchEdit() }
@@ -2776,14 +2807,19 @@ class RgbKeyboardService : InputMethodService() {
         } else {
             before
         }
-        if (currentSettings.smartSuggestionsEnabled) {
+        val privacy = currentFieldPrivacyPolicy
+        if (currentSettings.smartSuggestionsEnabled &&
+            currentSettings.personalLearningEnabled &&
+            !privacy.blockPersonalLearningWrite
+        ) {
             val langId = currentSettings.activeLanguageId
             serviceScope.launch(Dispatchers.Default) {
                 MultilingualSuggestionEngine.recordSuggestionAccepted(
                     context = applicationContext,
                     textBeforeToken = prefixWithoutToken,
                     acceptedWord = word,
-                    languageId = langId
+                    languageId = langId,
+                    isSensitiveContext = false
                 )
             }
         }
@@ -3882,8 +3918,54 @@ class RgbKeyboardService : InputMethodService() {
         container.removeAllViews()
         val density = resources.displayMetrics.density
 
+        PoetryQuotesCatalog.categories.forEach { category ->
+            val isSelected = generatedAiResult == null && !useQuickReplyTab && selectedPoetryCategoryId == category.id
+            val accentColor = category.accentHex
+            val tab = TextView(this).apply {
+                text = "${category.emoji} ${category.englishTitle}"
+                textSize = 11.5f
+                typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                if (isSelected) setTypeface(typeface, Typeface.BOLD)
+                setTextColor(if (isSelected) accentColor else Color.parseColor("#CBD5E1"))
+                gravity = Gravity.CENTER
+                maxLines = 1
+                setPadding((10 * density).toInt(), (3 * density).toInt(), (10 * density).toInt(), (3 * density).toInt())
+                background = GradientDrawable().apply {
+                    setColor(
+                        if (isSelected) Color.argb(
+                            54,
+                            Color.red(accentColor),
+                            Color.green(accentColor),
+                            Color.blue(accentColor)
+                        ) else Color.parseColor("#11152B")
+                    )
+                    cornerRadius = 999f * density
+                    setStroke(
+                        (1.2f * density).toInt(),
+                        if (isSelected) accentColor else Color.parseColor("#2E2858")
+                    )
+                }
+                layoutParams = LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.WRAP_CONTENT,
+                    (28 * density).toInt()
+                ).apply {
+                    marginEnd = (6 * density).toInt()
+                }
+                setOnClickListener {
+                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    selectedPoetryCategoryId = category.id
+                    useQuickReplyTab = false
+                    generatedAiResult = null
+                    expandedShayariIndex = null
+                    renderAiHubPanel()
+                    aiShayariScroll?.scrollTo(0, 0)
+                }
+            }
+            container.addView(tab)
+        }
+
         BanglaRomanShayariCatalog.sections.forEach { section ->
-            val isSelected = generatedAiResult == null && !useQuickReplyTab && section.id == selectedDualSectionId
+            val isSelected = generatedAiResult == null && !useQuickReplyTab && selectedPoetryCategoryId == null && section.id == selectedDualSectionId
             val accentColor = BanglaRomanShayariCatalog.sectionAccentHex(section.id)
             val emoji = BanglaRomanShayariCatalog.sectionEmoji(section.id)
             val tab = TextView(this).apply {
@@ -3918,6 +4000,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 setOnClickListener {
                     feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                    selectedPoetryCategoryId = null
                     selectedDualSectionId = section.id
                     useQuickReplyTab = false
                     dualShayariVisibleLimit = 30
@@ -3964,6 +4047,7 @@ class RgbKeyboardService : InputMethodService() {
             }
             setOnClickListener {
                 feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                selectedPoetryCategoryId = null
                 useQuickReplyTab = true
                 generatedAiResult = null
                 expandedShayariIndex = null
@@ -4046,40 +4130,76 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
 
-            fun addModePill(label: String, isRomanMode: Boolean) {
-                val selected = useRomanizedShayari == isRomanMode
-                val pill = TextView(this).apply {
-                    text = label
-                    textSize = 10f
-                    typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
-                    setTypeface(typeface, Typeface.BOLD)
-                    setTextColor(if (selected) Color.parseColor("#04151F") else Color.parseColor("#CBD5E1"))
-                    gravity = Gravity.CENTER
-                    setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
-                    background = GradientDrawable().apply {
-                        setColor(if (selected) Color.parseColor("#00E5FF") else Color.TRANSPARENT)
-                        cornerRadius = 999f * density
-                    }
-                    layoutParams = LinearLayout.LayoutParams(
-                        LinearLayout.LayoutParams.WRAP_CONTENT,
-                        LinearLayout.LayoutParams.MATCH_PARENT
-                    )
-                    setOnClickListener {
-                        if (useRomanizedShayari != isRomanMode) {
-                            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
-                            useRomanizedShayari = isRomanMode
-                            hasManualScriptToggle = true
-                            expandedShayariIndex = null
-                            renderAiQuickTopicsOrBanner()
-                            renderAiShayariCards()
+            if (selectedPoetryCategoryId != null) {
+                fun addPoetryLangPill(label: String, isEnglishMode: Boolean) {
+                    val selected = usePoetryEnglish == isEnglishMode
+                    val pill = TextView(this).apply {
+                        text = label
+                        textSize = 10f
+                        typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(if (selected) Color.parseColor("#04151F") else Color.parseColor("#CBD5E1"))
+                        gravity = Gravity.CENTER
+                        setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                        background = GradientDrawable().apply {
+                            setColor(if (selected) Color.parseColor("#00E5FF") else Color.TRANSPARENT)
+                            cornerRadius = 999f * density
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.MATCH_PARENT
+                        )
+                        setOnClickListener {
+                            if (usePoetryEnglish != isEnglishMode) {
+                                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                                usePoetryEnglish = isEnglishMode
+                                expandedShayariIndex = null
+                                renderAiQuickTopicsOrBanner()
+                                renderAiShayariCards()
+                            }
                         }
                     }
+                    switcher.addView(pill)
                 }
-                switcher.addView(pill)
-            }
 
-            addModePill("বাংলা", false)
-            addModePill("Roman", true)
+                addPoetryLangPill("বাংলা", false)
+                addPoetryLangPill("English", true)
+            } else {
+                fun addModePill(label: String, isRomanMode: Boolean) {
+                    val selected = useRomanizedShayari == isRomanMode
+                    val pill = TextView(this).apply {
+                        text = label
+                        textSize = 10f
+                        typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+                        setTypeface(typeface, Typeface.BOLD)
+                        setTextColor(if (selected) Color.parseColor("#04151F") else Color.parseColor("#CBD5E1"))
+                        gravity = Gravity.CENTER
+                        setPadding((8 * density).toInt(), 0, (8 * density).toInt(), 0)
+                        background = GradientDrawable().apply {
+                            setColor(if (selected) Color.parseColor("#00E5FF") else Color.TRANSPARENT)
+                            cornerRadius = 999f * density
+                        }
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.MATCH_PARENT
+                        )
+                        setOnClickListener {
+                            if (useRomanizedShayari != isRomanMode) {
+                                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                                useRomanizedShayari = isRomanMode
+                                hasManualScriptToggle = true
+                                expandedShayariIndex = null
+                                renderAiQuickTopicsOrBanner()
+                                renderAiShayariCards()
+                            }
+                        }
+                    }
+                    switcher.addView(pill)
+                }
+
+                addModePill("বাংলা", false)
+                addModePill("Roman", true)
+            }
             container.addView(switcher)
         }
 
@@ -4130,6 +4250,36 @@ class RgbKeyboardService : InputMethodService() {
                     primaryText = line,
                     secondaryHint = null,
                     accentColor = effectiveCategory.accentHex,
+                    isExpanded = isExpanded,
+                    variations = variations,
+                    onToggleExpand = {
+                        feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                        expandedShayariIndex = if (isExpanded) null else idx
+                        renderAiShayariCards()
+                    }
+                )
+            }
+            return
+        }
+
+        val poetryCategory = selectedPoetryCategoryId?.let { id ->
+            PoetryQuotesCatalog.categories.firstOrNull { it.id == id }
+        }
+        if (poetryCategory != null) {
+            poetryCategory.items.forEachIndexed { idx, entry ->
+                val isExpanded = expandedShayariIndex == idx
+                val primaryText = entry.textForEnglish(usePoetryEnglish)
+                val alternateText = entry.textForEnglish(!usePoetryEnglish)
+                val variations = listOf(
+                    ShayariVariation("Insert বাংলা", entry.bengaliText),
+                    ShayariVariation("Insert English", entry.englishText)
+                )
+                addShayariCardView(
+                    container = container,
+                    density = density,
+                    primaryText = primaryText,
+                    secondaryHint = alternateText,
+                    accentColor = poetryCategory.accentHex,
                     isExpanded = isExpanded,
                     variations = variations,
                     onToggleExpand = {
@@ -4244,14 +4394,56 @@ class RgbKeyboardService : InputMethodService() {
             setOnClickListener { onToggleExpand() }
         }
 
+        val topRow = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+        }
+
         val lineTv = TextView(this).apply {
             text = primaryText
             textSize = 12.5f
             typeface = bengaliTypeface ?: Typeface.DEFAULT
             setTextColor(Color.parseColor("#F8FAFC"))
             setLineSpacing(2f * density, 1f)
+            layoutParams = LinearLayout.LayoutParams(
+                0,
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                1f
+            ).apply {
+                marginEnd = (8 * density).toInt()
+            }
         }
-        card.addView(lineTv)
+        topRow.addView(lineTv)
+
+        val insertBtn = TextView(this).apply {
+            text = "Insert"
+            textSize = 11f
+            typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
+            setTypeface(typeface, Typeface.BOLD)
+            setTextColor(Color.parseColor("#00E5FF"))
+            gravity = Gravity.CENTER
+            minHeight = (34 * density).toInt()
+            setPadding((10 * density).toInt(), (6 * density).toInt(), (10 * density).toInt(), (6 * density).toInt())
+            background = GradientDrawable(
+                GradientDrawable.Orientation.LEFT_RIGHT,
+                intArrayOf(Color.parseColor("#13274A"), Color.parseColor("#251646"))
+            ).apply {
+                cornerRadius = 9f * density
+                setStroke((1f * density).toInt().coerceAtLeast(1), accentColor)
+            }
+            setOnClickListener {
+                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
+                handleCommitText("$primaryText ")
+                expandedShayariIndex = null
+                renderAiShayariCards()
+            }
+        }
+        topRow.addView(insertBtn)
+        card.addView(topRow)
 
         if (!secondaryHint.isNullOrBlank()) {
             val hintTv = TextView(this).apply {
@@ -5118,12 +5310,17 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         learnInput?.let { textToLearn ->
-            if (currentSettings.smartSuggestionsEnabled) {
+            val privacy = currentFieldPrivacyPolicy
+            if (currentSettings.smartSuggestionsEnabled &&
+                currentSettings.personalLearningEnabled &&
+                !privacy.blockPersonalLearningWrite
+            ) {
                 serviceScope.launch(Dispatchers.Default) {
                     SmartWordPredictor.learnFromCompletedInput(
-                        applicationContext,
-                        textToLearn,
-                        LanguageCatalog.BANGLISH_ID
+                        context = applicationContext,
+                        textBeforeCursor = textToLearn,
+                        languageId = LanguageCatalog.BANGLISH_ID,
+                        isSensitiveContext = false
                     )
                 }
             }
@@ -5495,9 +5692,20 @@ class RgbKeyboardService : InputMethodService() {
             lastSpaceTapTimeMs = now
         }
         learnInput?.let { textToLearn ->
-            val langId = currentSettings.activeLanguageId
-            serviceScope.launch(Dispatchers.Default) {
-                SmartWordPredictor.learnFromCompletedInput(applicationContext, textToLearn, langId)
+            val privacy = currentFieldPrivacyPolicy
+            if (currentSettings.smartSuggestionsEnabled &&
+                currentSettings.personalLearningEnabled &&
+                !privacy.blockPersonalLearningWrite
+            ) {
+                val langId = currentSettings.activeLanguageId
+                serviceScope.launch(Dispatchers.Default) {
+                    SmartWordPredictor.learnFromCompletedInput(
+                        context = applicationContext,
+                        textBeforeCursor = textToLearn,
+                        languageId = langId,
+                        isSensitiveContext = false
+                    )
+                }
             }
         }
         refreshSuggestions()
@@ -5530,9 +5738,20 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         learnInput?.let { textToLearn ->
-            val langId = currentSettings.activeLanguageId
-            serviceScope.launch(Dispatchers.Default) {
-                SmartWordPredictor.learnFromCompletedInput(applicationContext, textToLearn, langId)
+            val privacy = currentFieldPrivacyPolicy
+            if (currentSettings.smartSuggestionsEnabled &&
+                currentSettings.personalLearningEnabled &&
+                !privacy.blockPersonalLearningWrite
+            ) {
+                val langId = currentSettings.activeLanguageId
+                serviceScope.launch(Dispatchers.Default) {
+                    SmartWordPredictor.learnFromCompletedInput(
+                        context = applicationContext,
+                        textBeforeCursor = textToLearn,
+                        languageId = langId,
+                        isSensitiveContext = false
+                    )
+                }
             }
         }
         lastSpaceTapTimeMs = 0L

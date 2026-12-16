@@ -1,0 +1,26 @@
+PRO RGB KEYBOARD — OFFLINE PREDICTION ASSETS & LICENSES
+=======================================================
+
+All dictionary, N-gram language model, and phonetic transliteration files in this directory
+were compiled locally for 100% on-device offline prediction (no external API calls, no network access).
+
+1. Format Specification (`PRK1`)
+   - Magic: "PRK1" (4 bytes)
+   - Version: uint16 (1)
+   - Kind: uint16 (1=dictionary, 2=unigram, 3=bigram, 4=trigram, 5=romanized_dict, 6=romanized_model)
+   - CRC32: uint32 checksum over the payload [entryCount + entries]
+   - Entries: UTF-8 key, UTF-8 optional target value, int32 frequency/rank weight
+
+2. Lexicon & Language Model Attribution
+   - Original Curated Lexicons (English, Bengali Unicode, Hindi Devanagari, Romanized Bengali):
+     Authored and curated internally for conversational mobile keyboard typing in Pro RGB Keyboard
+     (combining everyday vocabulary, inflections, conversational bigrams/trigrams, and phonetic
+     Romanized Bengali spelling variations).
+   - License: Project-owned / permissive internal assets (no GPL/AGPL/proprietary third-party corpora).
+   - Phonetic Transliteration Rules (`transliteration/bn_phonetic_rules.json`):
+     Original rule table authored for the Pro RGB Keyboard on-device prediction engine.
+
+3. Privacy & User Dictionary Storage
+   - User-learned words and N-grams are NEVER stored inside APK assets; they are stored locally on
+     device in private SQLite (`personal_learning.db`) only when enabled by the user and skipped
+     automatically for password, PIN, OTP, payment, email/URL, and `IME_FLAG_NO_PERSONALIZED_LEARNING` fields.

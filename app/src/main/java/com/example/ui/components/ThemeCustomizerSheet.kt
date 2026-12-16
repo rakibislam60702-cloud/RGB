@@ -399,16 +399,17 @@ fun FullMiniKeyboardPreview(
                         tint = Color.White.copy(alpha = 0.9f),
                         modifier = Modifier.size(if (compact) 10.dp else 13.dp)
                     )
-                    Text(
-                        text = "✨ AI",
-                        fontSize = if (compact) 7.5.sp else 9.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                    Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(999.dp))
                             .background(Brush.horizontalGradient(listOf(Color(0xFF8B5CF6), Color(0xFFEC4899))))
-                            .padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 1.dp)
-                    )
+                            .padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 2.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        GlowingFeatherGlyphIcon(
+                            modifier = Modifier.size(if (compact) 11.dp else 13.dp)
+                        )
+                    }
                 }
             }
 

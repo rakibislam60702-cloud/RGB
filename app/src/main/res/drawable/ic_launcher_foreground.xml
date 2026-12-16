@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/app_logo_ai_keyboard"
+        android:drawable="@drawable/ic_zara_launcher_foreground"
         android:gravity="center" />
 </layer-list>

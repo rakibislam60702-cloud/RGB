@@ -94,7 +94,7 @@ fun GoogleSignInGateScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             ForcedNewAppIcon(
-                logoResId = R.drawable.app_logo_ai_keyboard,
+                logoResId = R.drawable.zara_keyboard_logo,
                 size = 72.dp,
                 modifier = Modifier.border(1.5.dp, FlagshipEmeraldCyanBrush, RoundedCornerShape(12.dp))
             )
@@ -104,7 +104,7 @@ fun GoogleSignInGateScreen(
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "AI Keyboard Studio",
+                    text = "Zara Keyboard Studio",
                     fontFamily = SpaceGroteskFamily,
                     fontSize = 24.sp,
                     fontWeight = FontWeight.ExtraBold,

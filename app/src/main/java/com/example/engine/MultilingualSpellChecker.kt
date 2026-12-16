@@ -7,6 +7,7 @@ import android.view.textservice.SpellCheckerSession
 import android.view.textservice.SuggestionsInfo
 import android.view.textservice.TextInfo
 import android.view.textservice.TextServicesManager
+import com.example.engine.prediction.OfflineModelLoader
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.min
@@ -25,23 +26,64 @@ object MultilingualSpellChecker {
         val isExactCorrectionRule: Boolean = false
     )
 
-    fun correctEnglish(token: String, maxResults: Int = 3): List<SpellCandidate> {
+    fun isPreservedEnglishToken(token: String, isSentenceStart: Boolean = true): Boolean {
+        val clean = token.trim()
+        if (clean.length < 2) return false
+        val lower = clean.lowercase()
+        if (lower in MultilingualDictionaries.preservedEnglishSlangAndAbbr) return true
+        if (lower in MultilingualDictionaries.preservedProperNames) return true
+        // Capitalized proper noun mid-sentence (e.g. "Hello Tahmid", "my friend Sadia")
+        if (!isSentenceStart && clean.first().isUpperCase() && clean.drop(1).any { it.isLowerCase() }) {
+            return true
+        }
+        // Intentional expressive elongation (e.g., "hellooo", "yessss", "brooo")
+        if (isExpressiveIntentionalSpelling(lower)) return true
+        return false
+    }
+
+    private fun isExpressiveIntentionalSpelling(lower: String): Boolean {
+        if (lower.length < 4) return false
+        var run = 1
+        for (i in 1 until lower.length) {
+            if (lower[i] == lower[i - 1]) {
+                run++
+                if (run >= 3) return true
+            } else {
+                run = 1
+            }
+        }
+        return false
+    }
+
+    fun correctEnglish(
+        token: String,
+        maxResults: Int = 3,
+        isSentenceStart: Boolean = true
+    ): List<SpellCandidate> {
         val clean = token.trim()
         if (clean.length < 2) return emptyList()
         val lower = clean.lowercase()
+        val preserved = isPreservedEnglishToken(clean, isSentenceStart)
 
         val results = linkedMapOf<String, SpellCandidate>()
         MultilingualDictionaries.englishTypoCorrections[lower]?.let { exact ->
             results[exact.lowercase()] = SpellCandidate(
                 word = matchCase(exact, clean),
-                distance = 0,
-                isExactCorrectionRule = true
+                distance = if (preserved) 1 else 0,
+                isExactCorrectionRule = !preserved
             )
+        }
+
+        // Preserve names, slang, abbreviations, and intentional expressive spellings without fuzzy edits
+        if (preserved) {
+            return results.values.take(maxResults)
         }
 
         val maxDist = if (lower.length <= 4) 1 else 2
         val candidates = mutableListOf<Pair<SpellCandidate, Int>>()
-        MultilingualDictionaries.englishDictionary.forEachIndexed { freqIndex, dictWord ->
+        val loadedWords = OfflineModelLoader.peekLanguageBundle("en")?.trie?.topWords(2500)?.map { it.word }
+        val wordList = if (!loadedWords.isNullOrEmpty()) loadedWords else MultilingualDictionaries.englishDictionary
+        wordList.forEachIndexed { freqIndex, dictWord ->
             val dictLower = dictWord.lowercase()
             if (dictLower == lower) return@forEachIndexed
             if (abs(dictLower.length - lower.length) > maxDist) return@forEachIndexed
@@ -80,7 +122,9 @@ object MultilingualSpellChecker {
 
         val maxDist = if (clean.length <= 3) 1 else 2
         val scored = mutableListOf<Pair<SpellCandidate, Int>>()
-        MultilingualDictionaries.bengaliDictionary.forEachIndexed { freqIndex, dictWord ->
+        val loadedBn = OfflineModelLoader.peekLanguageBundle("bn")?.trie?.topWords(1800)?.map { it.word }
+        val wordList = if (!loadedBn.isNullOrEmpty()) loadedBn else MultilingualDictionaries.bengaliDictionary
+        wordList.forEachIndexed { freqIndex, dictWord ->
             if (dictWord == clean || results.containsKey(dictWord)) return@forEachIndexed
             if (abs(dictWord.length - clean.length) > maxDist) return@forEachIndexed
             val dist = damerauLevenshtein(clean, dictWord, maxDist)
@@ -102,7 +146,9 @@ object MultilingualSpellChecker {
         if (clean.isEmpty()) return emptyList()
 
         val results = linkedMapOf<String, SpellCandidate>()
-        MultilingualDictionaries.romanBengaliToBangla[clean]?.let { exactBn ->
+        val loadedRoman = OfflineModelLoader.peekRomanizedBundle()?.romanToBangla
+        val romanMap = if (!loadedRoman.isNullOrEmpty()) loadedRoman else MultilingualDictionaries.romanBengaliToBangla
+        romanMap[clean]?.let { exactBn ->
             results[exactBn] = SpellCandidate(exactBn, distance = 0, isExactCorrectionRule = true)
         }
 
@@ -110,7 +156,7 @@ object MultilingualSpellChecker {
         val maxDist = if (clean.length <= 4) 1 else 2
         val scored = mutableListOf<Pair<SpellCandidate, Int>>()
 
-        MultilingualDictionaries.romanBengaliToBangla.entries.forEachIndexed { idx, (romanKey, banglaWord) ->
+        romanMap.entries.forEachIndexed { idx, (romanKey, banglaWord) ->
             if (results.containsKey(banglaWord)) return@forEachIndexed
             if (romanKey.startsWith(clean)) {
                 scored.add(SpellCandidate(banglaWord, 0) to (10 + (romanKey.length - clean.length) * 5 + idx / 30))
@@ -184,7 +230,9 @@ object MultilingualSpellChecker {
 
         val maxDist = if (clean.length <= 3) 1 else 2
         val scored = mutableListOf<Pair<SpellCandidate, Int>>()
-        MultilingualDictionaries.hindiDictionary.forEachIndexed { idx, dictWord ->
+        val loadedHi = OfflineModelLoader.peekLanguageBundle("hi")?.trie?.topWords(1500)?.map { it.word }
+        val wordList = if (!loadedHi.isNullOrEmpty()) loadedHi else MultilingualDictionaries.hindiDictionary
+        wordList.forEachIndexed { idx, dictWord ->
             if (dictWord == clean || results.containsKey(dictWord)) return@forEachIndexed
             if (abs(dictWord.length - clean.length) > maxDist) return@forEachIndexed
             val dist = damerauLevenshtein(clean, dictWord, maxDist)

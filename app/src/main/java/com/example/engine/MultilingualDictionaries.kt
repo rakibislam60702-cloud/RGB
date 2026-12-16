@@ -311,6 +311,22 @@ object MultilingualDictionaries {
         "go", "do", "am", "an", "as", "at", "by", "if", "of", "so", "up", "us"
     )
 
+    // Slang, abbreviations, and common names preserved by Smart Autocorrect
+    val preservedEnglishSlangAndAbbr: Set<String> = setOf(
+        "ok", "okay", "bro", "sis", "brb", "omg", "idk", "lol", "lmao", "btw",
+        "asap", "fyi", "tbh", "thx", "ty", "np", "gg", "dm", "pm", "vip", "faq",
+        "diy", "irl", "rn", "af", "nvm", "ttyl", "gn", "gm", "tc", "imo", "imho",
+        "smh", "plz", "pls", "msg", "pic", "pics", "ya", "yep", "nope", "haha",
+        "hehe", "hmm", "oof", "yoo", "wtf", "app", "otp", "pin", "wifi", "rgb"
+    )
+
+    val preservedProperNames: Set<String> = setOf(
+        "rakib", "rahim", "karim", "sadia", "nusrat", "tamim", "shakib", "farhan",
+        "mehedi", "arif", "hasan", "tanvir", "tasnim", "nadia", "fahim", "mahmud",
+        "shanto", "ripon", "sumon", "salma", "john", "sarah", "alex", "david",
+        "maya", "omar", "ali", "ayesha", "zayd", "dhaka", "bangladesh", "kolkata"
+    )
+
     // ── Common Typo / Misspelling Correction Maps ────────────────────────────────
     val englishTypoCorrections: Map<String, String> = mapOf(
         "helo" to "hello",
@@ -519,6 +535,22 @@ object MultilingualDictionaries {
         "good morning" to listOf("everyone", "friend", "how are")
     )
 
+    // 3-word preceding context -> next-word continuations (4-gram cues)
+    val englishFourGrams: Map<String, List<String>> = mapOf(
+        "how are you" to listOf("doing", "today", "now", "feeling"),
+        "what are you" to listOf("doing", "thinking", "saying", "wearing"),
+        "where are you" to listOf("going", "now", "staying", "from"),
+        "i am very" to listOf("happy", "busy", "sorry", "tired"),
+        "i love you" to listOf("so much", "too", "forever", "always"),
+        "thank you so" to listOf("much", "very much"),
+        "nice to meet" to listOf("you", "again"),
+        "on my way" to listOf("home", "now", "there"),
+        "i will call" to listOf("you", "later", "soon"),
+        "my name is" to listOf("Rakib", "friend", "not"),
+        "good morning everyone" to listOf("have", "how", "happy"),
+        "see you later" to listOf("bro", "friend", "bye")
+    )
+
     val bengaliBigrams: Map<String, List<String>> = mapOf(
         "আমি" to listOf("ভালো", "যাচ্ছি", "আছি", "তোমাকে", "এখন", "আসছি"),
         "ভালো" to listOf("আছি", "থেকো", "লাগছে", "খবর", "হয়েছে"),
@@ -554,6 +586,16 @@ object MultilingualDictionaries {
         "খুব ভালো" to listOf("আছি", "লেগেছে", "হয়েছে"),
         "সব ঠিক" to listOf("আছে", "হয়ে যাবে", "আছে ভাই"),
         "তোমার নাম" to listOf("কি", "কী", "বলো")
+    )
+
+    val bengaliFourGrams: Map<String, List<String>> = mapOf(
+        "আমি খুব ভালো" to listOf("আছি", "বোধ করছি", "আছি ভাই"),
+        "তুমি এখন কোথায়" to listOf("আছো", "যাচ্ছো", "থাকো"),
+        "আমি তোমাকে অনেক" to listOf("ভালোবাসি", "মনে করি", "ধন্যবাদ"),
+        "আমার নাম হলো" to listOf("রাকিব", "সাদিয়া", "রহিম"),
+        "সব কিছু ঠিক" to listOf("আছে", "হয়ে যাবে", "থাকবে"),
+        "তুমি কি খাবার" to listOf("খেয়েছো", "খাচ্ছো", "নিয়েছো"),
+        "কেমন আছো তুমি" to listOf("ভাই", "বন্ধু", "এখন")
     )
 
     // Maps Romanized context words -> Bengali next-word predictions
@@ -1026,6 +1068,25 @@ object MultilingualDictionaries {
         "alhamdulillah" to listOf("🤲", "✨", "❤️"),
         "mashallah" to listOf("✨", "🤍", "🌟"),
         "ইনশাআল্লাহ" to listOf("🤲", "✨", "🤍"),
-        "মাশাআল্লাহ" to listOf("✨", "🌟", "🤍")
+        "মাশাআল্লাহ" to listOf("✨", "🌟", "🤍"),
+        "মন" to listOf("❤️", "🤍", "😌")
+    )
+
+    // Multi-word contextual emoji phrase overrides (higher specificity than single keywords)
+    val emojiPhrases: Map<String, List<String>> = mapOf(
+        "happy birthday" to listOf("🎂", "🎉", "🎁"),
+        "শুভ জন্মদিন" to listOf("🎂", "🎉", "🎁"),
+        "good morning" to listOf("☀️", "🌅", "☕"),
+        "শুভ সকাল" to listOf("☀️", "🌅", "😊"),
+        "good night" to listOf("🌙", "⭐", "😴"),
+        "শুভ রাত্রি" to listOf("🌙", "⭐", "😴"),
+        "thank you" to listOf("🙏", "😊", "❤️"),
+        "অনেক ধন্যবাদ" to listOf("🙏", "😊", "❤️"),
+        "i love" to listOf("❤️", "🥰", "😍"),
+        "love you" to listOf("❤️", "🥰", "😍"),
+        "আমি ভালোবাসি" to listOf("❤️", "🥰", "😍"),
+        "মন খারাপ" to listOf("😢", "😔", "💔"),
+        "খুব খুশি" to listOf("😊", "😄", "🎉"),
+        "ভালো লাগছে" to listOf("😊", "👍", "✨")
     )
 }

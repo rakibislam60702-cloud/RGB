@@ -35,86 +35,23 @@ object KeyboardPermissionHelper {
     }
 
     fun hasAudioPermission(context: Context): Boolean {
-        val granted = runCatching {
-            ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.RECORD_AUDIO
-            ) == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
-        if (granted) {
-            markAudioGranted(context)
-        }
-        return granted
+        return MicrophonePermissionManager.hasPermission(context)
     }
 
     fun markAudioGranted(context: Context) {
-        runCatching {
-            context.applicationContext
-                .getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-                .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                .putBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, true)
-                .apply()
-        }
+        MicrophonePermissionManager.onObservedGranted(context)
     }
 
     fun markAudioPromptStarted(context: Context) {
-        runCatching {
-            context.applicationContext
-                .getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-                .edit()
-                .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                .apply()
-        }
+        MicrophonePermissionManager.onPromptStarted(context)
     }
 
     fun isMicPermanentlyDenied(context: Context): Boolean {
-        if (hasAudioPermission(context)) return false
-        return runCatching {
-            val prefs = context.applicationContext
-                .getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-            val flagged = prefs.getBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-            if (!flagged) return@runCatching false
-            if (context is Activity) {
-                val canShowRationale = ActivityCompat.shouldShowRequestPermissionRationale(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                )
-                if (canShowRationale) {
-                    prefs.edit().putBoolean(KEY_MIC_PERMANENTLY_DENIED, false).apply()
-                    return@runCatching false
-                }
-            }
-            true
-        }.getOrDefault(false)
+        return MicrophonePermissionManager.isPermanentlyDenied(context)
     }
 
     fun recordAudioPermissionResult(activity: Activity, granted: Boolean) {
-        val permPrefs = activity.applicationContext
-            .getSharedPreferences(PREFS_PERMISSIONS, Context.MODE_PRIVATE)
-        if (granted || hasAudioPermission(activity)) {
-            permPrefs.edit()
-                .putBoolean(KEY_MIC_PERMANENTLY_DENIED, false)
-                .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-                .putBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, true)
-                .apply()
-            return
-        }
-        val canShowRationale = runCatching {
-            ActivityCompat.shouldShowRequestPermissionRationale(
-                activity,
-                Manifest.permission.RECORD_AUDIO
-            )
-        }.getOrDefault(false)
-        // On Android 11+, denying twice sets shouldShowRequestPermissionRationale == false -> permanently denied.
-        // Also if user checked "Don't ask again" on the very first prompt, canShowRationale is false after callback.
-        val permanentlyDenied = !canShowRationale
-        permPrefs.edit()
-            .putBoolean(KEY_MIC_PROMPTED_ONCE, true)
-            .putBoolean(KEY_MIC_DIALOG_SHOWN_ONCE, true)
-            .putBoolean(KEY_MIC_PERMANENTLY_DENIED, permanentlyDenied)
-            .apply()
+        MicrophonePermissionManager.onPermissionResult(activity, granted)
     }
 
     fun getScreenshotPermissionAccess(context: Context): ScreenshotPermissionAccess {

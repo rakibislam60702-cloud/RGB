@@ -13,7 +13,7 @@ import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import com.example.model.LanguageCatalog
-import com.example.permissions.KeyboardPermissionHelper
+import com.example.permissions.MicrophonePermissionManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -85,11 +85,15 @@ class OnlineVoiceTypingController(
     private val _audioAmplitudeFlow = MutableStateFlow(0f)
     val audioAmplitudeFlow: StateFlow<Float> = _audioAmplitudeFlow.asStateFlow()
 
+    private val sessionLock = Any()
     private var speechRecognizer: SpeechRecognizer? = null
     private var currentLocale: VoiceLocale = VoiceLocale.ENGLISH_IN
     private var currentAnimationState: MicAnimationState = MicAnimationState.MIC_OFF
+    @Volatile
     private var isListening = false
+    @Volatile
     private var isLockedContinuous = false
+    @Volatile
     private var isUserStopped = false
     private var triedBnFallback = false
     private var banglishRecognitionTag: String = "bn-IN"
@@ -131,7 +135,7 @@ class OnlineVoiceTypingController(
     }
 
     fun hasAudioPermission(): Boolean {
-        return KeyboardPermissionHelper.hasAudioPermission(context)
+        return MicrophonePermissionManager.hasPermission(context)
     }
 
     fun isAvailable(): Boolean = runCatching {
@@ -149,44 +153,49 @@ class OnlineVoiceTypingController(
             mainHandler.post { startListening(locale, lockedContinuous) }
             return
         }
-        cancelLifecycleRunnables()
-        if (!hasAudioPermission()) {
-            stopInternal()
-            isLockedContinuous = false
-            isListening = false
-            currentAnimationState = MicAnimationState.MIC_OFF
+        synchronized(sessionLock) {
+            cancelLifecycleRunnables()
+            val permState = MicrophonePermissionManager.evaluateState(context)
+            if (permState != MicrophonePermissionManager.MicPermissionState.GRANTED) {
+                stopInternal()
+                isLockedContinuous = false
+                isListening = false
+                currentAnimationState = MicAnimationState.MIC_OFF
+                resetAmplitude()
+                unmuteSystemBeepIfNeeded()
+                publishState(
+                    isListening = false,
+                    locale = locale,
+                    errorMessage = MicrophonePermissionManager.getUserMessage(permState)
+                )
+                return
+            }
+
+            if (!isAvailable()) {
+                isLockedContinuous = false
+                isListening = false
+                currentAnimationState = MicAnimationState.MIC_OFF
+                resetAmplitude()
+                unmuteSystemBeepIfNeeded()
+                publishState(
+                    isListening = false,
+                    locale = locale,
+                    errorMessage = "Google Speech Recognition service unavailable"
+                )
+                return
+            }
+
+            isUserStopped = false
+            currentLocale = locale
+            isLockedContinuous = lockedContinuous
+            lastEmittedPartial = ""
+            triedBnFallback = false
+            banglishRecognitionTag = "bn-IN"
             resetAmplitude()
-            publishState(
-                isListening = false,
-                locale = locale,
-                errorMessage = "Microphone permission required"
-            )
-            return
+
+            currentAnimationState = MicAnimationState.MIC_IDLE
+            startSessionInternal(playChime = true)
         }
-
-        if (!isAvailable()) {
-            isLockedContinuous = false
-            isListening = false
-            currentAnimationState = MicAnimationState.MIC_OFF
-            resetAmplitude()
-            publishState(
-                isListening = false,
-                locale = locale,
-                errorMessage = "Google Speech Recognition service unavailable"
-            )
-            return
-        }
-
-        isUserStopped = false
-        currentLocale = locale
-        isLockedContinuous = lockedContinuous
-        lastEmittedPartial = ""
-        triedBnFallback = false
-        banglishRecognitionTag = "bn-IN"
-        resetAmplitude()
-
-        currentAnimationState = MicAnimationState.MIC_IDLE
-        startSessionInternal(playChime = true)
     }
 
     /**
@@ -209,17 +218,17 @@ class OnlineVoiceTypingController(
             playSubtleStartChime()
         }
 
-        val recognizer = runCatching { SpeechRecognizer.createSpeechRecognizer(context) }.getOrNull()
+        val recognizer = try {
+            SpeechRecognizer.createSpeechRecognizer(context)
+        } catch (_: SecurityException) {
+            val revState = MicrophonePermissionManager.onSecurityExceptionOrRevoked(context)
+            handleStartFailure(MicrophonePermissionManager.getUserMessage(revState))
+            return
+        } catch (_: Throwable) {
+            null
+        }
         if (recognizer == null) {
-            isListening = false
-            isLockedContinuous = false
-            currentAnimationState = MicAnimationState.MIC_OFF
-            resetAmplitude()
-            unmuteSystemBeepIfNeeded()
-            publishState(
-                isListening = false,
-                errorMessage = "Unable to initialize voice recognizer"
-            )
+            handleStartFailure("Unable to initialize voice recognizer")
             return
         }
 
@@ -339,11 +348,15 @@ class OnlineVoiceTypingController(
                 isListening = false
                 isLockedContinuous = false
                 stopInternal()
+                unmuteSystemBeepIfNeeded()
                 val msg = when (error) {
                     SpeechRecognizer.ERROR_AUDIO -> "Audio recording error"
                     SpeechRecognizer.ERROR_NETWORK,
                     SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network required for online voice typing"
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Microphone permission required"
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> {
+                        val revState = MicrophonePermissionManager.onSecurityExceptionOrRevoked(context)
+                        MicrophonePermissionManager.getUserMessage(revState)
+                    }
                     SpeechRecognizer.ERROR_NO_MATCH,
                     SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No speech heard — tap mic to retry"
                     else -> "Voice typing paused — tap mic to retry"
@@ -435,17 +448,28 @@ class OnlineVoiceTypingController(
         isListening = true
         currentAnimationState = MicAnimationState.MIC_IDLE
         publishState(isListening = true, partial = "")
-        runCatching { recognizer.startListening(intent) }.onFailure {
-            isListening = false
-            isLockedContinuous = false
-            currentAnimationState = MicAnimationState.MIC_OFF
-            resetAmplitude()
-            unmuteSystemBeepIfNeeded()
-            publishState(
-                isListening = false,
-                errorMessage = "Unable to start online voice recognition"
-            )
+        try {
+            recognizer.startListening(intent)
+        } catch (_: SecurityException) {
+            stopInternal()
+            val revState = MicrophonePermissionManager.onSecurityExceptionOrRevoked(context)
+            handleStartFailure(MicrophonePermissionManager.getUserMessage(revState))
+        } catch (_: Throwable) {
+            stopInternal()
+            handleStartFailure("Unable to start online voice recognition")
         }
+    }
+
+    private fun handleStartFailure(message: String) {
+        isListening = false
+        isLockedContinuous = false
+        currentAnimationState = MicAnimationState.MIC_OFF
+        resetAmplitude()
+        unmuteSystemBeepIfNeeded()
+        publishState(
+            isListening = false,
+            errorMessage = message
+        )
     }
 
     private fun triggerSuccessState() {
@@ -550,12 +574,14 @@ class OnlineVoiceTypingController(
     }
 
     private fun stopInternal() {
-        isListening = false
-        speechRecognizer?.let { rec ->
-            runCatching { rec.cancel() }
-            runCatching { rec.destroy() }
+        synchronized(sessionLock) {
+            isListening = false
+            speechRecognizer?.let { rec ->
+                runCatching { rec.cancel() }
+                runCatching { rec.destroy() }
+            }
+            speechRecognizer = null
         }
-        speechRecognizer = null
     }
 
     private fun muteSystemBeepBriefly(durationMs: Long) {

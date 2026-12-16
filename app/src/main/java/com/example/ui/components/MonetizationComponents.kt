@@ -75,7 +75,7 @@ fun ForcedNewAppIcon(
 ) {
     Image(
         painter = painterResource(id = logoResId),
-        contentDescription = "New AI Keyboard Icon",
+        contentDescription = "Zara Keyboard Icon",
         contentScale = ContentScale.Crop,
         modifier = modifier
             .size(size)

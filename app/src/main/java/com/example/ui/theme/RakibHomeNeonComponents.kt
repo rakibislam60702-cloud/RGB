@@ -326,7 +326,7 @@ fun RakibHomeHeaderNeonCard(
                 .then(if (brandTestTag != null) Modifier.testTag(brandTestTag) else Modifier)
         ) {
             ForcedNewAppIcon(
-                logoResId = R.drawable.app_logo_ai_keyboard,
+                logoResId = R.drawable.zara_keyboard_logo,
                 size = 44.dp,
                 modifier = Modifier.border(1.2.dp, goldBorderBrush, RoundedCornerShape(12.dp))
             )

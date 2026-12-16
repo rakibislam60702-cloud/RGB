@@ -150,7 +150,7 @@ class KeyboardMonetizationEngineConfigTest {
             "ca-app-pub-3940256099942544/5224354917",
             com.example.data.FinalProductionKeyboardSuite.FALLBACK_TEST_REWARDED_ID
         )
-        assertEquals("AI Keyboard", com.example.data.FinalProductionKeyboardSuite.getCleanInputMethodLabel())
+        assertEquals("Zara Keyboard", com.example.data.FinalProductionKeyboardSuite.getCleanInputMethodLabel())
 
         assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Photo"))
         assertTrue(com.example.data.FinalProductionKeyboardSuite.isAlwaysFreeCategory("Banner"))
@@ -177,7 +177,7 @@ class KeyboardMonetizationEngineConfigTest {
             "ca-app-pub-3940256099942544/5224354917",
             com.example.data.FullAndFinalKeyboardEngine.FALLBACK_TEST_REWARDED_ID
         )
-        assertEquals("AI Keyboard", com.example.data.FullAndFinalKeyboardEngine.getInputMethodDisplayName())
+        assertEquals("Zara Keyboard", com.example.data.FullAndFinalKeyboardEngine.getInputMethodDisplayName())
 
         assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Photo"))
         assertTrue(com.example.data.FullAndFinalKeyboardEngine.isFreeCategory("Banner"))
@@ -191,7 +191,7 @@ class KeyboardMonetizationEngineConfigTest {
     @Test
     fun fullAndFinalVoiceAndKeyboardEngine_exposesCleanLabelAndIdleState() {
         assertEquals(
-            "AI Keyboard",
+            "Zara Keyboard",
             com.example.data.FullAndFinalVoiceAndKeyboardEngine.getCleanInputMethodLabel()
         )
         assertFalse(

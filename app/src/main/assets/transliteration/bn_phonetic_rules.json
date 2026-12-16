@@ -1,0 +1,364 @@
+{
+  "version": 1,
+  "multiConsonants": [
+    [
+      "ksh",
+      "ক্ষ"
+    ],
+    [
+      "kkh",
+      "ক্ষ"
+    ],
+    [
+      "chh",
+      "ছ"
+    ],
+    [
+      "cch",
+      "চ্ছ"
+    ],
+    [
+      "ng",
+      "ং"
+    ],
+    [
+      "sh",
+      "শ"
+    ],
+    [
+      "kh",
+      "খ"
+    ],
+    [
+      "gh",
+      "ঘ"
+    ],
+    [
+      "ch",
+      "চ"
+    ],
+    [
+      "jh",
+      "ঝ"
+    ],
+    [
+      "th",
+      "থ"
+    ],
+    [
+      "dh",
+      "ধ"
+    ],
+    [
+      "ph",
+      "ফ"
+    ],
+    [
+      "bh",
+      "ভ"
+    ],
+    [
+      "rh",
+      "ঢ়"
+    ],
+    [
+      "nd",
+      "ন্দ"
+    ],
+    [
+      "nt",
+      "ন্ত"
+    ],
+    [
+      "st",
+      "স্ত"
+    ],
+    [
+      "kk",
+      "ক্ক"
+    ],
+    [
+      "tt",
+      "ত্ত"
+    ],
+    [
+      "dd",
+      "দ্দ"
+    ],
+    [
+      "nn",
+      "ন্ন"
+    ],
+    [
+      "mm",
+      "ম্ম"
+    ],
+    [
+      "ll",
+      "ল্ল"
+    ],
+    [
+      "ss",
+      "স্স"
+    ]
+  ],
+  "singleConsonants": {
+    "k": "ক",
+    "g": "গ",
+    "c": "চ",
+    "j": "জ",
+    "t": "ত",
+    "d": "দ",
+    "n": "ন",
+    "p": "প",
+    "f": "ফ",
+    "b": "ব",
+    "v": "ভ",
+    "m": "ম",
+    "y": "য়",
+    "r": "র",
+    "l": "ল",
+    "s": "স",
+    "h": "হ",
+    "w": "ও",
+    "z": "জ",
+    "q": "ক",
+    "x": "ক্স"
+  },
+  "vowels": [
+    {
+      "roman": "oi",
+      "independent": "ঐ",
+      "matra": "ৈ"
+    },
+    {
+      "roman": "ou",
+      "independent": "ঔ",
+      "matra": "ৌ"
+    },
+    {
+      "roman": "ee",
+      "independent": "ঈ",
+      "matra": "ী"
+    },
+    {
+      "roman": "oo",
+      "independent": "ঊ",
+      "matra": "ূ"
+    },
+    {
+      "roman": "aa",
+      "independent": "আ",
+      "matra": "া"
+    },
+    {
+      "roman": "a",
+      "independent": "আ",
+      "matra": "া"
+    },
+    {
+      "roman": "i",
+      "independent": "ই",
+      "matra": "ি"
+    },
+    {
+      "roman": "u",
+      "independent": "উ",
+      "matra": "ু"
+    },
+    {
+      "roman": "e",
+      "independent": "এ",
+      "matra": "ে"
+    },
+    {
+      "roman": "o",
+      "independent": "ও",
+      "matra": "ো"
+    }
+  ],
+  "variationNormalizations": [
+    [
+      "bh",
+      "v"
+    ],
+    [
+      "ph",
+      "f"
+    ],
+    [
+      "sh",
+      "s"
+    ],
+    [
+      "chh",
+      "c"
+    ],
+    [
+      "ch",
+      "c"
+    ],
+    [
+      "kh",
+      "k"
+    ],
+    [
+      "gh",
+      "g"
+    ],
+    [
+      "th",
+      "t"
+    ],
+    [
+      "dh",
+      "d"
+    ],
+    [
+      "ee",
+      "i"
+    ],
+    [
+      "oo",
+      "u"
+    ],
+    [
+      "aa",
+      "a"
+    ]
+  ],
+  "variationGroups": {
+    "valo": [
+      "valo",
+      "bhalo",
+      "vhlo",
+      "val"
+    ],
+    "achi": [
+      "achi",
+      "asi",
+      "achhi",
+      "acii",
+      "asii"
+    ],
+    "acho": [
+      "acho",
+      "aso",
+      "achho",
+      "acoo"
+    ],
+    "achen": [
+      "achen",
+      "asen",
+      "achhen"
+    ],
+    "ache": [
+      "ache",
+      "ase",
+      "acche"
+    ],
+    "korchi": [
+      "korchi",
+      "korsi",
+      "korchhi",
+      "krchi",
+      "krsi"
+    ],
+    "korcho": [
+      "korcho",
+      "korso",
+      "korchho"
+    ],
+    "kothay": [
+      "kothay",
+      "kothai",
+      "kothae"
+    ],
+    "kemon": [
+      "kemon",
+      "kmn",
+      "kamon"
+    ],
+    "ami": [
+      "ami",
+      "amii"
+    ],
+    "tumi": [
+      "tumi",
+      "tmi",
+      "tumii"
+    ],
+    "bhalobashi": [
+      "bhalobashi",
+      "valobashi",
+      "bhalobasi",
+      "valobasi"
+    ],
+    "dhonnobad": [
+      "dhonnobad",
+      "dhonyobad"
+    ],
+    "inshallah": [
+      "inshallah",
+      "inshaallah"
+    ],
+    "shuvo": [
+      "shuvo",
+      "shubho"
+    ],
+    "bhai": [
+      "bhai",
+      "vai"
+    ]
+  },
+  "bengaliDigits": {
+    "0": "০",
+    "1": "১",
+    "2": "২",
+    "3": "৩",
+    "4": "৪",
+    "5": "৫",
+    "6": "৬",
+    "7": "৭",
+    "8": "৮",
+    "9": "৯"
+  },
+  "ambiguousEnglishCandidates": [
+    "are",
+    "no",
+    "on",
+    "in",
+    "or",
+    "is",
+    "it",
+    "to",
+    "me",
+    "my",
+    "we",
+    "he",
+    "be",
+    "am",
+    "an",
+    "as",
+    "at",
+    "by",
+    "if",
+    "of",
+    "so",
+    "up",
+    "us",
+    "go",
+    "do",
+    "mon",
+    "din",
+    "kal",
+    "aj",
+    "cha",
+    "tar",
+    "nam",
+    "bar",
+    "ball",
+    "pan",
+    "man"
+  ]
+}

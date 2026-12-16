@@ -1,6 +1,6 @@
 <resources>
-    <string name="app_name">AI Keyboard</string>
-    <string name="ime_service_name">AI Keyboard</string>
+    <string name="app_name">Zara Keyboard</string>
+    <string name="ime_service_name">Zara Keyboard</string>
     <string name="subtype_default_keyboard">Multilingual</string>
     <string name="quick_language_label">KEYBOARD LANGUAGE</string>
     <string name="label_default_language">Active Input Language</string>
@@ -13,14 +13,14 @@
     <string name="nav_feel">Hardware</string>
 
     <!-- Hero & Status -->
-    <string name="studio_tagline">PRO RGB KEYBOARD</string>
+    <string name="studio_tagline">ZARA KEYBOARD</string>
     <string name="studio_title">Rakib official</string>
     <string name="studio_subtitle">Gboard-clean ergonomics fused with Touch Spark multicolor rising key lights.</string>
     <string name="status_active">Active Keyboard</string>
     <string name="status_enabled">Enabled · Tap to Select</string>
     <string name="status_not_enabled">Setup Required</string>
-    <string name="action_enable_ime">Step 1: Enable AI Keyboard</string>
-    <string name="action_select_ime">Step 2: Select AI Keyboard</string>
+    <string name="action_enable_ime">Step 1: Enable Zara Keyboard</string>
+    <string name="action_select_ime">Step 2: Select Zara Keyboard</string>
     <string name="action_active_ready">Active &amp; Ready</string>
     <string name="action_open_settings">Keyboard Settings</string>
     <string name="setup_step_1_card_subtitle">Opens Android keyboard settings · Auto-detects when enabled</string>
@@ -78,14 +78,14 @@
     <string name="label_double_space_period">Double-Space Period</string>
     <string name="label_double_space_period_desc">Insert a period when double-tapping Space</string>
     <string name="section_setup_guide">System IME Setup</string>
-    <string name="setup_step_1_title">1. Enable AI Keyboard</string>
-    <string name="setup_step_1_desc">Toggle AI Keyboard on inside Android On-Screen Keyboard settings.</string>
-    <string name="setup_step_2_title">2. Select AI Keyboard as Default</string>
-    <string name="setup_step_2_desc">Pick AI Keyboard from the system input switcher to type anywhere.</string>
+    <string name="setup_step_1_title">1. Enable Zara Keyboard</string>
+    <string name="setup_step_1_desc">Toggle Zara Keyboard on inside Android On-Screen Keyboard settings.</string>
+    <string name="setup_step_2_title">2. Select Zara Keyboard as Default</string>
+    <string name="setup_step_2_desc">Pick Zara Keyboard from the system input switcher to type anywhere.</string>
     <string name="reset_defaults">Reset to Factory Defaults</string>
 
     <!-- Content descriptions -->
-    <string name="cd_hero_banner">Pro RGB mechanical keyboard hardware banner</string>
+    <string name="cd_hero_banner">Zara Keyboard mechanical RGB hardware banner</string>
     <string name="cd_shift">Shift</string>
     <string name="cd_backspace">Backspace</string>
     <string name="cd_enter">Enter</string>
@@ -94,7 +94,7 @@
     <string name="cd_stickers">Stickers &amp; social reactions</string>
     <string name="cd_cycle_effect">Cycle RGB lighting effect</string>
     <string name="cd_cycle_palette">Cycle RGB color palette</string>
-    <string name="cd_open_app">Open AI Keyboard studio</string>
+    <string name="cd_open_app">Open Zara Keyboard studio</string>
     <string name="cd_switch_ime">Switch input method</string>
     <string name="cd_hide_keyboard">Hide keyboard</string>
     <string name="cd_clear_text">Clear playground text</string>
@@ -147,7 +147,7 @@
     <string name="voice_locked_continuous_bn">🔒 ভয়েস লক চালু • বন্ধ করতে মাইকে ট্যাপ করুন</string>
     <string name="voice_tap_to_speak">Tap mic to speak directly</string>
     <string name="voice_permission_needed">Microphone permission required for voice typing</string>
-    <string name="voice_permission_tap_grant">Mic permission needed — tap here to grant in AI Keyboard</string>
+    <string name="voice_permission_tap_grant">Mic permission needed — tap here to grant in Zara Keyboard</string>
     <string name="voice_permission_tap_settings">Mic permission denied — tap here to open App Settings</string>
     <string name="voice_error_retry">Could not hear clearly — tap mic to retry</string>
 
@@ -205,10 +205,10 @@
     <!-- 3-Stage Onboarding: Silent Feature Tour & 3-Second Auto-Disappearing Final VIP Banner -->
     <string name="tour_skip_button">Skip ✕</string>
     <string name="tour_tap_pointed_area_hint">এগোতে চিহ্নিত জায়গায় ট্যাপ করুন</string>
-    <string name="tour_step_enable_title">১. AI Keyboard চালু করুন</string>
-    <string name="tour_step_enable_desc">এখানে ট্যাপ করে Android সেটিংস থেকে AI Keyboard অন করুন।</string>
-    <string name="tour_step_select_title">২. AI Keyboard সিলেক্ট করুন</string>
-    <string name="tour_step_select_desc">তালিকা থেকে AI Keyboard বেছে নিলেই সব অ্যাপে কাজ করবে।</string>
+    <string name="tour_step_enable_title">১. Zara Keyboard চালু করুন</string>
+    <string name="tour_step_enable_desc">এখানে ট্যাপ করে Android সেটিংস থেকে Zara Keyboard অন করুন।</string>
+    <string name="tour_step_select_title">২. Zara Keyboard সিলেক্ট করুন</string>
+    <string name="tour_step_select_desc">তালিকা থেকে Zara Keyboard বেছে নিলেই সব অ্যাপে কাজ করবে।</string>
     <string name="tour_step_languages_title">🌐 আরও ভাষা যোগ করুন</string>
     <string name="tour_step_languages_desc">ডিফল্ট English (EN) চালু আছে — এখান থেকে বাংলিশ, বাংলা বা हिन्दी যোগ করুন।</string>
     <string name="tour_step_1_title">✨ AI শায়ারি ও স্মার্ট রিপ্লাই</string>
@@ -224,12 +224,12 @@
     <string name="tour_final_vip_banner_text">👑 চাইলে VIP নিতে পারেন (প্রথম %1$s দিন সম্পূর্ণ ফ্রি!)</string>
 
     <!-- Minimalist Bangla Setup Cards & Interactive Bangla Voice Guide -->
-    <string name="bn_setup_step_1_title">১. AI Keyboard চালু করুন</string>
-    <string name="bn_setup_step_1_subtitle">তালিকার নিচে \'AI Keyboard\' অন করুন</string>
-    <string name="bn_setup_step_1_done">AI Keyboard চালু হয়েছে ✓</string>
-    <string name="bn_setup_step_2_title">২. AI Keyboard সিলেক্ট করুন</string>
-    <string name="bn_setup_step_2_subtitle">তালিকা থেকে \'AI Keyboard\' বেছে নিন</string>
-    <string name="bn_setup_step_2_done">AI Keyboard ব্যবহারের জন্য প্রস্তুত</string>
+    <string name="bn_setup_step_1_title">১. Zara Keyboard চালু করুন</string>
+    <string name="bn_setup_step_1_subtitle">তালিকার নিচে \'Zara Keyboard\' অন করুন</string>
+    <string name="bn_setup_step_1_done">Zara Keyboard চালু হয়েছে ✓</string>
+    <string name="bn_setup_step_2_title">২. Zara Keyboard সিলেক্ট করুন</string>
+    <string name="bn_setup_step_2_subtitle">তালিকা থেকে \'Zara Keyboard\' বেছে নিন</string>
+    <string name="bn_setup_step_2_done">Zara Keyboard ব্যবহারের জন্য প্রস্তুত</string>
     <string name="bn_badge_enabled_short">চালু ✓</string>
     <string name="bn_badge_active_short">সক্রিয় ✓</string>
     <string name="bn_hero_pro_badge">VICE RGB</string>

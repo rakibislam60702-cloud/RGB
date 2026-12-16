@@ -1,6 +1,6 @@
 {
-  "name": "AI Keyboard",
-  "description": "AI Keyboard by Rakib official — GTA VI neon RGB keyboard with 6-style RGB text stickers, real-time voice typing, tri-language smart word prediction, and custom photo themes.",
+  "name": "Zara Keyboard",
+  "description": "Zara Keyboard by Rakib official — GTA VI neon RGB keyboard with 6-style RGB text stickers, real-time voice typing, tri-language smart word prediction, and custom photo themes.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

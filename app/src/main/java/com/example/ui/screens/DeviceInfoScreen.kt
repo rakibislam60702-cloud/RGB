@@ -218,7 +218,7 @@ fun DeviceInfoScreen(
                         modifier = Modifier.weight(1f)
                     ) {
                         ForcedNewAppIcon(
-                            logoResId = R.drawable.app_logo_ai_keyboard,
+                            logoResId = R.drawable.zara_keyboard_logo,
                             size = 44.dp
                         )
                         Text(
@@ -335,7 +335,7 @@ fun DeviceInfoScreen(
                         onClick = {
                             if (com.example.data.FinalKeyboardAndAdsFix.safeCopyText(
                                     context,
-                                    "AI Keyboard RK-ID",
+                                    "Zara Keyboard RK-ID",
                                     licenseState.deviceId
                                 )
                             ) {

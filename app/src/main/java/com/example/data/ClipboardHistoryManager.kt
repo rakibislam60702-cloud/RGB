@@ -489,7 +489,7 @@ class ClipboardHistoryManager private constructor(context: Context) {
         lastDismissedTextSignature = null
         lastObservedTextSignature = sig
         runCatching { prefs?.edit()?.putString(KEY_LAST_SEEN_CLIP_SIG, sig)?.apply() }
-        FinalKeyboardAndAdsFix.safeCopyText(appContext, "AI Keyboard", cleaned)
+        FinalKeyboardAndAdsFix.safeCopyText(appContext, "Zara Keyboard", cleaned)
         val ts = System.currentTimeMillis()
         addSnippetInternal(cleaned, ts)
         _freshTextClipTimestampMs.value = ts

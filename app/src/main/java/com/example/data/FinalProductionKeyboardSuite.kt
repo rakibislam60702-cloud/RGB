@@ -223,8 +223,8 @@ object FinalProductionKeyboardSuite {
         dismissClipboardSuggestion(context)
     }
 
-    // 6. Clean "AI Keyboard" label for input method switcher & safe mic handling from Gboard
-    fun getCleanInputMethodLabel(): String = "AI Keyboard"
+    // 6. Clean "Zara Keyboard" label for input method switcher & safe mic handling from Gboard
+    fun getCleanInputMethodLabel(): String = "Zara Keyboard"
 
     fun showInputMethodPickerClean(context: Context) {
         try {
@@ -235,10 +235,7 @@ object FinalProductionKeyboardSuite {
     }
 
     fun hasMicPermission(context: Context): Boolean {
-        return ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.RECORD_AUDIO
-        ) == PackageManager.PERMISSION_GRANTED
+        return com.example.permissions.MicrophonePermissionManager.hasPermission(context)
     }
 
     fun handleMicTap(

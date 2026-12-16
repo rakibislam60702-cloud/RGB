@@ -1,5 +1,7 @@
 package com.example.engine
 
+import com.example.engine.prediction.OfflineModelLoader
+
 /**
  * Automatic script, token, and sentence-context language detector.
  *
@@ -42,6 +44,28 @@ object LanguageDetector {
         MultilingualDictionaries.englishDictionary.mapTo(HashSet()) { it.lowercase() } +
             MultilingualDictionaries.englishTypoCorrections.keys +
             MultilingualDictionaries.englishBigrams.keys
+    }
+
+    private fun isKnownEnglishWord(lower: String): Boolean {
+        if (lower in englishSetLower) return true
+        return OfflineModelLoader.peekLanguageBundle("en")?.trie?.containsExact(lower) == true
+    }
+
+    private fun isKnownRomanBengaliKey(lower: String): Boolean {
+        if (lower in romanBengaliKeysLower) return true
+        val rb = OfflineModelLoader.peekRomanizedBundle() ?: return false
+        return rb.romanToBangla.containsKey(lower) || rb.contextNextBangla.containsKey(lower)
+    }
+
+    private fun hasEnglishPrefix(lower: String): Boolean {
+        if (englishSetLower.any { it.startsWith(lower) }) return true
+        return OfflineModelLoader.peekLanguageBundle("en")?.trie?.searchPrefix(lower, limit = 1)?.isNotEmpty() == true
+    }
+
+    private fun hasRomanBengaliPrefix(lower: String): Boolean {
+        if (romanBengaliKeysLower.any { it.startsWith(lower) }) return true
+        val rb = OfflineModelLoader.peekRomanizedBundle() ?: return false
+        return rb.romanTrie.searchPrefix(lower, limit = 1).isNotEmpty()
     }
 
     private val romanBengaliSuffixPattern = Regex(
@@ -98,7 +122,7 @@ object LanguageDetector {
                         isStrongRomanBengaliToken(lower, previousIsBengali = sawBengali || sawRomanBengali) -> {
                             sawRomanBengali = true
                         }
-                        lower in englishSetLower -> {
+                        isKnownEnglishWord(lower) -> {
                             sawEnglish = true
                         }
                     }
@@ -144,7 +168,7 @@ object LanguageDetector {
             return false
         }
         // Exact Roman-Bengali dictionary hit (not in English dictionary, or explicit Bengali preference)
-        if (lowerToken in romanBengaliKeysLower && lowerToken !in englishSetLower) {
+        if (isKnownRomanBengaliKey(lowerToken) && !isKnownEnglishWord(lowerToken)) {
             return true
         }
         // Known Roman-Bengali words that shouldn't be treated as English unless clearly English
@@ -156,10 +180,10 @@ object LanguageDetector {
             return true
         }
         if (previousIsBengali && lowerToken.length >= 2) {
-            if (romanBengaliKeysLower.any { it.startsWith(lowerToken) } && lowerToken !in englishSetLower) {
+            if (hasRomanBengaliPrefix(lowerToken) && !isKnownEnglishWord(lowerToken)) {
                 return true
             }
-            if (romanBengaliSuffixPattern.matches(lowerToken) && lowerToken !in englishSetLower) {
+            if (romanBengaliSuffixPattern.matches(lowerToken) && !isKnownEnglishWord(lowerToken)) {
                 return true
             }
         }
@@ -201,7 +225,7 @@ object LanguageDetector {
                 // Strong unambiguous English word or English typo -> English even in mixed sentence
                 if (lower in MultilingualDictionaries.ambiguousEnglishOverRoman ||
                     lower in MultilingualDictionaries.englishTypoCorrections ||
-                    (lower in englishSetLower && lower !in romanBengaliKeysLower)
+                    (isKnownEnglishWord(lower) && !isKnownRomanBengaliKey(lower))
                 ) {
                     return DetectedLanguage.ENGLISH
                 }
@@ -213,9 +237,9 @@ object LanguageDetector {
 
                 // When active keyboard tab is Bengali (`bn`) and user types Latin prefix
                 if (activeLanguageId == "bn") {
-                    return if (romanBengaliKeysLower.any { it.startsWith(lower) } || lower.length <= 4) {
+                    return if (hasRomanBengaliPrefix(lower) || lower.length <= 4) {
                         DetectedLanguage.ROMAN_BENGALI
-                    } else if (englishSetLower.any { it.startsWith(lower) }) {
+                    } else if (hasEnglishPrefix(lower)) {
                         DetectedLanguage.ENGLISH
                     } else {
                         DetectedLanguage.ROMAN_BENGALI
@@ -225,8 +249,8 @@ object LanguageDetector {
                 // In English/mixed mode: check if prefix uniquely begins a Roman-Bengali word after BN context
                 if ((prevIsBn || hasBengaliSentenceContext) &&
                     lower.length >= 2 &&
-                    romanBengaliKeysLower.any { it.startsWith(lower) } &&
-                    !englishSetLower.any { it == lower }
+                    hasRomanBengaliPrefix(lower) &&
+                    !isKnownEnglishWord(lower)
                 ) {
                     return DetectedLanguage.ROMAN_BENGALI
                 }
@@ -253,7 +277,7 @@ object LanguageDetector {
             if (isStrongRomanBengaliToken(prevLower, hasBengaliSentenceContext)) {
                 return DetectedLanguage.ROMAN_BENGALI
             }
-            if (prevLower in englishSetLower) {
+            if (isKnownEnglishWord(prevLower)) {
                 return DetectedLanguage.ENGLISH
             }
         }

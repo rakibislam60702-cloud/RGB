@@ -52,6 +52,7 @@ import com.example.engine.DualShayariEntry
 import com.example.engine.FontLanguageMode
 import com.example.engine.GeneratedShayariResult
 import com.example.engine.KeyboardFontOption
+import com.example.engine.PoetryQuotesCatalog
 import com.example.engine.ShayariCategory
 import com.example.engine.ShayariVariation
 import com.example.engine.ShayariVault
@@ -90,6 +91,12 @@ fun StudioAiHubPanel(
     var useRomanized by remember(activeLanguageId) {
         mutableStateOf(activeLanguageId == LanguageCatalog.BANGLISH_ID)
     }
+    var usePoetryEnglish by remember(activeLanguageId) {
+        mutableStateOf(activeLanguageId == LanguageCatalog.ENGLISH_ID)
+    }
+    var selectedPoetryCategoryId by remember {
+        mutableStateOf<String?>(PoetryQuotesCatalog.categories.first().id)
+    }
     var selectedSectionId by remember {
         mutableStateOf(BanglaRomanShayariCatalog.sections.first().id)
     }
@@ -100,10 +107,13 @@ fun StudioAiHubPanel(
     var expandedCardKey by remember { mutableStateOf<String?>(null) }
 
     val listState = rememberLazyListState()
-    LaunchedEffect(selectedSectionId, useQuickReplyTab, generatedResult) {
+    LaunchedEffect(selectedPoetryCategoryId, selectedSectionId, useQuickReplyTab, generatedResult) {
         listState.scrollToItem(0)
     }
 
+    val activePoetryCategory = remember(selectedPoetryCategoryId) {
+        PoetryQuotesCatalog.categories.firstOrNull { it.id == selectedPoetryCategoryId }
+    }
     val activeSection = remember(selectedSectionId) {
         BanglaRomanShayariCatalog.sections.firstOrNull { it.id == selectedSectionId }
             ?: BanglaRomanShayariCatalog.sections.first()
@@ -207,14 +217,51 @@ fun StudioAiHubPanel(
             }
         }
 
-        // Row 2: 7 Dual Bangla/Roman Shayari Sections + Quick Reply Tab
+        // Row 2: 7 Curated Poetry & Quotes Categories + 7 Dual Shayari Sections + Quick Reply Tab
         LazyRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             contentPadding = PaddingValues(end = 4.dp)
         ) {
+            items(PoetryQuotesCatalog.categories, key = { "pq_${it.id}" }) { category ->
+                val isSelected = generatedResult == null && !useQuickReplyTab && selectedPoetryCategoryId == category.id
+                val accent = Color(category.accentHex)
+                Box(
+                    modifier = Modifier
+                        .height(30.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isSelected) accent.copy(alpha = 0.18f) else GlassCardInner
+                        )
+                        .border(
+                            width = if (isSelected) 1.3.dp else 1.dp,
+                            color = if (isSelected) accent else GlassBorder,
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable {
+                            selectedPoetryCategoryId = category.id
+                            useQuickReplyTab = false
+                            generatedResult = null
+                            expandedCardKey = null
+                        }
+                        .padding(horizontal = 10.dp)
+                        .testTag("studio_ai_poetry_tab_${category.id}"),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "${category.emoji} ${category.englishTitle}",
+                        fontFamily = NotoSansBengaliFamily,
+                        fontSize = 11.sp,
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (isSelected) accent else TextSecondary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
             items(BanglaRomanShayariCatalog.sections, key = { it.id }) { section ->
-                val isSelected = generatedResult == null && !useQuickReplyTab && section.id == selectedSectionId
+                val isSelected = generatedResult == null && !useQuickReplyTab && selectedPoetryCategoryId == null && section.id == selectedSectionId
                 val accent = Color(BanglaRomanShayariCatalog.sectionAccentHex(section.id))
                 val emoji = BanglaRomanShayariCatalog.sectionEmoji(section.id)
                 Box(
@@ -230,6 +277,7 @@ fun StudioAiHubPanel(
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable {
+                            selectedPoetryCategoryId = null
                             selectedSectionId = section.id
                             useQuickReplyTab = false
                             generatedResult = null
@@ -268,6 +316,7 @@ fun StudioAiHubPanel(
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable {
+                            selectedPoetryCategoryId = null
                             useQuickReplyTab = true
                             generatedResult = null
                             expandedCardKey = null
@@ -336,61 +385,122 @@ fun StudioAiHubPanel(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 if (!useQuickReplyTab) {
-                    item(key = "script_mode_switcher") {
-                        Row(
-                            modifier = Modifier
-                                .height(25.dp)
-                                .clip(RoundedCornerShape(999.dp))
-                                .background(GlassCardInner)
-                                .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
-                                .padding(2.dp),
-                            horizontalArrangement = Arrangement.spacedBy(2.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            val bnSelected = !useRomanized
-                            Box(
+                    if (activePoetryCategory != null) {
+                        item(key = "poetry_lang_mode_switcher") {
+                            Row(
                                 modifier = Modifier
+                                    .height(25.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (bnSelected) NeonCyan else Color.Transparent)
-                                    .clickable {
-                                        useRomanized = false
-                                        expandedCardKey = null
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .testTag("studio_ai_mode_bangla"),
-                                contentAlignment = Alignment.Center
+                                    .background(GlassCardInner)
+                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "বাংলা",
-                                    fontFamily = NotoSansBengaliFamily,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (bnSelected) OnNeonCyan else TextSecondary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                val bnSelected = !usePoetryEnglish
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (bnSelected) NeonCyan else Color.Transparent)
+                                        .clickable {
+                                            usePoetryEnglish = false
+                                            expandedCardKey = null
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("studio_ai_poetry_lang_bn"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "বাংলা",
+                                        fontFamily = NotoSansBengaliFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bnSelected) OnNeonCyan else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                val enSelected = usePoetryEnglish
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (enSelected) NeonCyan else Color.Transparent)
+                                        .clickable {
+                                            usePoetryEnglish = true
+                                            expandedCardKey = null
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("studio_ai_poetry_lang_en"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "English",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (enSelected) OnNeonCyan else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
-                            val rmSelected = useRomanized
-                            Box(
+                        }
+                    } else {
+                        item(key = "script_mode_switcher") {
+                            Row(
                                 modifier = Modifier
+                                    .height(25.dp)
                                     .clip(RoundedCornerShape(999.dp))
-                                    .background(if (rmSelected) NeonCyan else Color.Transparent)
-                                    .clickable {
-                                        useRomanized = true
-                                        expandedCardKey = null
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    .testTag("studio_ai_mode_roman"),
-                                contentAlignment = Alignment.Center
+                                    .background(GlassCardInner)
+                                    .border(1.dp, ObsidianBorder, RoundedCornerShape(999.dp))
+                                    .padding(2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(
-                                    text = "Roman",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (rmSelected) OnNeonCyan else TextSecondary,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                val bnSelected = !useRomanized
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (bnSelected) NeonCyan else Color.Transparent)
+                                        .clickable {
+                                            useRomanized = false
+                                            expandedCardKey = null
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("studio_ai_mode_bangla"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "বাংলা",
+                                        fontFamily = NotoSansBengaliFamily,
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (bnSelected) OnNeonCyan else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                                val rmSelected = useRomanized
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(if (rmSelected) NeonCyan else Color.Transparent)
+                                        .clickable {
+                                            useRomanized = true
+                                            expandedCardKey = null
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        .testTag("studio_ai_mode_roman"),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "Roman",
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (rmSelected) OnNeonCyan else TextSecondary,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -456,6 +566,10 @@ fun StudioAiHubPanel(
                         onToggleExpand = {
                             expandedCardKey = if (isExpanded) null else cardKey
                         },
+                        onInsertPrimary = {
+                            onInsertText(line)
+                            expandedCardKey = null
+                        },
                         onSelectVariation = { out ->
                             onInsertText(out)
                             expandedCardKey = null
@@ -483,6 +597,51 @@ fun StudioAiHubPanel(
                         tagPrefix = "studio_ai_variation_${idx}",
                         onToggleExpand = {
                             expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onInsertPrimary = {
+                            onInsertText(line)
+                            expandedCardKey = null
+                        },
+                        onSelectVariation = { out ->
+                            onInsertText(out)
+                            expandedCardKey = null
+                        }
+                    )
+                }
+            } else if (activePoetryCategory != null) {
+                val accentColor = Color(activePoetryCategory.accentHex)
+                itemsIndexed(
+                    items = activePoetryCategory.items,
+                    key = { _, entry -> "pq_${entry.id}" }
+                ) { idx, entry ->
+                    val cardKey = "pq_${entry.id}"
+                    val isExpanded = expandedCardKey == cardKey
+                    val primaryLine = remember(entry.id, usePoetryEnglish) {
+                        entry.textForEnglish(usePoetryEnglish)
+                    }
+                    val alternateLine = remember(entry.id, usePoetryEnglish) {
+                        entry.textForEnglish(!usePoetryEnglish)
+                    }
+                    val variations = remember(entry.id, usePoetryEnglish) {
+                        listOf(
+                            ShayariVariation("Insert বাংলা", entry.bengaliText),
+                            ShayariVariation("Insert English", entry.englishText)
+                        )
+                    }
+                    StudioShayariCard(
+                        primaryText = primaryLine,
+                        secondaryHint = alternateLine,
+                        accentColor = accentColor,
+                        isExpanded = isExpanded,
+                        variations = variations,
+                        cardTestTag = "studio_ai_card_$idx",
+                        tagPrefix = "studio_ai_variation_${idx}",
+                        onToggleExpand = {
+                            expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onInsertPrimary = {
+                            onInsertText(primaryLine)
+                            expandedCardKey = null
                         },
                         onSelectVariation = { out ->
                             onInsertText(out)
@@ -522,6 +681,10 @@ fun StudioAiHubPanel(
                         tagPrefix = "studio_ai_variation_${idx}",
                         onToggleExpand = {
                             expandedCardKey = if (isExpanded) null else cardKey
+                        },
+                        onInsertPrimary = {
+                            onInsertText(primaryLine)
+                            expandedCardKey = null
                         },
                         onSelectVariation = { out ->
                             onInsertText(out)
@@ -565,6 +728,7 @@ private fun StudioShayariCard(
     cardTestTag: String,
     tagPrefix: String,
     onToggleExpand: () -> Unit,
+    onInsertPrimary: () -> Unit,
     onSelectVariation: (String) -> Unit
 ) {
     Column(
@@ -582,13 +746,49 @@ private fun StudioShayariCard(
             .testTag(cardTestTag),
         verticalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        Text(
-            text = primaryText,
-            fontFamily = NotoSansBengaliFamily,
-            fontSize = 12.5.sp,
-            lineHeight = 18.sp,
-            color = TextPrimary
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = primaryText,
+                fontFamily = NotoSansBengaliFamily,
+                fontSize = 12.5.sp,
+                lineHeight = 18.sp,
+                color = TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+
+            Box(
+                modifier = Modifier
+                    .heightIn(min = 34.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(NeonCyanContainer, NeonVioletContainer)
+                        )
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = accentColor.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(9.dp)
+                    )
+                    .clickable(onClick = onInsertPrimary)
+                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                    .testTag("${cardTestTag}_insert"),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Insert",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = NeonCyan,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
 
         if (!secondaryHint.isNullOrBlank()) {
             Text(

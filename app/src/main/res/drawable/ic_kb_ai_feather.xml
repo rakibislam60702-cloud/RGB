@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="22dp"
+    android:height="17dp"
+    android:viewportWidth="28"
+    android:viewportHeight="22">
+
+    <!-- Subtle purple lower-left aura -->
+    <path android:pathData="M13,12.3m-9.2,0a9.2,9.2 0,1 1,18.4 0a9.2,9.2 0,1 1,-18.4 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="13"
+                android:centerY="12.3"
+                android:gradientRadius="9.2"
+                android:type="radial">
+                <item android:color="#488B5CF6" android:offset="0.0" />
+                <item android:color="#1C7C3AED" android:offset="0.55" />
+                <item android:color="#007C3AED" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Cyan & electric-blue upper-center glow halo -->
+    <path android:pathData="M15.2,9.8m-9.2,0a9.2,9.2 0,1 1,18.4 0a9.2,9.2 0,1 1,-18.4 0">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:centerX="15.2"
+                android:centerY="9.8"
+                android:gradientRadius="9.2"
+                android:type="radial">
+                <item android:color="#6200DFFF" android:offset="0.0" />
+                <item android:color="#2E2563EB" android:offset="0.55" />
+                <item android:color="#002563EB" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Outer neon cyan bloom outline around feather -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M10.4,13.6 C10.0,10.4 11.4,8.0 13.4,6.4 L14.2,8.0 L14.6,5.6 C16.4,4.4 18.4,3.8 20.2,3.8 C20.0,6.0 19.0,8.0 17.8,9.4 L16.0,9.6 L17.0,10.4 C16.2,11.4 15.6,12.0 15.0,12.4 L13.4,12.4 L14.2,13.2 C13.0,14.2 11.8,14.6 11.0,14.4 Z"
+        android:strokeColor="#8000DFFF"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:strokeWidth="1.25" />
+
+    <!-- Luminous white -> cyan -> electric-blue -> subtle violet feather body -->
+    <path android:pathData="M10.4,13.6 C10.0,10.4 11.4,8.0 13.4,6.4 L14.2,8.0 L14.6,5.6 C16.4,4.4 18.4,3.8 20.2,3.8 C20.0,6.0 19.0,8.0 17.8,9.4 L16.0,9.6 L17.0,10.4 C16.2,11.4 15.6,12.0 15.0,12.4 L13.4,12.4 L14.2,13.2 C13.0,14.2 11.8,14.6 11.0,14.4 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:endX="9.6"
+                android:endY="15.4"
+                android:startX="19.8"
+                android:startY="4.2"
+                android:type="linear">
+                <item android:color="#FFFFFFFF" android:offset="0.0" />
+                <item android:color="#FFA8F9FF" android:offset="0.32" />
+                <item android:color="#FF1ED8FF" android:offset="0.64" />
+                <item android:color="#FF3B82F6" android:offset="0.86" />
+                <item android:color="#FF8B5CF6" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Quill shaft & central spine -->
+    <path
+        android:fillColor="@android:color/transparent"
+        android:pathData="M8.0,18.0 Q12.4,11.8 18.2,5.8"
+        android:strokeColor="#D8FEFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.2" />
+
+    <!-- Three subtle 4-point cyan/white sparkles -->
+    <path
+        android:fillColor="#ECFFFF"
+        android:pathData="M9.8,4.9 Q9.8,6.2 11.1,6.2 Q9.8,6.2 9.8,7.5 Q9.8,6.2 8.5,6.2 Q9.8,6.2 9.8,4.9 Z" />
+    <path
+        android:fillColor="#66F5FF"
+        android:pathData="M7.9,8.6 Q7.9,9.5 8.8,9.5 Q7.9,9.5 7.9,10.4 Q7.9,9.5 7.0,9.5 Q7.9,9.5 7.9,8.6 Z" />
+    <path
+        android:fillColor="#9DF8FF"
+        android:pathData="M19.2,13.6 Q19.2,14.8 20.4,14.8 Q19.2,14.8 19.2,16.0 Q19.2,14.8 18.0,14.8 Q19.2,14.8 19.2,13.6 Z" />
+</vector>

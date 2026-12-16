@@ -167,7 +167,7 @@ class KeyboardVisualStateTest {
 
         val emptyText = buildCursorLoupeSnippet("", cursorPos = 0, radiusChars = 7)
         assertEquals("", emptyText.beforeCursor)
-        assertEquals("AI Keyboard", emptyText.afterCursor)
+        assertEquals("Zara Keyboard", emptyText.afterCursor)
     }
 
     @Test

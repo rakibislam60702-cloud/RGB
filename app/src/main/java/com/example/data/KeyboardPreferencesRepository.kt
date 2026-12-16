@@ -62,6 +62,7 @@ class KeyboardPreferencesRepository private constructor(
         val AUTO_CAPITALIZE = booleanPreferencesKey("auto_capitalize")
         val DOUBLE_SPACE_PERIOD = booleanPreferencesKey("double_space_period")
         val SMART_SUGGESTIONS = booleanPreferencesKey("smart_suggestions_enabled")
+        val PERSONAL_LEARNING_ENABLED = booleanPreferencesKey("personal_learning_enabled")
         val ENGLISH_FONT_ID = stringPreferencesKey("english_font_id")
         val BENGALI_FONT_ID = stringPreferencesKey("bengali_font_id")
         val EMOJI_SKIN_TONE = stringPreferencesKey("emoji_skin_tone")
@@ -128,6 +129,7 @@ class KeyboardPreferencesRepository private constructor(
                 autoCapitalize = prefs[Keys.AUTO_CAPITALIZE] ?: true,
                 doubleSpacePeriod = prefs[Keys.DOUBLE_SPACE_PERIOD] ?: true,
                 smartSuggestionsEnabled = prefs[Keys.SMART_SUGGESTIONS] ?: true,
+                personalLearningEnabled = prefs[Keys.PERSONAL_LEARNING_ENABLED] ?: true,
                 englishFontId = prefs[Keys.ENGLISH_FONT_ID]?.takeIf { it.isNotBlank() } ?: "en_normal",
                 bengaliFontId = prefs[Keys.BENGALI_FONT_ID]?.takeIf { it.isNotBlank() } ?: "bn_normal",
                 emojiSkinTone = EmojiSkinTone.fromSavedName(prefs[Keys.EMOJI_SKIN_TONE]),
@@ -190,6 +192,7 @@ class KeyboardPreferencesRepository private constructor(
                 autoCapitalize = cache.getBoolean(Keys.AUTO_CAPITALIZE.name, true),
                 doubleSpacePeriod = cache.getBoolean(Keys.DOUBLE_SPACE_PERIOD.name, true),
                 smartSuggestionsEnabled = cache.getBoolean(Keys.SMART_SUGGESTIONS.name, true),
+                personalLearningEnabled = cache.getBoolean(Keys.PERSONAL_LEARNING_ENABLED.name, true),
                 englishFontId = cache.getString(Keys.ENGLISH_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "en_normal",
                 bengaliFontId = cache.getString(Keys.BENGALI_FONT_ID.name, null)?.takeIf { it.isNotBlank() } ?: "bn_normal",
                 emojiSkinTone = EmojiSkinTone.fromSavedName(cache.getString(Keys.EMOJI_SKIN_TONE.name, null)),
@@ -230,6 +233,7 @@ class KeyboardPreferencesRepository private constructor(
                 .putBoolean(Keys.AUTO_CAPITALIZE.name, settings.autoCapitalize)
                 .putBoolean(Keys.DOUBLE_SPACE_PERIOD.name, settings.doubleSpacePeriod)
                 .putBoolean(Keys.SMART_SUGGESTIONS.name, settings.smartSuggestionsEnabled)
+                .putBoolean(Keys.PERSONAL_LEARNING_ENABLED.name, settings.personalLearningEnabled)
                 .putString(Keys.ENGLISH_FONT_ID.name, settings.englishFontId)
                 .putString(Keys.BENGALI_FONT_ID.name, settings.bengaliFontId)
                 .putString(Keys.EMOJI_SKIN_TONE.name, settings.emojiSkinTone.name)
@@ -578,6 +582,11 @@ class KeyboardPreferencesRepository private constructor(
         runCatching { context.rgbKeyboardDataStore.edit { it[Keys.SMART_SUGGESTIONS] = enabled } }
     }
 
+    suspend fun updatePersonalLearningEnabled(enabled: Boolean) {
+        persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(personalLearningEnabled = enabled))
+        runCatching { context.rgbKeyboardDataStore.edit { it[Keys.PERSONAL_LEARNING_ENABLED] = enabled } }
+    }
+
     suspend fun updateEnglishFontId(fontId: String) {
         val clean = fontId.ifBlank { "en_normal" }
         persistSnapshotToSyncCache(getCachedSettingsSnapshot().copy(englishFontId = clean))
@@ -619,7 +628,8 @@ class KeyboardPreferencesRepository private constructor(
         val defaults = KeyboardSettings(
             switchSound = SwitchSoundProfile.COMPUTER_MECHANICAL,
             soundVolumePercent = 75f,
-            muteSoundOnDelete = true
+            muteSoundOnDelete = true,
+            personalLearningEnabled = true
         )
         lastKnownSettings = defaults
         persistSnapshotToSyncCache(defaults)
@@ -628,6 +638,7 @@ class KeyboardPreferencesRepository private constructor(
             prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.COMPUTER_MECHANICAL.name
             prefs[Keys.SOUND_VOLUME_PERCENT] = 75f
             prefs[Keys.MUTE_SOUND_ON_DELETE] = true
+            prefs[Keys.PERSONAL_LEARNING_ENABLED] = true
             prefs[Keys.SOUND_MIGRATION_V1] = true
             prefs[Keys.SOUND_MIGRATION_V2] = true
         }

@@ -294,6 +294,7 @@ fun KeyboardTopToolbarAndSuggestions(
                 ExactVoiceGlyphIcon(modifier = Modifier.size(34.dp))
             }
 
+            val aiHubCd = stringResource(R.string.cd_ai_hub)
             Box(
                 modifier = Modifier
                     .clip(CircleShape)
@@ -309,27 +310,20 @@ fun KeyboardTopToolbarAndSuggestions(
                         ),
                         shape = CircleShape
                     )
+                    .semantics { contentDescription = aiHubCd }
                     .clickable(onClick = onAiClick)
                     .padding(horizontal = 9.dp, vertical = 4.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                Box(
+                    modifier = Modifier
+                        .width(28.dp)
+                        .height(17.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = Color(0xFFF5C84C),
-                        modifier = Modifier.size(13.dp)
-                    )
-                    Text(
-                        text = "AI",
-                        color = if (isAiLocked) Color(0xFFF5C84C) else Color.White,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        softWrap = false
+                    GlowingFeatherGlyphIcon(
+                        isActive = !isAiLocked,
+                        modifier = Modifier.size(17.dp)
                     )
                 }
             }
@@ -1187,7 +1181,7 @@ fun buildCursorLoupeSnippet(
     fullText: String,
     cursorPos: Int,
     radiusChars: Int = 7,
-    emptyFallback: String = "AI Keyboard"
+    emptyFallback: String = "Zara Keyboard"
 ): CursorLoupeSnippet {
     if (fullText.isEmpty()) {
         return CursorLoupeSnippet(beforeCursor = "", afterCursor = emptyFallback)
@@ -1340,7 +1334,7 @@ fun SpacebarWithAnimatedLoupe(
         fullText = fullText,
         cursorPos = cursorPosition,
         radiusChars = 7,
-        emptyFallback = "AI Keyboard"
+        emptyFallback = "Zara Keyboard"
     )
     val snippet = snippetModel.surroundingText
     val relCursor = snippetModel.cursorIndexInSnippet

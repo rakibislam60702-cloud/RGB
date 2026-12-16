@@ -1,38 +1,31 @@
 package com.example.engine
 
 import android.content.Context
-import android.content.SharedPreferences
-import com.example.engine.LanguageDetector.DetectedLanguage
+import com.example.engine.prediction.InputPrivacyGuard
+import com.example.engine.prediction.NgramLanguageModel
+import com.example.engine.prediction.OfflineModelLoader
+import com.example.engine.prediction.PersonalLearningDatabase
+import com.example.engine.prediction.RomanizedBengaliEngine
 
 /**
- * Advanced On-Device Multilingual Smart Typing Suggestion Engine.
+ * Advanced On-Device Multilingual Smart Typing Suggestion Engine (100% Offline).
  *
- * Capabilities:
- * - Supports English, Bengali Unicode, Romanized Bengali -> Bangla transliteration,
- *   Hindi (Devanagari), Mixed Bengali-English, Mixed Hindi-English, plus Arabic & Urdu starter packs.
- * - Real-time suggestions from the very first meaningful character through arbitrarily long sentences.
- * - Context-aware trigram, bigram, prefix completion, and fuzzy spell correction.
- * - Strictly 3 ranked word chips:
- *     1. Best contextual match (learned user preference / phrase / exact transliteration)
- *     2. Best spell correction or Roman-Bengali transliteration / completion
- *     3. Alternative completion or next-word prediction
- * - Dynamic personal learning persisted via SharedPreferences without ever auto-overwriting typed text.
- * - Contextual emoji suggestions across English, Bengali, Romanized Bengali, and Hindi.
+ * Architecture:
+ * - Compiled binary dictionaries (`dictionaries/<lang>_words.bin`) & N-gram models (`language_models/<lang>_*.bin`)
+ *   loaded via [OfflineModelLoader] with CRC32 validation and safe dictionary fallback.
+ * - Unicode [PrefixTrie] prefix completion + interpolated [NgramLanguageModel]
+ *   (trigram + bigram + unigram + sentence-start + recency + personal boost).
+ * - [RomanizedBengaliEngine] with `bn_phonetic_rules.json` + spelling variations + ambiguity choice.
+ * - Local SQLite [PersonalLearningDatabase] protected by [InputPrivacyGuard]
+ *   (password/PIN/OTP/card/URL/`IME_FLAG_NO_PERSONALIZED_LEARNING` guard).
+ * - Top 3 primary suggestions in `suggestions` + overflow candidates #4..#8 in `extraSuggestions`.
  */
 object MultilingualSuggestionEngine {
 
     private const val PREFS_NAME = "ai_keyboard_user_dictionary"
-    private const val MAX_USER_WORDS_PER_LANG = 250
-    private const val MAX_USER_BIGRAMS_PER_LANG = 180
-    private const val MAX_SUGGESTIONS = 3
+    private const val MAX_PRIMARY_SUGGESTIONS = 3
+    private const val MAX_TOTAL_SUGGESTIONS = 8
     private const val CONTEXT_TAIL_WINDOW = 180
-
-    @Volatile
-    private var appPrefs: SharedPreferences? = null
-
-    private val userWordFreqs = mutableMapOf<String, MutableMap<String, Int>>()
-    private val userBigrams = mutableMapOf<String, MutableMap<String, MutableMap<String, Int>>>()
-    private val loadedLangs = mutableSetOf<String>()
 
     private const val MAX_CACHE_ENTRIES = 256
     private val cacheLock = Any()
@@ -53,19 +46,41 @@ object MultilingualSuggestionEngine {
         val banglaConvertSource: String = "",
         val banglaConvertPreview: String = "",
         val suggestedEmojis: List<String> = emptyList(),
-        val detectedLanguage: DetectedLanguage = DetectedLanguage.ENGLISH
+        val detectedLanguage: LanguageDetector.DetectedLanguage = LanguageDetector.DetectedLanguage.ENGLISH,
+        val extraSuggestions: List<String> = emptyList(),
+        val isSensitiveContext: Boolean = false
     )
 
     fun init(context: Context) {
-        if (appPrefs == null) {
-            synchronized(this) {
-                if (appPrefs == null) {
-                    appPrefs = runCatching {
-                        context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    }.getOrNull()
-                }
+        runCatching {
+            val appCtx = context.applicationContext ?: context
+            OfflineModelLoader.preloadAll(appCtx)
+            PersonalLearningDatabase.init(appCtx)
+        }
+    }
+
+    fun setPersonalLearningEnabled(enabled: Boolean) {
+        if (PersonalLearningDatabase.learningEnabled != enabled) {
+            PersonalLearningDatabase.learningEnabled = enabled
+            learningRevision++
+            clearCache()
+        }
+    }
+
+    fun isPersonalLearningEnabled(): Boolean = PersonalLearningDatabase.learningEnabled
+
+    fun getLearnedWordCount(): Int = PersonalLearningDatabase.getLearnedWordCount()
+
+    fun clearLearnedWords(context: Context?) {
+        PersonalLearningDatabase.clearAll(context)
+        if (context != null) {
+            runCatching {
+                val appCtx = context.applicationContext ?: context
+                appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).edit().clear().apply()
             }
         }
+        learningRevision++
+        clearCache()
     }
 
     fun clearCache() {
@@ -75,38 +90,52 @@ object MultilingualSuggestionEngine {
     }
 
     internal fun resetInMemoryStateForTesting() {
-        synchronized(this) {
-            userWordFreqs.clear()
-            userBigrams.clear()
-            loadedLangs.clear()
-            learningRevision = 0
-        }
+        PersonalLearningDatabase.resetInMemoryForTesting()
+        OfflineModelLoader.resetForTesting()
+        learningRevision = 0
         clearCache()
     }
 
     /**
-     * Records a tapped suggestion chip to boost future contextual ranking for this word and bigram.
+     * Records a tapped suggestion chip to boost future contextual ranking for this word and N-gram.
      */
     fun recordSuggestionAccepted(
         context: Context?,
         textBeforeToken: String,
         acceptedWord: String,
-        languageId: String
+        languageId: String,
+        isSensitiveContext: Boolean = false
     ) {
+        if (isSensitiveContext || !PersonalLearningDatabase.learningEnabled) return
         val cleanWord = acceptedWord.trim()
-        if (cleanWord.isEmpty()) return
+        if (cleanWord.isEmpty() || InputPrivacyGuard.isSensitiveToken(cleanWord)) return
+
         if (context != null) {
             learnFromCompletedInput(
                 context = context,
                 textBeforeCursor = "${textBeforeToken.trimEnd()} $cleanWord",
                 languageId = languageId,
-                weightBoost = 2
+                weightBoost = 2,
+                isSensitiveContext = false
             )
         } else {
-            val lang = resolveStorageLang(languageId, cleanWord)
-            val prevWord = extractLastCompletedWord(textBeforeToken)
-            synchronized(this) {
-                recordWordLocked(lang, cleanWord, prevWord, weightBoost = 2)
+            val baseLang = normalizeLang(languageId)
+            val prevTokens = tokenizeCompletedWords(textBeforeToken)
+            val prevWord = prevTokens.lastOrNull()
+            val prevTwo = if (prevTokens.size >= 2) {
+                "${prevTokens[prevTokens.size - 2]} ${prevTokens[prevTokens.size - 1]}"
+            } else null
+            val storageLang = resolveStorageLang(baseLang, cleanWord)
+            if (PersonalLearningDatabase.recordLearnedSequence(
+                    context = null,
+                    languageId = storageLang,
+                    word = cleanWord,
+                    prevWord = prevWord,
+                    prevTwoWords = prevTwo,
+                    weightBoost = 2,
+                    isSensitiveContext = false
+                )
+            ) {
                 learningRevision++
                 clearCache()
             }
@@ -114,15 +143,16 @@ object MultilingualSuggestionEngine {
     }
 
     fun learnFromCompletedInput(
-        context: Context,
+        context: Context?,
         textBeforeCursor: String,
         languageId: String,
-        weightBoost: Int = 1
+        weightBoost: Int = 1,
+        isSensitiveContext: Boolean = false
     ) {
+        if (isSensitiveContext || !PersonalLearningDatabase.learningEnabled) return
         runCatching {
-            init(context)
+            if (context != null) init(context)
             val baseLang = normalizeLang(languageId)
-            ensureLoaded(baseLang)
 
             val effectiveInput = if (baseLang == "bn_en" && BengaliTransliterator.containsBengaliScript(textBeforeCursor)) {
                 BengaliTransliterator.transliterate(textBeforeCursor, capitalizeSentences = false)
@@ -130,24 +160,46 @@ object MultilingualSuggestionEngine {
                 textBeforeCursor
             }
 
-            val tokens = effectiveInput
+            val rawChunks = effectiveInput
                 .trim()
                 .takeLast(CONTEXT_TAIL_WINDOW)
-                .split(Regex("[\\s.,!?।;:\\n]+"))
+                .split(Regex("\\s+"))
                 .map { it.trim() }
-                .filter { it.length >= 2 && it.length <= 28 }
+                .filter { it.isNotEmpty() }
+
+            if (rawChunks.isEmpty()) return
+            val rawTail = rawChunks.last()
+            if (InputPrivacyGuard.isSensitiveToken(rawTail) ||
+                InputPrivacyGuard.isSensitiveToken(rawTail.trim('.', ',', '!', '?', '।', ';', ':'))
+            ) {
+                return
+            }
+
+            val tokens = rawChunks
+                .filter { !InputPrivacyGuard.isSensitiveToken(it) }
+                .map { it.trim('.', ',', '!', '?', '।', ';', ':') }
+                .filter { it.isNotEmpty() && !InputPrivacyGuard.isSensitiveToken(it) }
 
             if (tokens.isEmpty()) return
             val lastWord = tokens.last()
             val prevWord = if (tokens.size >= 2) tokens[tokens.size - 2] else null
+            val prevTwoWords = if (tokens.size >= 3) {
+                "${tokens[tokens.size - 3]} ${tokens[tokens.size - 2]}"
+            } else null
+
             if (baseLang == "bn_en" && BengaliTransliterator.containsBengaliScript(lastWord)) return
 
             val storageLang = resolveStorageLang(baseLang, lastWord)
-            ensureLoaded(storageLang)
-
-            synchronized(this) {
-                recordWordLocked(storageLang, lastWord, prevWord, weightBoost)
-                persistUserDictionaryLocked(storageLang)
+            if (PersonalLearningDatabase.recordLearnedSequence(
+                    context = context,
+                    languageId = storageLang,
+                    word = lastWord,
+                    prevWord = prevWord,
+                    prevTwoWords = prevTwoWords,
+                    weightBoost = weightBoost,
+                    isSensitiveContext = false
+                )
+            ) {
                 learningRevision++
                 clearCache()
             }
@@ -158,12 +210,14 @@ object MultilingualSuggestionEngine {
         textBeforeCursor: String,
         languageId: String,
         context: Context? = null,
-        systemSpellHints: List<String> = emptyList()
+        systemSpellHints: List<String> = emptyList(),
+        isSensitiveContext: Boolean = false,
+        allowPersonalLearning: Boolean = PersonalLearningDatabase.learningEnabled
     ): EnginePrediction {
         return runCatching {
             if (context != null) init(context)
             val lang = normalizeLang(languageId)
-            ensureLoaded(lang)
+            val effectiveSensitive = isSensitiveContext || !allowPersonalLearning
 
             val recentTail = if (textBeforeCursor.length > CONTEXT_TAIL_WINDOW) {
                 textBeforeCursor.takeLast(CONTEXT_TAIL_WINDOW)
@@ -172,7 +226,7 @@ object MultilingualSuggestionEngine {
             }
 
             val useCache = systemSpellHints.isEmpty()
-            val cacheKey = if (useCache) "$lang|$learningRevision|$recentTail" else ""
+            val cacheKey = if (useCache) "$lang|$learningRevision|$effectiveSensitive|$recentTail" else ""
             if (useCache) {
                 synchronized(cacheLock) { predictionCache[cacheKey] }?.let { return@runCatching it }
             }
@@ -182,7 +236,7 @@ object MultilingualSuggestionEngine {
             val endedWithBoundaryPunct = recentTail.isNotEmpty() &&
                 !endedWithSpace &&
                 isPunctuationBoundary(recentTail.last())
-            val emojiHints = suggestContextualEmojis(recentTail)
+            val emojiHints = if (isSensitiveContext) emptyList() else suggestContextualEmojis(recentTail)
 
             val banglaSource = if (lang == "bn_en") {
                 BengaliTransliterator.extractConvertibleBengaliSegment(recentTail)
@@ -196,14 +250,19 @@ object MultilingualSuggestionEngine {
             }
 
             if (recentTail.isBlank()) {
+                val allStarters = mergedStarters(lang, effectiveSensitive)
+                val primary = allStarters.take(MAX_PRIMARY_SUGGESTIONS)
+                val extra = allStarters.drop(primary.size).take(MAX_TOTAL_SUGGESTIONS - MAX_PRIMARY_SUGGESTIONS)
                 val starterRes = EnginePrediction(
-                    suggestions = mergedStarters(lang).take(MAX_SUGGESTIONS),
+                    suggestions = primary,
                     currentTokenLength = 0,
                     stickerPhrase = "",
                     banglaConvertSource = banglaSource,
                     banglaConvertPreview = banglaPreview,
                     suggestedEmojis = emptyList(),
-                    detectedLanguage = languageFromId(lang)
+                    detectedLanguage = languageFromId(lang),
+                    extraSuggestions = extra,
+                    isSensitiveContext = isSensitiveContext
                 )
                 if (useCache) synchronized(cacheLock) { predictionCache[cacheKey] = starterRes }
                 return@runCatching starterRes
@@ -226,6 +285,15 @@ object MultilingualSuggestionEngine {
             } else {
                 ""
             }
+            val previousThreeWords = if (previousTokens.size >= 3) {
+                "${previousTokens[previousTokens.size - 3]} ${previousTokens[previousTokens.size - 2]} $previousWord"
+            } else {
+                ""
+            }
+            val suppressRecentWords = previousTokens.takeLast(2).map { it.lowercase() }.toSet()
+            val isSentenceStart = previousTokens.isEmpty() || textBeforeToken.trimEnd().let { trimmed ->
+                trimmed.isEmpty() || isPunctuationBoundary(trimmed.last())
+            }
 
             val detection = LanguageDetector.detect(
                 recentText = recentTail,
@@ -236,56 +304,77 @@ object MultilingualSuggestionEngine {
 
             // Space / punctuation or empty current token -> Next-word context predictions
             if (currentWord.isEmpty()) {
-                val nextWords = computeNextWordRanked(
+                val allNext = computeNextWordRanked(
                     prevWord = previousWord,
                     prevTwoWords = previousTwoWords,
+                    prevThreeWords = previousThreeWords,
+                    suppressRecentWords = suppressRecentWords,
                     lang = lang,
-                    detection = detection
-                )
+                    detection = detection,
+                    context = context,
+                    isSentenceStart = isSentenceStart,
+                    isSensitiveContext = effectiveSensitive
+                ).ifEmpty { mergedStarters(lang, effectiveSensitive, suppressRecentWords) }
+                    .distinct()
+                    .take(MAX_TOTAL_SUGGESTIONS)
+
+                val primary = allNext.take(MAX_PRIMARY_SUGGESTIONS)
+                val extra = allNext.drop(primary.size)
+
                 val nextRes = EnginePrediction(
-                    suggestions = nextWords.ifEmpty { mergedStarters(lang) }.take(MAX_SUGGESTIONS),
+                    suggestions = primary,
                     currentTokenLength = 0,
                     stickerPhrase = stickerPhrase,
                     banglaConvertSource = banglaSource,
                     banglaConvertPreview = banglaPreview,
                     suggestedEmojis = emojiHints,
-                    detectedLanguage = detection.tokenLanguage
+                    detectedLanguage = detection.tokenLanguage,
+                    extraSuggestions = extra,
+                    isSensitiveContext = isSensitiveContext
                 )
                 if (useCache) synchronized(cacheLock) { predictionCache[cacheKey] = nextRes }
                 return@runCatching nextRes
             }
 
-            val rankedSuggestions = computeTypingTokenRanked(
+            val rankedAll = computeTypingTokenRanked(
                 currentWord = currentWord,
                 prevWord = previousWord,
                 prevTwoWords = previousTwoWords,
+                prevThreeWords = previousThreeWords,
+                suppressRecentWords = suppressRecentWords,
                 textBeforeToken = textBeforeToken,
                 lang = lang,
                 detection = detection,
-                systemSpellHints = systemSpellHints
-            )
-
-            val finalSuggestions = rankedSuggestions
-                .ifEmpty { mergedStarters(lang) }
+                context = context,
+                systemSpellHints = systemSpellHints,
+                isSentenceStart = isSentenceStart,
+                isSensitiveContext = effectiveSensitive
+            ).ifEmpty { mergedStarters(lang, effectiveSensitive, suppressRecentWords) }
                 .distinct()
-                .take(MAX_SUGGESTIONS)
+                .take(MAX_TOTAL_SUGGESTIONS)
+
+            val primary = rankedAll.take(MAX_PRIMARY_SUGGESTIONS)
+            val extra = rankedAll.drop(primary.size)
 
             val result = EnginePrediction(
-                suggestions = finalSuggestions,
+                suggestions = primary,
                 currentTokenLength = currentWord.length,
                 stickerPhrase = stickerPhrase,
                 banglaConvertSource = banglaSource,
                 banglaConvertPreview = banglaPreview,
                 suggestedEmojis = emojiHints,
-                detectedLanguage = detection.tokenLanguage
+                detectedLanguage = detection.tokenLanguage,
+                extraSuggestions = extra,
+                isSensitiveContext = isSensitiveContext
             )
             if (useCache) synchronized(cacheLock) { predictionCache[cacheKey] = result }
             result
         }.getOrElse {
             EnginePrediction(
-                suggestions = MultilingualDictionaries.englishStarters.take(MAX_SUGGESTIONS),
+                suggestions = MultilingualDictionaries.englishStarters.take(MAX_PRIMARY_SUGGESTIONS),
                 currentTokenLength = 0,
-                stickerPhrase = ""
+                stickerPhrase = "",
+                isSensitiveContext = isSensitiveContext
             )
         }
     }
@@ -293,139 +382,195 @@ object MultilingualSuggestionEngine {
     private fun computeNextWordRanked(
         prevWord: String,
         prevTwoWords: String,
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
         lang: String,
-        detection: LanguageDetector.DetectionResult
+        detection: LanguageDetector.DetectionResult,
+        context: Context?,
+        isSentenceStart: Boolean,
+        isSensitiveContext: Boolean
     ): List<String> {
         if (lang == "bn_en") {
-            return nextWordBanglish(prevWord).take(MAX_SUGGESTIONS)
+            return nextWordBanglish(prevWord, isSensitiveContext).take(MAX_TOTAL_SUGGESTIONS)
         }
 
         val candidates = linkedSetOf<String>()
         val activeLang = when (detection.tokenLanguage) {
-            DetectedLanguage.BENGALI, DetectedLanguage.ROMAN_BENGALI -> "bn"
-            DetectedLanguage.HINDI -> "hi"
-            DetectedLanguage.ARABIC -> "ar"
-            DetectedLanguage.URDU -> "ur"
+            LanguageDetector.DetectedLanguage.BENGALI,
+            LanguageDetector.DetectedLanguage.ROMAN_BENGALI -> "bn"
+            LanguageDetector.DetectedLanguage.HINDI -> "hi"
+            LanguageDetector.DetectedLanguage.ARABIC -> "ar"
+            LanguageDetector.DetectedLanguage.URDU -> "ur"
             else -> if (lang in setOf("bn", "hi", "ar", "ur")) lang else "en"
         }
 
-        ensureLoaded(activeLang)
+        val personalSnapshot = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = activeLang,
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSensitiveContext = isSensitiveContext
+        )
 
-        // 1. User-learned bigram boost (highest priority when learned)
-        val prevLookup = if (activeLang == "en") prevWord.lowercase() else prevWord
-        synchronized(this) {
-            userBigrams[activeLang]?.get(prevLookup)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.forEach { candidates.add(it) }
-        }
-        // Also check transliterated Roman Bengali user bigrams if previous word was Roman Bengali
-        if (detection.tokenLanguage == DetectedLanguage.ROMAN_BENGALI) {
-            val mappedBn = MultilingualDictionaries.romanBengaliToBangla[prevWord.lowercase()]
-            if (!mappedBn.isNullOrBlank()) {
-                synchronized(this) {
-                    userBigrams["bn"]?.get(mappedBn)
-                        ?.entries
-                        ?.sortedByDescending { it.value }
-                        ?.map { it.key }
-                        ?.forEach { candidates.add(it) }
-                }
+        // Personal trigram/bigram priorities first when learned
+        personalSnapshot.trigramFreqs.entries.sortedByDescending { it.value }.forEach { candidates.add(it.key) }
+        personalSnapshot.bigramFreqs.entries.sortedByDescending { it.value }.forEach { candidates.add(it.key) }
+
+        if (detection.tokenLanguage == LanguageDetector.DetectedLanguage.ROMAN_BENGALI) {
+            val mappedPrev = RomanizedBengaliEngine.lookupExactBangla(prevWord, context)
+            if (!mappedPrev.isNullOrBlank()) {
+                val mappedTwo = prevTwoWords.split(' ')
+                    .filter { it.isNotBlank() }
+                    .joinToString(" ") { RomanizedBengaliEngine.lookupExactBangla(it, context) ?: it }
+                val bnPersonal = PersonalLearningDatabase.getPersonalSnapshot(
+                    languageId = "bn",
+                    prevWord = mappedPrev,
+                    prevTwoWords = mappedTwo,
+                    isSensitiveContext = isSensitiveContext
+                )
+                bnPersonal.trigramFreqs.entries.sortedByDescending { it.value }.forEach { candidates.add(it.key) }
+                bnPersonal.bigramFreqs.entries.sortedByDescending { it.value }.forEach { candidates.add(it.key) }
             }
+            RomanizedBengaliEngine.predictNextAfterRomanContext(
+                prevWord = prevWord,
+                prevTwoWords = prevTwoWords,
+                context = context,
+                limit = MAX_TOTAL_SUGGESTIONS
+            ).forEach { candidates.add(it) }
         }
 
-        // 2. Trigram context match (e.g., "ami valo" -> "আছি", "how are" -> "you")
-        val twoLower = prevTwoWords.lowercase()
-        val prevLower = prevWord.lowercase()
-        when (detection.tokenLanguage) {
-            DetectedLanguage.ROMAN_BENGALI -> {
-                MultilingualDictionaries.romanBengaliTrigrams[twoLower]?.forEach { candidates.add(it) }
-                val mappedTwo = normalizeWordsToBangla(twoLower)
-                MultilingualDictionaries.bengaliTrigrams[mappedTwo]?.forEach { candidates.add(it) }
-                MultilingualDictionaries.romanBengaliBigrams[prevLower]?.forEach { candidates.add(it) }
-                val mappedPrev = MultilingualDictionaries.romanBengaliToBangla[prevLower]
-                if (!mappedPrev.isNullOrBlank()) {
-                    MultilingualDictionaries.bengaliBigrams[mappedPrev]?.forEach { candidates.add(it) }
-                }
-            }
-            DetectedLanguage.BENGALI -> {
-                MultilingualDictionaries.bengaliTrigrams[prevTwoWords]?.forEach { candidates.add(it) }
-                MultilingualDictionaries.bengaliBigrams[prevWord]?.forEach { candidates.add(it) }
-            }
-            DetectedLanguage.HINDI -> {
+        when (activeLang) {
+            "ar" -> MultilingualDictionaries.arabicBigrams[prevWord]?.forEach { candidates.add(it) }
+            "ur" -> MultilingualDictionaries.urduBigrams[prevWord]?.forEach { candidates.add(it) }
+            "hi" -> {
+                val bundle = OfflineModelLoader.getLanguageBundle("hi", context)
                 val mappedPrev = if (LanguageDetector.isLatinToken(prevWord)) {
-                    MultilingualDictionaries.romanHindiToDevanagari[prevLower] ?: prevWord
+                    MultilingualDictionaries.romanHindiToDevanagari[prevWord.lowercase()] ?: prevWord
                 } else prevWord
-                MultilingualDictionaries.hindiTrigrams[prevTwoWords]?.forEach { candidates.add(it) }
-                MultilingualDictionaries.hindiBigrams[mappedPrev]?.forEach { candidates.add(it) }
-            }
-            DetectedLanguage.ARABIC -> {
-                MultilingualDictionaries.arabicBigrams[prevWord]?.forEach { candidates.add(it) }
-            }
-            DetectedLanguage.URDU -> {
-                MultilingualDictionaries.urduBigrams[prevWord]?.forEach { candidates.add(it) }
+                bundle.model.predictNextWords(
+                    prevWord = mappedPrev,
+                    prevTwoWords = prevTwoWords,
+                    isSentenceStart = isSentenceStart,
+                    personal = personalSnapshot,
+                    limit = MAX_TOTAL_SUGGESTIONS,
+                    prevThreeWords = prevThreeWords,
+                    suppressFallbackWords = suppressRecentWords
+                ).forEach { candidates.add(it) }
             }
             else -> {
-                MultilingualDictionaries.englishTrigrams[twoLower]?.forEach { candidates.add(it) }
-                MultilingualDictionaries.englishBigrams[prevLower]?.forEach { candidates.add(it) }
+                val bundle = OfflineModelLoader.getLanguageBundle(activeLang, context)
+                val normPrev = if (activeLang == "bn" && detection.tokenLanguage == LanguageDetector.DetectedLanguage.ROMAN_BENGALI) {
+                    RomanizedBengaliEngine.lookupExactBangla(prevWord, context) ?: prevWord
+                } else prevWord
+                val normTwo = if (activeLang == "bn" && detection.tokenLanguage == LanguageDetector.DetectedLanguage.ROMAN_BENGALI) {
+                    normalizeWordsToBangla(prevTwoWords.lowercase(), context)
+                } else prevTwoWords
+                val normThree = if (activeLang == "bn" && detection.tokenLanguage == LanguageDetector.DetectedLanguage.ROMAN_BENGALI) {
+                    normalizeWordsToBangla(prevThreeWords.lowercase(), context)
+                } else prevThreeWords
+                val fourGrams = lookupFourGramContinuations(activeLang, normThree)
+
+                bundle.model.predictNextWords(
+                    prevWord = normPrev,
+                    prevTwoWords = normTwo,
+                    isSentenceStart = isSentenceStart,
+                    personal = personalSnapshot,
+                    limit = MAX_TOTAL_SUGGESTIONS,
+                    prevThreeWords = normThree,
+                    fourGramContinuations = fourGrams,
+                    suppressFallbackWords = suppressRecentWords
+                ).forEach { candidates.add(it) }
             }
         }
 
-        // 3. Fill remaining slots with natural language starters/high-frequency words
-        if (candidates.size < MAX_SUGGESTIONS) {
-            mergedStarters(activeLang).forEach { candidates.add(it) }
+        if (candidates.size < MAX_TOTAL_SUGGESTIONS) {
+            mergedStarters(activeLang, isSensitiveContext, suppressRecentWords).forEach {
+                if (it.lowercase() !in suppressRecentWords) candidates.add(it)
+            }
         }
-        return candidates.take(MAX_SUGGESTIONS)
+        return candidates.take(MAX_TOTAL_SUGGESTIONS)
     }
 
     private fun computeTypingTokenRanked(
         currentWord: String,
         prevWord: String,
         prevTwoWords: String,
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
         textBeforeToken: String,
         lang: String,
         detection: LanguageDetector.DetectionResult,
-        systemSpellHints: List<String>
+        context: Context?,
+        systemSpellHints: List<String>,
+        isSentenceStart: Boolean,
+        isSensitiveContext: Boolean
     ): List<String> {
         if (lang == "bn_en") {
-            return predictBanglishToken(currentWord, textBeforeToken).take(MAX_SUGGESTIONS)
+            return predictBanglishToken(currentWord, textBeforeToken, isSensitiveContext).take(MAX_TOTAL_SUGGESTIONS)
         }
 
         return when (detection.tokenLanguage) {
-            DetectedLanguage.ROMAN_BENGALI -> rankRomanBengaliToken(
+            LanguageDetector.DetectedLanguage.ROMAN_BENGALI -> {
+                val mappedPrev = RomanizedBengaliEngine.lookupExactBangla(prevWord, context) ?: prevWord
+                val mappedTwo = normalizeWordsToBangla(prevTwoWords.lowercase(), context)
+                val bnPersonal = PersonalLearningDatabase.getPersonalSnapshot(
+                    languageId = "bn",
+                    prevWord = mappedPrev,
+                    prevTwoWords = mappedTwo,
+                    isSensitiveContext = isSensitiveContext
+                )
+                RomanizedBengaliEngine.rankRomanBengaliCandidates(
+                    currentWord = currentWord,
+                    prevWord = prevWord,
+                    prevTwoWords = prevTwoWords,
+                    context = context,
+                    personalContextBn = bnPersonal,
+                    limit = MAX_TOTAL_SUGGESTIONS
+                )
+            }
+            LanguageDetector.DetectedLanguage.BENGALI -> rankBengaliToken(
                 currentWord = currentWord,
                 prevWord = prevWord,
-                prevTwoWords = prevTwoWords
+                prevTwoWords = prevTwoWords,
+                prevThreeWords = prevThreeWords,
+                suppressRecentWords = suppressRecentWords,
+                context = context,
+                isSentenceStart = isSentenceStart,
+                isSensitiveContext = isSensitiveContext
             )
-            DetectedLanguage.BENGALI -> rankBengaliToken(
+            LanguageDetector.DetectedLanguage.HINDI -> rankHindiToken(
                 currentWord = currentWord,
                 prevWord = prevWord,
-                prevTwoWords = prevTwoWords
+                prevTwoWords = prevTwoWords,
+                context = context,
+                isSentenceStart = isSentenceStart,
+                isSensitiveContext = isSensitiveContext
             )
-            DetectedLanguage.HINDI -> rankHindiToken(
-                currentWord = currentWord,
-                prevWord = prevWord,
-                prevTwoWords = prevTwoWords
-            )
-            DetectedLanguage.ARABIC -> rankScriptDictionaryToken(
+            LanguageDetector.DetectedLanguage.ARABIC -> rankScriptDictionaryToken(
                 currentWord = currentWord,
                 lang = "ar",
                 dictionary = MultilingualDictionaries.arabicDictionary,
                 bigrams = MultilingualDictionaries.arabicBigrams,
-                prevWord = prevWord
+                prevWord = prevWord,
+                isSensitiveContext = isSensitiveContext
             )
-            DetectedLanguage.URDU -> rankScriptDictionaryToken(
+            LanguageDetector.DetectedLanguage.URDU -> rankScriptDictionaryToken(
                 currentWord = currentWord,
                 lang = "ur",
                 dictionary = MultilingualDictionaries.urduDictionary,
                 bigrams = MultilingualDictionaries.urduBigrams,
-                prevWord = prevWord
+                prevWord = prevWord,
+                isSensitiveContext = isSensitiveContext
             )
             else -> rankEnglishToken(
                 currentWord = currentWord,
                 prevWord = prevWord,
                 prevTwoWords = prevTwoWords,
-                systemSpellHints = systemSpellHints
+                prevThreeWords = prevThreeWords,
+                suppressRecentWords = suppressRecentWords,
+                context = context,
+                systemSpellHints = systemSpellHints,
+                isSentenceStart = isSentenceStart,
+                isSensitiveContext = isSensitiveContext
             )
         }
     }
@@ -434,59 +579,80 @@ object MultilingualSuggestionEngine {
         currentWord: String,
         prevWord: String,
         prevTwoWords: String,
-        systemSpellHints: List<String>
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
+        context: Context?,
+        systemSpellHints: List<String>,
+        isSentenceStart: Boolean,
+        isSensitiveContext: Boolean
     ): List<String> {
-        ensureLoaded("en")
+        val bundle = OfflineModelLoader.getLanguageBundle("en", context)
         val lower = currentWord.lowercase()
         val prevLower = prevWord.lowercase()
         val twoLower = prevTwoWords.lowercase()
+        val threeLower = prevThreeWords.lowercase()
+        val fourGrams = lookupFourGramContinuations("en", threeLower)
 
-        // Gather contextual predictions from trigram + bigram + learned bigrams that match prefix or fit context
-        val contextBoostSet = linkedSetOf<String>()
-        synchronized(this) {
-            userBigrams["en"]?.get(prevLower)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.forEach { contextBoostSet.add(it) }
-        }
-        MultilingualDictionaries.englishTrigrams[twoLower]?.forEach { contextBoostSet.add(it) }
-        MultilingualDictionaries.englishBigrams[prevLower]?.forEach { contextBoostSet.add(it) }
+        val personal = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = "en",
+            prevWord = prevLower,
+            prevTwoWords = twoLower,
+            isSensitiveContext = isSensitiveContext
+        )
 
-        val contextPrefixMatches = contextBoostSet.filter {
-            it.lowercase().startsWith(lower)
-        }.map { matchCase(it, currentWord) }
+        val contextCandidates = bundle.model.predictNextWords(
+            prevWord = prevLower,
+            prevTwoWords = twoLower,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            limit = 16,
+            prevThreeWords = threeLower,
+            fourGramContinuations = fourGrams,
+            suppressFallbackWords = suppressRecentWords
+        )
+        val contextPrefixMatches = contextCandidates
+            .filter { it.lowercase().startsWith(lower) }
+            .map { matchCase(it, currentWord) }
 
-        val learnedMatches = synchronized(this) {
-            userWordFreqs["en"].orEmpty()
-                .entries
-                .filter { (w, _) -> w.startsWith(lower) }
-                .sortedByDescending { it.value }
-                .map { matchCase(it.key, currentWord) }
-        }
+        val learnedMatches = PersonalLearningDatabase.getPrefixMatches(
+            languageId = "en",
+            prefix = lower,
+            isSensitiveContext = isSensitiveContext,
+            limit = 6
+        ).map { matchCase(it, currentWord) }
 
-        val isExactKnown = MultilingualDictionaries.englishDictionary.any { it.equals(lower, ignoreCase = true) }
-        val spellCandidates = MultilingualSpellChecker.correctEnglish(currentWord, maxResults = 3)
+        val isExactKnown = bundle.trie.containsExact(lower) ||
+            MultilingualDictionaries.englishDictionary.any { it.equals(lower, ignoreCase = true) }
+        val isPreserved = MultilingualSpellChecker.isPreservedEnglishToken(currentWord, isSentenceStart)
+
+        val spellCandidates = MultilingualSpellChecker.correctEnglish(
+            token = currentWord,
+            maxResults = 4,
+            isSentenceStart = isSentenceStart
+        )
         val exactTypoFix = spellCandidates.firstOrNull { it.isExactCorrectionRule }?.word
         val fuzzySpell = spellCandidates.filter { !it.isExactCorrectionRule }.map { it.word }
 
-        val prefixMatches = MultilingualDictionaries.englishDictionary
-            .withIndex()
-            .filter { (_, word) -> word.startsWith(lower) }
-            .sortedWith(
-                compareBy<IndexedValue<String>>(
-                    { !it.value.equals(lower, ignoreCase = true) },
-                    { it.index }
-                )
-            )
-            .map { matchCase(it.value, currentWord) }
+        val trieMatches = bundle.trie.searchPrefix(lower, limit = 14, includeExactFirst = true)
+            .map { it.word }
+        val scoredTrieMatches = bundle.model.scoreAndSort(
+            candidates = trieMatches,
+            prevWord = prevLower,
+            prevTwoWords = twoLower,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            fourGramContinuations = fourGrams
+        ).sortedWith(
+            compareByDescending<NgramLanguageModel.ScoredWord> { it.word.equals(lower, ignoreCase = true) }
+                .thenByDescending { it.score }
+        ).map { matchCase(it.word, currentWord) }
 
-        // Build strict 3-slot ranking:
-        // Slot 1: Best contextual match (context prefix / exact known or typo fix / learned favorite)
-        // Slot 2: Spell correction or top prefix completion
-        // Slot 3: Alternative completion or next-word prediction
         val ordered = linkedSetOf<String>()
 
+        if (isPreserved) {
+            // Preserve names, slang, abbreviations, and intentional spellings in primary slot #1
+            ordered.add(currentWord)
+        }
         if (exactTypoFix != null) {
             ordered.add(exactTypoFix)
         }
@@ -495,238 +661,231 @@ object MultilingualSuggestionEngine {
         if (isExactKnown) {
             ordered.add(matchCase(lower, currentWord))
         }
-        prefixMatches.firstOrNull { it.lowercase() != lower }?.let { ordered.add(it) }
+        scoredTrieMatches.firstOrNull { !it.equals(lower, ignoreCase = true) }?.let { ordered.add(it) }
 
-        // Slot 2: correction or second completion
-        fuzzySpell.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+        // Ambiguity support: if a Latin token is also a valid Romanized Bengali key (e.g., "am", "din", "kal", "mon", "aj"),
+        // include top Romanized Bengali candidate so the user can choose cleanly without overriding English slot #1.
+        val ambiguousRoman = RomanizedBengaliEngine.getAmbiguousRomanizedCandidatesForEnglishToken(
+            lowerToken = lower,
+            context = context,
+            limit = 2
+        )
+
+        fuzzySpell.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        if (!isPreserved && !isExactKnown && currentWord.length >= 2 && ordered.none { it.equals(currentWord, ignoreCase = true) }) {
+            // Keep user's exact typed spelling selectable rather than forcing replacement
+            if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(currentWord)
+        }
         systemSpellHints.forEach { hint ->
-            if (ordered.size < MAX_SUGGESTIONS && LanguageDetector.isLatinToken(hint)) {
+            if (ordered.size < MAX_TOTAL_SUGGESTIONS && LanguageDetector.isLatinToken(hint)) {
                 ordered.add(matchCase(hint, currentWord))
             }
         }
-        prefixMatches.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        learnedMatches.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+        scoredTrieMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        ambiguousRoman.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        learnedMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
-        // Slot 3: contextual next-word continuation when word is already complete/close
-        if (ordered.size < MAX_SUGGESTIONS && isExactKnown) {
-            MultilingualDictionaries.englishBigrams[lower]?.forEach { nextW ->
-                if (ordered.size < MAX_SUGGESTIONS) ordered.add(nextW)
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && isExactKnown) {
+            bundle.model.predictNextWords(
+                prevWord = lower,
+                prevTwoWords = "$prevLower $lower",
+                isSentenceStart = false,
+                personal = personal,
+                limit = 4,
+                suppressFallbackWords = suppressRecentWords + lower
+            ).forEach { nextW ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(nextW)
             }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            contextBoostSet.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            MultilingualDictionaries.englishStarters.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
-
-        return ordered.take(MAX_SUGGESTIONS)
-    }
-
-    private fun rankRomanBengaliToken(
-        currentWord: String,
-        prevWord: String,
-        prevTwoWords: String
-    ): List<String> {
-        ensureLoaded("bn")
-        val lower = currentWord.lowercase()
-        val prevLower = prevWord.lowercase()
-        val twoLower = prevTwoWords.lowercase()
-
-        val ordered = linkedSetOf<String>()
-
-        // 1. Contextual trigram/bigram candidates matching this Roman prefix or transliteration
-        val contextWords = linkedSetOf<String>()
-        MultilingualDictionaries.romanBengaliTrigrams[twoLower]?.forEach { contextWords.add(it) }
-        val mappedTwo = normalizeWordsToBangla(twoLower)
-        MultilingualDictionaries.bengaliTrigrams[mappedTwo]?.forEach { contextWords.add(it) }
-        MultilingualDictionaries.romanBengaliBigrams[prevLower]?.forEach { contextWords.add(it) }
-        val mappedPrev = MultilingualDictionaries.romanBengaliToBangla[prevLower] ?: prevWord
-        if (LanguageDetector.containsBengali(mappedPrev)) {
-            MultilingualDictionaries.bengaliBigrams[mappedPrev]?.forEach { contextWords.add(it) }
-        }
-        synchronized(this) {
-            userBigrams["bn"]?.get(mappedPrev)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.forEach { contextWords.add(it) }
-        }
-
-        // Exact Roman Bengali mapping
-        val exactBangla = MultilingualDictionaries.romanBengaliToBangla[lower]
-
-        // Prefix matches across Roman-Bengali dictionary
-        val romanPrefixTargets = MultilingualDictionaries.romanBengaliToBangla.entries
-            .filter { (romanKey, _) -> romanKey.startsWith(lower) }
-            .sortedBy { it.key.length }
-            .map { it.value }
-
-        // If any context prediction matches the exact transliteration or prefix target, put it in Slot 1!
-        val candidatePool = buildSet {
-            exactBangla?.let { add(it) }
-            addAll(romanPrefixTargets)
-        }
-        contextWords.firstOrNull { it in candidatePool }?.let { ordered.add(it) }
-
-        if (exactBangla != null) {
-            ordered.add(exactBangla)
-        }
-        MultilingualDictionaries.romanBengaliAlternates[lower]?.forEach {
-            if (ordered.size < MAX_SUGGESTIONS) ordered.add(it)
-        }
-
-        // Fuzzy Roman-Bengali spell correction + phonetic transliteration
-        val spellFixes = MultilingualSpellChecker.correctRomanBengali(lower, maxResults = 3)
-        spellFixes.forEach { cand ->
-            if (ordered.size < MAX_SUGGESTIONS) ordered.add(cand.word)
-        }
-
-        romanPrefixTargets.forEach { target ->
-            if (ordered.size < MAX_SUGGESTIONS) ordered.add(target)
-        }
-
-        // Contextual follow-up words if exact match was found
-        if (ordered.size < MAX_SUGGESTIONS && exactBangla != null) {
-            MultilingualDictionaries.bengaliBigrams[exactBangla]?.forEach { nextW ->
-                if (ordered.size < MAX_SUGGESTIONS) ordered.add(nextW)
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            contextCandidates.forEach { cand ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && cand.lowercase() !in suppressRecentWords) {
+                    ordered.add(cand)
+                }
             }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            PowerfulBanglaEngine.buildBanglaSuggestions(lower).forEach {
-                if (ordered.size < MAX_SUGGESTIONS) ordered.add(it)
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && isSentenceStart) {
+            MultilingualDictionaries.englishStarters.forEach { starter ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && starter.lowercase() !in suppressRecentWords) {
+                    ordered.add(starter)
+                }
             }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            contextWords.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
 
-        return ordered.take(MAX_SUGGESTIONS)
+        return ordered.take(MAX_TOTAL_SUGGESTIONS)
     }
 
     private fun rankBengaliToken(
         currentWord: String,
         prevWord: String,
-        prevTwoWords: String
+        prevTwoWords: String,
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
+        context: Context?,
+        isSentenceStart: Boolean,
+        isSensitiveContext: Boolean
     ): List<String> {
-        ensureLoaded("bn")
+        val bundle = OfflineModelLoader.getLanguageBundle("bn", context)
+        val personal = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = "bn",
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSensitiveContext = isSensitiveContext
+        )
+        val fourGrams = lookupFourGramContinuations("bn", prevThreeWords)
+
         val ordered = linkedSetOf<String>()
 
-        val contextWords = linkedSetOf<String>()
-        synchronized(this) {
-            userBigrams["bn"]?.get(prevWord)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.forEach { contextWords.add(it) }
-        }
-        MultilingualDictionaries.bengaliTrigrams[prevTwoWords]?.forEach { contextWords.add(it) }
-        MultilingualDictionaries.bengaliBigrams[prevWord]?.forEach { contextWords.add(it) }
-
-        // Typo / grammar normalization first when user made a known mistake (e.g., "ভাল" -> "ভালো", "কিবোট" -> "কিবোর্ড")
-        val spellFixes = MultilingualSpellChecker.correctBengali(currentWord, maxResults = 3)
+        val spellFixes = MultilingualSpellChecker.correctBengali(currentWord, maxResults = 4)
         spellFixes.firstOrNull { it.isExactCorrectionRule }?.let { ordered.add(it.word) }
 
-        // Contextual prefix match
+        val contextWords = bundle.model.predictNextWords(
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            limit = 12,
+            prevThreeWords = prevThreeWords,
+            fourGramContinuations = fourGrams,
+            suppressFallbackWords = suppressRecentWords
+        )
         contextWords.firstOrNull { it.startsWith(currentWord) }?.let { ordered.add(it) }
 
-        if (currentWord in MultilingualDictionaries.bengaliDictionary) {
+        val isExactKnown = bundle.trie.containsExact(currentWord) || currentWord in MultilingualDictionaries.bengaliDictionary
+        if (isExactKnown) {
             ordered.add(currentWord)
         }
 
-        // User-learned words matching prefix
-        synchronized(this) {
-            userWordFreqs["bn"].orEmpty()
-                .entries
-                .filter { (w, _) -> w.startsWith(currentWord) && w != currentWord }
-                .sortedByDescending { it.value }
-                .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.key) }
+        PersonalLearningDatabase.getPrefixMatches(
+            languageId = "bn",
+            prefix = currentWord,
+            isSensitiveContext = isSensitiveContext,
+            limit = 6
+        ).filter { it != currentWord }.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+
+        val trieWords = bundle.trie.searchPrefix(currentWord, limit = 14, includeExactFirst = false)
+            .map { it.word }
+            .filter { it != currentWord }
+        bundle.model.scoreAndSort(
+            candidates = trieWords,
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            fourGramContinuations = fourGrams
+        ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
+
+        spellFixes.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
+
+        if (!isExactKnown && currentWord.length >= 2 && !ordered.contains(currentWord)) {
+            if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(currentWord)
         }
 
-        // Exact prefix dictionary matches
-        MultilingualDictionaries.bengaliDictionary
-            .filter { it.startsWith(currentWord) && it != currentWord }
-            .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-
-        // Fuzzy edit-distance corrections
-        spellFixes.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.word) }
-
-        // PowerfulBanglaEngine + contains fallback
         PowerfulBanglaEngine.buildBanglaSuggestions(currentWord).forEach {
-            if (ordered.size < MAX_SUGGESTIONS) ordered.add(it)
+            if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it)
         }
 
-        // Keep next-word continuations if needed so bar never looks stuck
-        if (ordered.size < MAX_SUGGESTIONS && currentWord in MultilingualDictionaries.bengaliDictionary) {
-            MultilingualDictionaries.bengaliBigrams[currentWord]?.forEach {
-                if (ordered.size < MAX_SUGGESTIONS) ordered.add(it)
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && isExactKnown) {
+            bundle.model.predictNextWords(
+                prevWord = currentWord,
+                prevTwoWords = "$prevWord $currentWord",
+                isSentenceStart = false,
+                personal = personal,
+                limit = 4,
+                suppressFallbackWords = suppressRecentWords + currentWord.lowercase()
+            ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            contextWords.forEach { cand ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && cand.lowercase() !in suppressRecentWords) {
+                    ordered.add(cand)
+                }
             }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            contextWords.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            MultilingualDictionaries.bengaliStarters.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && isSentenceStart) {
+            MultilingualDictionaries.bengaliStarters.forEach { starter ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && starter.lowercase() !in suppressRecentWords) {
+                    ordered.add(starter)
+                }
+            }
         }
 
-        return ordered.take(MAX_SUGGESTIONS)
+        return ordered.take(MAX_TOTAL_SUGGESTIONS)
     }
 
     private fun rankHindiToken(
         currentWord: String,
         prevWord: String,
-        prevTwoWords: String
+        prevTwoWords: String,
+        context: Context?,
+        isSentenceStart: Boolean,
+        isSensitiveContext: Boolean
     ): List<String> {
-        ensureLoaded("hi")
+        val bundle = OfflineModelLoader.getLanguageBundle("hi", context)
+        val personal = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = "hi",
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSensitiveContext = isSensitiveContext
+        )
+
         val ordered = linkedSetOf<String>()
+        val contextWords = bundle.model.predictNextWords(
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            limit = 12
+        )
 
-        val contextWords = linkedSetOf<String>()
-        synchronized(this) {
-            userBigrams["hi"]?.get(prevWord)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.forEach { contextWords.add(it) }
-        }
-        MultilingualDictionaries.hindiTrigrams[prevTwoWords]?.forEach { contextWords.add(it) }
-        MultilingualDictionaries.hindiBigrams[prevWord]?.forEach { contextWords.add(it) }
-
-        val spellFixes = MultilingualSpellChecker.correctHindi(currentWord, maxResults = 3)
+        val spellFixes = MultilingualSpellChecker.correctHindi(currentWord, maxResults = 4)
         spellFixes.firstOrNull { it.isExactCorrectionRule }?.let { ordered.add(it.word) }
 
         contextWords.firstOrNull { it.startsWith(currentWord) }?.let { ordered.add(it) }
 
-        if (currentWord in MultilingualDictionaries.hindiDictionary) {
+        if (bundle.trie.containsExact(currentWord) || currentWord in MultilingualDictionaries.hindiDictionary) {
             ordered.add(currentWord)
         }
 
-        synchronized(this) {
-            userWordFreqs["hi"].orEmpty()
-                .entries
-                .filter { (w, _) -> w.startsWith(currentWord) && w != currentWord }
-                .sortedByDescending { it.value }
-                .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.key) }
+        PersonalLearningDatabase.getPrefixMatches(
+            languageId = "hi",
+            prefix = currentWord,
+            isSensitiveContext = isSensitiveContext,
+            limit = 6
+        ).filter { it != currentWord }.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+
+        val trieWords = bundle.trie.searchPrefix(currentWord, limit = 14, includeExactFirst = false)
+            .map { it.word }
+            .filter { it != currentWord }
+        bundle.model.scoreAndSort(
+            candidates = trieWords,
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal
+        ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
+
+        spellFixes.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
+
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && bundle.trie.containsExact(currentWord)) {
+            bundle.model.predictNextWords(
+                prevWord = currentWord,
+                prevTwoWords = "$prevWord $currentWord",
+                isSentenceStart = false,
+                personal = personal,
+                limit = 4
+            ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
         }
-
-        MultilingualDictionaries.hindiDictionary
-            .filter { it.startsWith(currentWord) && it != currentWord }
-            .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-
-        spellFixes.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.word) }
-
-        if (ordered.size < MAX_SUGGESTIONS && currentWord in MultilingualDictionaries.hindiDictionary) {
-            MultilingualDictionaries.hindiBigrams[currentWord]?.forEach {
-                if (ordered.size < MAX_SUGGESTIONS) ordered.add(it)
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            contextWords.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            MultilingualDictionaries.hindiStarters.forEach {
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it)
             }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            contextWords.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            MultilingualDictionaries.hindiStarters.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
-        }
 
-        return ordered.take(MAX_SUGGESTIONS)
+        return ordered.take(MAX_TOTAL_SUGGESTIONS)
     }
 
     private fun rankScriptDictionaryToken(
@@ -734,89 +893,102 @@ object MultilingualSuggestionEngine {
         lang: String,
         dictionary: List<String>,
         bigrams: Map<String, List<String>>,
-        prevWord: String
+        prevWord: String,
+        isSensitiveContext: Boolean
     ): List<String> {
-        ensureLoaded(lang)
         val ordered = linkedSetOf<String>()
+        val personal = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = lang,
+            prevWord = prevWord,
+            prevTwoWords = "",
+            isSensitiveContext = isSensitiveContext
+        )
 
-        synchronized(this) {
-            userBigrams[lang]?.get(prevWord)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.filter { it.startsWith(currentWord) }
-                ?.forEach { ordered.add(it) }
-            userWordFreqs[lang].orEmpty()
-                .entries
-                .filter { (w, _) -> w.startsWith(currentWord) && w != currentWord }
-                .sortedByDescending { it.value }
-                .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.key) }
-        }
+        personal.bigramFreqs.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .filter { it.startsWith(currentWord) }
+            .forEach { ordered.add(it) }
+
+        PersonalLearningDatabase.getPrefixMatches(
+            languageId = lang,
+            prefix = currentWord,
+            isSensitiveContext = isSensitiveContext,
+            limit = 6
+        ).filter { it != currentWord }.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
         dictionary.filter { it.startsWith(currentWord) && it != currentWord }
-            .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+            .forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
-        if (ordered.size < MAX_SUGGESTIONS) {
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
             val maxDist = if (currentWord.length <= 3) 1 else 2
             dictionary.filter { it != currentWord }
                 .map { it to MultilingualSpellChecker.damerauLevenshtein(currentWord, it, maxDist) }
                 .filter { it.second in 1..maxDist }
                 .sortedBy { it.second }
-                .forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it.first) }
+                .forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.first) }
         }
 
-        if (ordered.size < MAX_SUGGESTIONS) {
-            bigrams[prevWord]?.forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            bigrams[prevWord]?.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
         }
-        if (ordered.size < MAX_SUGGESTIONS) {
-            mergedStarters(lang).forEach { if (ordered.size < MAX_SUGGESTIONS) ordered.add(it) }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            mergedStarters(lang, isSensitiveContext).forEach {
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it)
+            }
         }
-        return ordered.take(MAX_SUGGESTIONS)
+        return ordered.take(MAX_TOTAL_SUGGESTIONS)
     }
 
     // ── VIP Banglish (BN-EN) Strictly Romanized Mode Preservation ───────────────
-    private fun nextWordBanglish(prevWord: String): List<String> {
-        if (prevWord.isEmpty()) return mergedStarters("bn_en")
+    private fun nextWordBanglish(prevWord: String, isSensitiveContext: Boolean): List<String> {
+        if (prevWord.isEmpty()) return mergedStarters("bn_en", isSensitiveContext)
         val lookupPrev = if (BengaliTransliterator.containsBengaliScript(prevWord)) {
             BengaliTransliterator.transliterateWord(prevWord).lowercase()
         } else {
             prevWord.lowercase()
         }
-        val learnedNext = synchronized(this) {
-            userBigrams["bn_en"]?.get(lookupPrev)
-                ?.entries
-                ?.sortedByDescending { it.value }
-                ?.map { it.key }
-                ?.filter { !BengaliTransliterator.containsBengaliScript(it) }
-                .orEmpty()
-        }
+        val personal = PersonalLearningDatabase.getPersonalSnapshot(
+            languageId = "bn_en",
+            prevWord = lookupPrev,
+            prevTwoWords = "",
+            isSensitiveContext = isSensitiveContext
+        )
+        val learnedNext = personal.bigramFreqs.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .filter { !BengaliTransliterator.containsBengaliScript(it) }
+
         val builtIn = banglishRomanizedBigrams[lookupPrev]
             ?: listOf("kemon", "valo", "ekhon")
         return (learnedNext + builtIn).distinct()
     }
 
-    private fun predictBanglishToken(prefix: String, textBeforeToken: String): List<String> {
+    private fun predictBanglishToken(
+        prefix: String,
+        textBeforeToken: String,
+        isSensitiveContext: Boolean
+    ): List<String> {
         val lower = prefix.lowercase()
         val shouldCap = prefix.firstOrNull()?.isUpperCase() == true
-        val learnedMatches = synchronized(this) {
-            userWordFreqs["bn_en"].orEmpty()
-                .entries
-                .filter { (w, _) ->
-                    !BengaliTransliterator.containsBengaliScript(w) &&
-                        w.startsWith(lower) && !w.equals(lower, ignoreCase = true)
-                }
-                .sortedByDescending { it.value }
-                .map { w ->
-                    if (shouldCap && w.key.firstOrNull()?.isLetter() == true && w.key.first().code < 128) {
-                        w.key.replaceFirstChar { it.uppercase() }
-                    } else w.key
-                }
-        }
+        val learnedMatches = PersonalLearningDatabase.getPrefixMatches(
+            languageId = "bn_en",
+            prefix = lower,
+            isSensitiveContext = isSensitiveContext,
+            limit = 6
+        )
+            .filter { !BengaliTransliterator.containsBengaliScript(it) && !it.equals(lower, ignoreCase = true) }
+            .map { w ->
+                if (shouldCap && w.firstOrNull()?.isLetter() == true && w.first().code < 128) {
+                    w.replaceFirstChar { it.uppercase() }
+                } else w
+            }
+
         val romanized = BengaliTransliterator.suggestRomanizedBanglish(prefix, maxItems = 6)
         val englishFallback = if (!BengaliTransliterator.containsBengaliScript(prefix) && romanized.size < 3) {
             MultilingualDictionaries.englishDictionary
                 .filter { it.startsWith(lower) && !it.equals(lower, ignoreCase = true) }
-                .take(3)
+                .take(4)
                 .map { w -> if (shouldCap) w.replaceFirstChar { it.uppercase() } else w }
         } else {
             emptyList()
@@ -837,25 +1009,70 @@ object MultilingualSuggestionEngine {
         if (textBeforeCursor.isBlank()) return emptyList()
         val recentSlice = textBeforeCursor.trimEnd().takeLast(72).lowercase()
         val words = recentSlice.split(Regex("[\\s.,!?।;:\\n]+")).filter { it.isNotBlank() }
-        val lastWord = words.lastOrNull().orEmpty()
-        val prevWord = if (words.size >= 2) words[words.size - 2] else ""
-        val twoWordPhrase = if (prevWord.isNotEmpty()) "$prevWord $lastWord" else ""
+        if (words.isEmpty()) return emptyList()
 
-        // Check Bengali / English multi-word phrase cues first (e.g., "শুভ জন্মদিন", "good morning")
-        if (twoWordPhrase == "শুভ জন্মদিন" || twoWordPhrase == "happy birthday") {
-            return MultilingualDictionaries.emojiKeywords["birthday"] ?: emptyList()
+        val lastWord = words.last()
+        val prevWord = if (words.size >= 2) words[words.size - 2] else ""
+        val prevTwoWord = if (words.size >= 3) words[words.size - 3] else ""
+        val twoWordPhrase = if (prevWord.isNotEmpty()) "$prevWord $lastWord" else ""
+        val threeWordPhrase = if (prevTwoWord.isNotEmpty()) "$prevTwoWord $prevWord $lastWord" else ""
+
+        // 1. Multi-word phrase override (highest contextual specificity)
+        if (threeWordPhrase.isNotEmpty()) {
+            MultilingualDictionaries.emojiPhrases[threeWordPhrase]?.let { return it }
+        }
+        if (twoWordPhrase.isNotEmpty()) {
+            MultilingualDictionaries.emojiPhrases[twoWordPhrase]?.let { return it }
         }
 
-        val candidates = listOf(lastWord, prevWord).filter { it.isNotBlank() }
-        for (token in candidates) {
-            MultilingualDictionaries.emojiKeywords[token]?.let { return it }
-            if (token.length >= 3) {
+        // 2. Ranked scoring across recent tail words (lastWord > prevWord > prevTwoWord; exact > prefix)
+        val emojiScores = linkedMapOf<String, Int>()
+        val weightedTokens = listOf(lastWord to 100, prevWord to 60, prevTwoWord to 30)
+            .filter { it.first.isNotBlank() }
+
+        for ((token, weight) in weightedTokens) {
+            val exactList = MultilingualDictionaries.emojiKeywords[token]
+            if (exactList != null) {
+                exactList.forEachIndexed { idx, emoji ->
+                    emojiScores[emoji] = (emojiScores[emoji] ?: 0) + weight * 3 + (10 - idx)
+                }
+            } else if (token.length >= 3) {
                 MultilingualDictionaries.emojiKeywords.entries
                     .firstOrNull { (k, _) -> k.startsWith(token) && k.length >= 4 }
-                    ?.let { return it.value }
+                    ?.value
+                    ?.forEachIndexed { idx, emoji ->
+                        emojiScores[emoji] = (emojiScores[emoji] ?: 0) + weight + (5 - idx)
+                    }
             }
         }
-        return emptyList()
+
+        if (emojiScores.isEmpty()) return emptyList()
+        return emojiScores.entries
+            .sortedByDescending { it.value }
+            .map { it.key }
+            .take(3)
+    }
+
+    /**
+     * Applies a selected suggestion cleanly at the cursor split (`textBeforeCursor` | `textAfterCursor`),
+     * replacing `replaceTokenLength` characters before the cursor while preserving `textAfterCursor`
+     * and avoiding duplicate spaces before existing whitespace or punctuation.
+     */
+    fun applySuggestionAtCursor(
+        textBeforeCursor: String,
+        textAfterCursor: String,
+        suggestion: String,
+        replaceTokenLength: Int
+    ): Pair<String, String> {
+        val trimmedBefore = if (replaceTokenLength > 0 && textBeforeCursor.length >= replaceTokenLength) {
+            textBeforeCursor.dropLast(replaceTokenLength)
+        } else {
+            textBeforeCursor
+        }
+        val nextChar = textAfterCursor.firstOrNull()
+        val needsTrailingSpace = nextChar == null || (!nextChar.isWhitespace() && !isPunctuationBoundary(nextChar))
+        val newBefore = if (needsTrailingSpace) "$trimmedBefore$suggestion " else "$trimmedBefore$suggestion"
+        return newBefore to textAfterCursor
     }
 
     fun extractStickerPhrase(textBeforeCursor: String): String {
@@ -864,7 +1081,17 @@ object MultilingualSuggestionEngine {
         return if (lastLine.length <= 48) lastLine else lastLine.takeLast(48).trimStart()
     }
 
-    // ── Helpers & Persistence ────────────────────────────────────────────────────
+    // ── Helpers ──────────────────────────────────────────────────────────────────
+    private fun lookupFourGramContinuations(lang: String, prevThreeWords: String): List<String> {
+        val clean = prevThreeWords.trim()
+        if (clean.isEmpty()) return emptyList()
+        return when (lang) {
+            "en" -> MultilingualDictionaries.englishFourGrams[clean.lowercase()].orEmpty()
+            "bn" -> MultilingualDictionaries.bengaliFourGrams[clean].orEmpty()
+            else -> emptyList()
+        }
+    }
+
     private fun normalizeLang(languageId: String): String = when (languageId) {
         "bn", "bn_en", "hi", "ar", "ur", "en" -> languageId
         else -> "en"
@@ -880,148 +1107,52 @@ object MultilingualSuggestionEngine {
         }
     }
 
-    private fun languageFromId(lang: String): DetectedLanguage = when (lang) {
-        "bn" -> DetectedLanguage.BENGALI
-        "hi" -> DetectedLanguage.HINDI
-        "ar" -> DetectedLanguage.ARABIC
-        "ur" -> DetectedLanguage.URDU
-        else -> DetectedLanguage.ENGLISH
+    private fun languageFromId(lang: String): LanguageDetector.DetectedLanguage = when (lang) {
+        "bn" -> LanguageDetector.DetectedLanguage.BENGALI
+        "hi" -> LanguageDetector.DetectedLanguage.HINDI
+        "ar" -> LanguageDetector.DetectedLanguage.ARABIC
+        "ur" -> LanguageDetector.DetectedLanguage.URDU
+        else -> LanguageDetector.DetectedLanguage.ENGLISH
     }
 
-    private fun mergedStarters(lang: String): List<String> {
-        val learnedTop = synchronized(this) {
-            userWordFreqs[lang].orEmpty()
-                .entries
-                .filter { it.value >= 2 }
-                .sortedByDescending { it.value }
-                .map { it.key }
-                .filter { word ->
-                    if (lang == "bn_en" || lang == "en") !BengaliTransliterator.containsBengaliScript(word) else true
-                }
-                .take(1)
+    private fun mergedStarters(
+        lang: String,
+        isSensitiveContext: Boolean,
+        suppressWords: Set<String> = emptySet()
+    ): List<String> {
+        val learnedTop = if (!isSensitiveContext) {
+            PersonalLearningDatabase.getPrefixMatches(
+                languageId = lang,
+                prefix = "",
+                isSensitiveContext = false,
+                limit = 2
+            ).filter { word ->
+                if (lang == "bn_en" || lang == "en") !BengaliTransliterator.containsBengaliScript(word) else true
+            }
+        } else {
+            emptyList()
         }
+
         val base = when (lang) {
-            "bn_en" -> listOf("Tumi", "Ami", "Valo")
-            "bn" -> MultilingualDictionaries.bengaliStarters
-            "hi" -> MultilingualDictionaries.hindiStarters
+            "bn_en" -> listOf("Tumi", "Ami", "Valo", "Kemon", "Achi")
+            "bn" -> MultilingualDictionaries.bengaliStarters + listOf("তোমাকে", "অনেক", "ধন্যবাদ")
+            "hi" -> MultilingualDictionaries.hindiStarters + listOf("कैसे", "ठीक", "धन्यवाद")
             "ar" -> MultilingualDictionaries.arabicStarters
             "ur" -> MultilingualDictionaries.urduStarters
-            else -> MultilingualDictionaries.englishStarters
+            else -> MultilingualDictionaries.englishStarters + listOf("Thanks", "Please", "Okay")
         }
-        return (learnedTop + base).distinct().take(MAX_SUGGESTIONS)
+        val filtered = (learnedTop + base)
+            .distinct()
+            .filter { it.lowercase() !in suppressWords }
+        return filtered.ifEmpty { base }.take(MAX_TOTAL_SUGGESTIONS)
     }
 
-    private fun normalizeWordsToBangla(phrase: String): String {
+    private fun normalizeWordsToBangla(phrase: String, context: Context?): String {
         return phrase.split(' ')
             .filter { it.isNotBlank() }
             .joinToString(" ") { tok ->
-                MultilingualDictionaries.romanBengaliToBangla[tok] ?: tok
+                RomanizedBengaliEngine.lookupExactBangla(tok, context) ?: tok
             }
-    }
-
-    private fun recordWordLocked(lang: String, lastWord: String, prevWord: String?, weightBoost: Int) {
-        val wordsMap = userWordFreqs.getOrPut(lang) { linkedMapOf() }
-        val isLatinLang = lang == "en" || lang == "bn_en"
-        val canonicalLast = if (isLatinLang) lastWord.lowercase() else lastWord
-        wordsMap[canonicalLast] = (wordsMap[canonicalLast] ?: 0) + weightBoost
-        trimWordMapIfNeeded(wordsMap)
-
-        if (!prevWord.isNullOrBlank() && !(lang == "bn_en" && BengaliTransliterator.containsBengaliScript(prevWord))) {
-            val canonicalPrev = if (isLatinLang) prevWord.lowercase() else prevWord
-            val bigramMap = userBigrams.getOrPut(lang) { linkedMapOf() }
-            val nexts = bigramMap.getOrPut(canonicalPrev) { linkedMapOf() }
-            nexts[lastWord] = (nexts[lastWord] ?: 0) + weightBoost
-            trimBigramMapIfNeeded(bigramMap)
-        }
-    }
-
-    private fun ensureLoaded(lang: String) {
-        val prefs = appPrefs ?: return
-        synchronized(this) {
-            if (lang in loadedLangs) return
-            loadedLangs.add(lang)
-
-            runCatching {
-                val wordsRaw = prefs.getString("words_$lang", "").orEmpty()
-                val wordsMap = linkedMapOf<String, Int>()
-                if (wordsRaw.isNotBlank()) {
-                    wordsRaw.split('|').forEach { entry ->
-                        val idx = entry.lastIndexOf(':')
-                        if (idx > 0) {
-                            val word = entry.substring(0, idx)
-                            val count = entry.substring(idx + 1).toIntOrNull() ?: 1
-                            if (word.isNotBlank()) wordsMap[word] = count
-                        }
-                    }
-                }
-                userWordFreqs[lang] = wordsMap
-
-                val bigramsRaw = prefs.getString("bigrams_$lang", "").orEmpty()
-                val bigramMap = linkedMapOf<String, MutableMap<String, Int>>()
-                if (bigramsRaw.isNotBlank()) {
-                    bigramsRaw.split('|').forEach { entry ->
-                        val arrow = entry.indexOf("->")
-                        val colon = entry.lastIndexOf(':')
-                        if (arrow > 0 && colon > arrow + 2) {
-                            val prev = entry.substring(0, arrow)
-                            val next = entry.substring(arrow + 2, colon)
-                            val count = entry.substring(colon + 1).toIntOrNull() ?: 1
-                            if (prev.isNotBlank() && next.isNotBlank()) {
-                                bigramMap.getOrPut(prev) { linkedMapOf() }[next] = count
-                            }
-                        }
-                    }
-                }
-                userBigrams[lang] = bigramMap
-            }.onFailure {
-                userWordFreqs.putIfAbsent(lang, linkedMapOf())
-                userBigrams.putIfAbsent(lang, linkedMapOf())
-            }
-        }
-    }
-
-    private fun persistUserDictionaryLocked(lang: String) {
-        val prefs = appPrefs ?: return
-        runCatching {
-            val wordsSerialized = userWordFreqs[lang].orEmpty()
-                .entries
-                .sortedByDescending { it.value }
-                .take(MAX_USER_WORDS_PER_LANG)
-                .joinToString("|") { "${it.key}:${it.value}" }
-
-            val bigramsSerialized = userBigrams[lang].orEmpty()
-                .entries
-                .flatMap { (prev, nexts) ->
-                    nexts.entries.map { (next, count) -> Triple(prev, next, count) }
-                }
-                .sortedByDescending { it.third }
-                .take(MAX_USER_BIGRAMS_PER_LANG)
-                .joinToString("|") { "${it.first}->${it.second}:${it.third}" }
-
-            prefs.edit()
-                .putString("words_$lang", wordsSerialized)
-                .putString("bigrams_$lang", bigramsSerialized)
-                .apply()
-        }
-    }
-
-    private fun trimWordMapIfNeeded(map: MutableMap<String, Int>) {
-        if (map.size > MAX_USER_WORDS_PER_LANG + 30) {
-            val top = map.entries.sortedByDescending { it.value }.take(MAX_USER_WORDS_PER_LANG)
-            map.clear()
-            top.forEach { map[it.key] = it.value }
-        }
-    }
-
-    private fun trimBigramMapIfNeeded(map: MutableMap<String, MutableMap<String, Int>>) {
-        if (map.size > MAX_USER_BIGRAMS_PER_LANG) {
-            val keepKeys = map.entries
-                .sortedByDescending { entry -> entry.value.values.sum() }
-                .take(MAX_USER_BIGRAMS_PER_LANG - 20)
-                .map { it.key }
-                .toSet()
-            map.keys.retainAll(keepKeys)
-        }
     }
 
     private fun tokenizeCompletedWords(text: String): List<String> {
@@ -1037,16 +1168,6 @@ object MultilingualSuggestionEngine {
             idx--
         }
         return text.substring(idx + 1)
-    }
-
-    private fun extractLastCompletedWord(text: String): String {
-        val trimmed = text.trimEnd()
-        if (trimmed.isEmpty()) return ""
-        var idx = trimmed.length - 1
-        while (idx >= 0 && !trimmed[idx].isWhitespace() && !isPunctuationBoundary(trimmed[idx])) {
-            idx--
-        }
-        return trimmed.substring(idx + 1)
     }
 
     private fun isPunctuationBoundary(ch: Char): Boolean {

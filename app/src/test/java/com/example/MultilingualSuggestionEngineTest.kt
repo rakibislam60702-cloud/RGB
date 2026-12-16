@@ -183,4 +183,149 @@ class MultilingualSuggestionEngineTest {
         assertEquals("evening", afterLearning.suggestions.first())
         assertEquals(3, afterLearning.suggestions.size)
     }
+
+    @Test
+    fun `three-word preceding context boosts 4-gram continuations and suppresses repeated recent words`() {
+        val enFourGram = SmartWordPredictor.predict("nice to meet ", "en")
+        assertEquals("you", enFourGram.suggestions.first())
+        assertFalse(enFourGram.suggestions.contains("meet"))
+
+        val howAreYou = SmartWordPredictor.predict("how are you ", "en")
+        assertTrue(howAreYou.suggestions.contains("doing") || howAreYou.suggestions.contains("today"))
+        assertFalse(howAreYou.suggestions.contains("you"))
+
+        val bnFourGram = SmartWordPredictor.predict("আমি খুব ভালো ", "bn")
+        assertEquals("আছি", bnFourGram.suggestions.first())
+        assertFalse(bnFourGram.suggestions.contains("ভালো"))
+
+        val bnLocationFourGram = SmartWordPredictor.predict("তুমি এখন কোথায় ", "bn")
+        assertTrue(bnLocationFourGram.suggestions.contains("আছো"))
+    }
+
+    @Test
+    fun `autocorrect preserves proper names, slang, abbreviations, and intentional spellings without forcing overwrite`() {
+        // Mid-sentence capitalized proper name is preserved first
+        val properName = SmartWordPredictor.predict("Hello Tahmid", "en")
+        assertEquals("Tahmid", properName.suggestions.first())
+
+        val knownName = SmartWordPredictor.predict("my friend Sadia", "en")
+        assertEquals("Sadia", knownName.suggestions.first())
+
+        // Common slang & abbreviations stay preserved at #1
+        for (slang in listOf("brb", "omg", "idk", "lol", "asap", "tbh", "plz", "msg")) {
+            val res = SmartWordPredictor.predict("ok $slang", "en")
+            assertEquals("Expected $slang to remain #1", slang, res.suggestions.first())
+        }
+
+        // Intentional expressive elongation is preserved at #1
+        val expressive = SmartWordPredictor.predict("hellooo", "en")
+        assertEquals("hellooo", expressive.suggestions.first())
+    }
+
+    @Test
+    fun `romanized bengali ranks multiple transliterations and allows staying in english without forced conversion`() {
+        val kothay = SmartWordPredictor.predict("kothay", "en")
+        assertTrue(kothay.suggestions.contains("কোথায়"))
+
+        val kemonAcho = SmartWordPredictor.predict("Kemon acho", "en")
+        assertTrue(kemonAcho.suggestions.contains("আছো"))
+
+        // English words mixed inside sentence stay English without forced Bengali conversion
+        val englishStay = SmartWordPredictor.predict("Ami tomorrow office", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, englishStay.detectedLanguage)
+        assertTrue(englishStay.suggestions.any { it.equals("office", ignoreCase = true) })
+
+        // Multiple Romanized transliteration options available in primary + overflow
+        val bhalo = SmartWordPredictor.predict("valo", "en")
+        val allBhalo = bhalo.suggestions + bhalo.extraSuggestions
+        assertTrue(allBhalo.contains("ভালো"))
+        assertTrue(allBhalo.contains("ভালোবাসি"))
+    }
+
+    @Test
+    fun `empty input and punctuation boundaries are handled without false token replacement`() {
+        val empty = SmartWordPredictor.predict("", "en")
+        assertEquals(0, empty.currentTokenLength)
+        assertTrue(empty.suggestedEmojis.isEmpty())
+        assertEquals(3, empty.suggestions.size)
+
+        val spacesOnly = SmartWordPredictor.predict("   ", "bn")
+        assertEquals(0, spacesOnly.currentTokenLength)
+        assertTrue(spacesOnly.suggestedEmojis.isEmpty())
+
+        val commaBoundary = SmartWordPredictor.predict("Hello,", "en")
+        assertEquals(0, commaBoundary.currentTokenLength)
+        assertTrue(commaBoundary.suggestions.isNotEmpty())
+
+        val questionBoundary = SmartWordPredictor.predict("How are you? ", "en")
+        assertEquals(0, questionBoundary.currentTokenLength)
+        assertTrue(questionBoundary.suggestions.isNotEmpty())
+
+        val dandaBoundary = SmartWordPredictor.predict("আমি ভালো আছি।", "bn")
+        assertEquals(0, dandaBoundary.currentTokenLength)
+        assertTrue(dandaBoundary.suggestions.isNotEmpty())
+    }
+
+    @Test
+    fun `emoji prediction supports multi-word bengali and english phrases separately from word suggestions`() {
+        val sadPhrase = SmartWordPredictor.predict("আজ মন খারাপ", "bn")
+        assertTrue(sadPhrase.suggestedEmojis.contains("😢"))
+        assertFalse(sadPhrase.suggestions.any { it in sadPhrase.suggestedEmojis })
+
+        val morningPhrase = SmartWordPredictor.predict("শুভ সকাল ", "bn")
+        assertTrue(morningPhrase.suggestedEmojis.contains("☀️"))
+        assertFalse(morningPhrase.suggestions.any { it in morningPhrase.suggestedEmojis })
+
+        val enBirthday = SmartWordPredictor.predict("Happy birthday!", "en")
+        assertTrue(enBirthday.suggestedEmojis.contains("🎂"))
+        assertFalse(enBirthday.suggestions.any { it in enBirthday.suggestedEmojis })
+    }
+
+    @Test
+    fun `cursor position and mid-sentence text replacement preserve surrounding text cleanly`() {
+        // Case 1: Cursor at end of partial token
+        val endPred = SmartWordPredictor.predict("Good morn", "en")
+        val (before1, after1) = SmartWordPredictor.applySuggestionAtCursor(
+            textBeforeCursor = "Good morn",
+            textAfterCursor = "",
+            suggestion = "morning",
+            replaceTokenLength = endPred.currentTokenLength
+        )
+        assertEquals("Good morning ", before1)
+        assertEquals("", after1)
+
+        // Case 2: Cursor mid-sentence before existing space and following words (no duplicate space!)
+        val midBefore = "ami val"
+        val midAfter = " achi bro"
+        val midPred = SmartWordPredictor.predict(midBefore, "en")
+        val (before2, after2) = SmartWordPredictor.applySuggestionAtCursor(
+            textBeforeCursor = midBefore,
+            textAfterCursor = midAfter,
+            suggestion = "ভালো",
+            replaceTokenLength = midPred.currentTokenLength
+        )
+        assertEquals("ami ভালো", before2)
+        assertEquals(" achi bro", after2)
+        assertEquals("ami ভালো achi bro", before2 + after2)
+
+        // Case 3: Cursor immediately before punctuation (no space inserted before comma!)
+        val punctPred = SmartWordPredictor.predict("Hello frien", "en")
+        val (before3, after3) = SmartWordPredictor.applySuggestionAtCursor(
+            textBeforeCursor = "Hello frien",
+            textAfterCursor = ", how are you?",
+            suggestion = "friend",
+            replaceTokenLength = punctPred.currentTokenLength
+        )
+        assertEquals("Hello friend, how are you?", before3 + after3)
+
+        // Case 4: Next-word insertion after space (currentTokenLength == 0)
+        val nextPred = SmartWordPredictor.predict("good ", "en")
+        val (before4, after4) = SmartWordPredictor.applySuggestionAtCursor(
+            textBeforeCursor = "good ",
+            textAfterCursor = "everyone",
+            suggestion = "morning",
+            replaceTokenLength = nextPred.currentTokenLength
+        )
+        assertEquals("good morning everyone", before4 + after4)
+    }
 }

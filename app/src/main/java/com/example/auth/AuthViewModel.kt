@@ -140,7 +140,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     private fun FirebaseUser.toSummary(): AuthAccountSummary {
         return AuthAccountSummary(
             uid = uid,
-            displayName = displayName?.takeIf { it.isNotBlank() } ?: "AI Keyboard User",
+            displayName = displayName?.takeIf { it.isNotBlank() } ?: "Zara Keyboard User",
             email = email.orEmpty(),
             photoUrl = photoUrl?.toString().orEmpty()
         )

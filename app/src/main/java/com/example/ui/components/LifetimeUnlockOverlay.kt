@@ -280,7 +280,7 @@ fun LifetimeUnlockScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ForcedNewAppIcon(
-                            logoResId = R.drawable.app_logo_ai_keyboard,
+                            logoResId = R.drawable.zara_keyboard_logo,
                             size = 42.dp
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -595,7 +595,7 @@ private fun IndependentVipFeaturesCard(
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Text(
-                    text = "✨ Pro RGB Lifetime VIP",
+                    text = "✨ Zara Keyboard Lifetime VIP",
                     fontFamily = OrbitronFamily,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.ExtraBold,

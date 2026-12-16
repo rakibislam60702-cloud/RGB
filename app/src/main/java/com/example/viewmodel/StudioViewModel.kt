@@ -72,6 +72,7 @@ import com.example.model.RgbPalette
 import com.example.model.SwitchSoundProfile
 import com.example.model.TouchTypingEffect
 import com.example.security.StartupRecoveryTracker
+import com.example.ui.components.ZaraGuidePage
 import com.example.ui.theme.KeyboardThemeItem
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
@@ -355,6 +356,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
     val showStartupStepper: StateFlow<Boolean> = _showStartupStepper.asStateFlow()
 
+    private val _guideInitialPage = MutableStateFlow(ZaraGuidePage.INTRO)
+    val guideInitialPage: StateFlow<ZaraGuidePage> = _guideInitialPage.asStateFlow()
+
+    private val _isGuideReplayMode = MutableStateFlow(false)
+    val isGuideReplayMode: StateFlow<Boolean> = _isGuideReplayMode.asStateFlow()
+
     private val _appUiLanguage = MutableStateFlow(
         runCatching {
             AppUiLanguage.fromCode(uiLanguagePrefs?.getString(KEY_APP_UI_LANGUAGE, AppUiLanguage.BENGALI.code))
@@ -387,7 +394,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             FinalProductionKeyboardSuite.initAndPreloadAds(application)
             FullAndFinalKeyboardEngine.initAds(application)
             viewModelScope.launch(Dispatchers.IO) {
-                runCatching { SmartWordPredictor.init(application) }.onFailure {
+                runCatching {
+                    SmartWordPredictor.init(application)
+                    SmartWordPredictor.setPersonalLearningEnabled(settings.value.personalLearningEnabled)
+                }.onFailure {
                     StartupRecoveryTracker.recordRecovery(
                         component = "Word Engine",
                         userFriendlyReason = "Using built-in dictionary defaults."
@@ -424,6 +434,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             }
             runCatching { runDirectEntryCheck() }
             runCatching { runStartupMonetizationCheck() }
+            viewModelScope.launch {
+                runCatching {
+                    settings.collect { latest ->
+                        SmartWordPredictor.setPersonalLearningEnabled(latest.personalLearningEnabled)
+                    }
+                }
+            }
             viewModelScope.launch {
                 runCatching {
                     trialLicenseManager?.licenseState?.collect { state ->
@@ -1029,9 +1046,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun completeStartupStepper() {
         _showStartupStepper.value = false
+        _isGuideReplayMode.value = false
         runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_SETUP_COMPLETED, true)?.apply() }
         refreshImeStatus()
-        maybeLaunchSilentFeatureTour()
+    }
+
+    fun startInteractiveTourFromGuide() {
+        _showStartupStepper.value = false
+        _isGuideReplayMode.value = false
+        runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_SETUP_COMPLETED, true)?.apply() }
+        refreshImeStatus()
+        finalVipBannerJob?.cancel()
+        _showFinalVipBanner.value = false
+        _showFeatureTour.value = true
+    }
+
+    fun openInAppGuide(startPage: ZaraGuidePage = ZaraGuidePage.INTRO) {
+        finalVipBannerJob?.cancel()
+        _showFinalVipBanner.value = false
+        _showFeatureTour.value = false
+        _guideInitialPage.value = startPage
+        _isGuideReplayMode.value = true
+        _showStartupStepper.value = true
     }
 
     private fun maybeLaunchSilentFeatureTour() {
@@ -1041,26 +1077,27 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     /**
-     * Called when the final arrow step is tapped OR top-right "Skip ✕" is tapped.
-     * Saves `has_completed_feature_tour = true`, shows the glowing center VIP banner,
-     * and automatically fades it out completely after 3 seconds.
+     * Called when the final step Finish button is tapped OR Skip Guide is tapped.
+     * Persists completion state and shows an optional brief welcome/VIP auto-banner cleanly.
      */
-    fun finishOrSkipFeatureTour() {
+    fun finishOrSkipFeatureTour(completedFullTour: Boolean = false) {
         _showFeatureTour.value = false
         if (!hasCompletedFeatureTour) {
             hasCompletedFeatureTour = true
             runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, true)?.apply() }
         }
-        finalVipBannerJob?.cancel()
-        _showFinalVipBanner.value = true
-        finalVipBannerJob = viewModelScope.launch {
-            delay(3_000L)
-            _showFinalVipBanner.value = false
+        if (completedFullTour) {
+            finalVipBannerJob?.cancel()
+            _showFinalVipBanner.value = true
+            finalVipBannerJob = viewModelScope.launch {
+                delay(2_800L)
+                _showFinalVipBanner.value = false
+            }
         }
     }
 
     /**
-     * Replays the 100% silent bouncing-arrow interactive guide on demand.
+     * Replays the interactive spotlight feature tour on demand.
      */
     fun replayFeatureTour() {
         finalVipBannerJob?.cancel()
@@ -1207,7 +1244,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 BengaliTransliterator.isAutoTransliterateTriggerPunctuation(text) -> {
                     val normalizedPunct = BengaliTransliterator.normalizeBanglishPunctuation(text)
                     val converted = autoTransliteratePlaygroundTail(before)
-                    if (settings.value.smartSuggestionsEnabled && converted.isNotBlank()) {
+                    if (settings.value.smartSuggestionsEnabled &&
+                        settings.value.personalLearningEnabled &&
+                        converted.isNotBlank()
+                    ) {
                         SmartWordPredictor.learnFromCompletedInput(getApplication(), converted, LanguageCatalog.BANGLISH_ID)
                     }
                     setPlaygroundTextWithCursor(converted + normalizedPunct, after)
@@ -1248,16 +1288,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             setPlaygroundTextWithCursor(applied, savedAfter)
             applied
         } else {
-            val trimmed = if (replaceTokenLength > 0 && before.length >= replaceTokenLength) {
-                before.dropLast(replaceTokenLength)
-            } else {
-                before
-            }
-            val applied = "$trimmed$suggestion "
-            setPlaygroundTextWithCursor(applied, after)
+            val (applied, preservedAfter) = MultilingualSuggestionEngine.applySuggestionAtCursor(
+                textBeforeCursor = before,
+                textAfterCursor = after,
+                suggestion = suggestion,
+                replaceTokenLength = replaceTokenLength
+            )
+            setPlaygroundTextWithCursor(applied, preservedAfter)
             applied
         }
-        if (settings.value.smartSuggestionsEnabled && newBefore.isNotBlank()) {
+        if (settings.value.smartSuggestionsEnabled &&
+            settings.value.personalLearningEnabled &&
+            newBefore.isNotBlank()
+        ) {
             val trimmedPrefix = if (replaceTokenLength > 0 && before.length >= replaceTokenLength) {
                 before.dropLast(replaceTokenLength)
             } else {
@@ -1411,7 +1454,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             return
         }
         val converted = autoTransliteratePlaygroundTail(before)
-        if (settings.value.smartSuggestionsEnabled && converted.isNotBlank()) {
+        if (settings.value.smartSuggestionsEnabled &&
+            settings.value.personalLearningEnabled &&
+            converted.isNotBlank()
+        ) {
             SmartWordPredictor.learnFromCompletedInput(getApplication(), converted, activeId)
         }
         setPlaygroundTextWithCursor("$converted ", after)
@@ -1431,7 +1477,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         _playgroundPendingUndoText.value = ""
         val (before, after) = currentPlaygroundSplit()
         val converted = autoTransliteratePlaygroundTail(before)
-        if (settings.value.smartSuggestionsEnabled && converted.isNotBlank()) {
+        if (settings.value.smartSuggestionsEnabled &&
+            settings.value.personalLearningEnabled &&
+            converted.isNotBlank()
+        ) {
             SmartWordPredictor.learnFromCompletedInput(getApplication(), converted, settings.value.activeLanguageId)
         }
         setPlaygroundTextWithCursor("$converted\n", after)
@@ -1719,6 +1768,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setSmartSuggestionsEnabled(enabled: Boolean) {
         viewModelScope.launch { repository?.updateSmartSuggestionsEnabled(enabled) }
+    }
+
+    fun setPersonalLearningEnabled(enabled: Boolean) {
+        SmartWordPredictor.setPersonalLearningEnabled(enabled)
+        viewModelScope.launch { repository?.updatePersonalLearningEnabled(enabled) }
+    }
+
+    fun clearLearnedWords() {
+        viewModelScope.launch(Dispatchers.IO) {
+            SmartWordPredictor.clearLearnedWords(getApplication())
+        }
     }
 
     fun setEmojiSkinTone(tone: EmojiSkinTone) {

@@ -69,6 +69,7 @@ import com.example.R
 import com.example.auth.findActivity
 import com.example.emoji.EmojiUsageState
 import com.example.permissions.KeyboardPermissionHelper
+import com.example.permissions.MicrophonePermissionManager
 import com.example.engine.OnlineVoiceTypingController
 import com.example.model.EmojiSkinTone
 import com.example.model.ImeStatus
@@ -111,6 +112,8 @@ fun KeyboardSettingsPanel(
     onAutoCapitalizeChange: (Boolean) -> Unit,
     onDoubleSpacePeriodChange: (Boolean) -> Unit,
     onSmartSuggestionsChange: (Boolean) -> Unit,
+    onPersonalLearningChange: (Boolean) -> Unit = {},
+    onClearLearnedWords: () -> Unit = {},
     onShowNumberRowChange: (Boolean) -> Unit,
     onHeightPresetChange: (KeyboardHeightPreset) -> Unit,
     onSelectLanguageById: (String) -> Unit,
@@ -129,12 +132,11 @@ fun KeyboardSettingsPanel(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    var micGranted by remember {
-        mutableStateOf(KeyboardPermissionHelper.hasAudioPermission(context))
+    var micState by remember {
+        mutableStateOf(MicrophonePermissionManager.evaluateState(context, context.findActivity()))
     }
-    var micPermanentlyDenied by remember {
-        mutableStateOf(KeyboardPermissionHelper.isMicPermanentlyDenied(context))
-    }
+    val micGranted = micState == MicrophonePermissionManager.MicPermissionState.GRANTED
+    val micPermanentlyDenied = micState == MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
     var screenshotAccess by remember {
         mutableStateOf(KeyboardPermissionHelper.getScreenshotPermissionAccess(context))
     }
@@ -145,8 +147,7 @@ fun KeyboardSettingsPanel(
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                micGranted = KeyboardPermissionHelper.hasAudioPermission(context)
-                micPermanentlyDenied = KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+                micState = MicrophonePermissionManager.evaluateState(context, context.findActivity())
                 screenshotAccess = KeyboardPermissionHelper.getScreenshotPermissionAccess(context)
                 storagePermanentlyDenied = KeyboardPermissionHelper.isStoragePermanentlyDenied(context)
             }
@@ -159,10 +160,9 @@ fun KeyboardSettingsPanel(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         context.findActivity()?.let { act ->
-            KeyboardPermissionHelper.recordAudioPermissionResult(act, granted)
+            MicrophonePermissionManager.onPermissionResult(act, granted)
         }
-        micGranted = KeyboardPermissionHelper.hasAudioPermission(context)
-        micPermanentlyDenied = KeyboardPermissionHelper.isMicPermanentlyDenied(context)
+        micState = MicrophonePermissionManager.evaluateState(context, context.findActivity())
     }
 
     val storagePermissionLauncher = rememberLauncherForActivityResult(
@@ -178,6 +178,7 @@ fun KeyboardSettingsPanel(
     var resetCompletedBadge by remember { mutableStateOf(false) }
     var clearedEmojiBadge by remember { mutableStateOf(false) }
     var clearedClipBadge by remember { mutableStateOf(false) }
+    var clearedLearnedBadge by remember { mutableStateOf(false) }
 
     BackHandler(onBack = onClose)
 
@@ -437,6 +438,15 @@ fun KeyboardSettingsPanel(
                     testTag = "kb_set_suggestions"
                 )
                 SettingsToggleRow(
+                    label = "Personal Word Learning",
+                    checked = settings.personalLearningEnabled,
+                    onCheckedChange = {
+                        onFeedback(true)
+                        onPersonalLearningChange(it)
+                    },
+                    testTag = "kb_set_personal_learning"
+                )
+                SettingsToggleRow(
                     label = "Dedicated Number Row",
                     checked = settings.showNumberRow,
                     onCheckedChange = {
@@ -596,18 +606,25 @@ fun KeyboardSettingsPanel(
                     )
                 }
                 SettingsActionButton(
-                    label = when {
-                        micGranted -> "Microphone Permission: Granted ✓"
-                        micPermanentlyDenied -> "Microphone Denied — Open App Settings →"
-                        else -> "Grant Microphone Permission →"
+                    label = when (micState) {
+                        MicrophonePermissionManager.MicPermissionState.GRANTED ->
+                            "Microphone Permission: Granted ✓"
+                        MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                            "Microphone Denied — Open App Settings →"
+                        MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                            "One-Time Mic Expired — Allow Again →"
+                        MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT ->
+                            "Grant Microphone Permission →"
                     },
                     onClick = {
                         onFeedback(true)
-                        if (!micGranted) {
-                            if (micPermanentlyDenied) {
-                                KeyboardPermissionHelper.openAppSettings(context)
-                            } else {
-                                KeyboardPermissionHelper.markAudioPromptStarted(context)
+                        when (micState) {
+                            MicrophonePermissionManager.MicPermissionState.GRANTED -> Unit
+                            MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                                MicrophonePermissionManager.openAppSettings(context)
+                            MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME,
+                            MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT -> {
+                                MicrophonePermissionManager.onPromptStarted(context)
                                 micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                             }
                         }
@@ -657,6 +674,15 @@ fun KeyboardSettingsPanel(
                         clearedClipBadge = true
                     },
                     testTag = "kb_set_clear_clipboard"
+                )
+                SettingsActionButton(
+                    label = if (clearedLearnedBadge) "Learned Words Cleared ✓" else "Clear Learned Words",
+                    onClick = {
+                        onFeedback(true)
+                        onClearLearnedWords()
+                        clearedLearnedBadge = true
+                    },
+                    testTag = "kb_set_clear_learned"
                 )
             }
 
