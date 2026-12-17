@@ -117,19 +117,22 @@ import com.example.model.LocalAppStrings
 import com.example.model.appStringsFor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import com.example.engine.BanglaGuideScript
+import com.example.engine.BanglaVoiceGuideController
 import com.example.ui.components.DirectEntryGateScreen
+import com.example.ui.components.ExternalSettingsFlowType
 import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FinalLifetimeVipAutoBanner
 import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.LifetimeUnlockScreen
+import com.example.ui.components.MinimalCurvedArrowTourOverlay
 import com.example.ui.components.RakibNeonPermissionDialog
-import com.example.ui.components.SilentFeatureTourOverlay
 import com.example.ui.components.StartupSecurityGate
 import com.example.ui.components.StartupSetupStepper
 import com.example.ui.components.StudioEffectsCategory
-import com.example.ui.components.ZaraFeatureAreaId
-import com.example.ui.components.ZaraGuidePage
+import com.example.ui.components.ZaraOnboardingStage
+import com.example.ui.components.buildInteractiveTourSteps
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.screens.DeviceInfoScreen
 import com.example.ui.screens.EffectsScreen
@@ -252,6 +255,7 @@ private enum class StudioTab(
 class MainActivity : ComponentActivity() {
 
     private var windowFocusTick by mutableIntStateOf(0)
+    private var windowFocusLostTick by mutableIntStateOf(0)
     private var openUnlockTrigger by mutableIntStateOf(0)
     private var openSettingsTrigger by mutableIntStateOf(0)
     private var openThemeCustomizerTrigger by mutableIntStateOf(0)
@@ -305,6 +309,7 @@ class MainActivity : ComponentActivity() {
             ProRgbKeyboardTheme {
                 ProRgbKeyboardApp(
                     windowFocusTick = windowFocusTick,
+                    windowFocusLostTick = windowFocusLostTick,
                     openUnlockTrigger = openUnlockTrigger,
                     openSettingsTrigger = openSettingsTrigger,
                     openThemeCustomizerTrigger = openThemeCustomizerTrigger,
@@ -336,6 +341,8 @@ class MainActivity : ComponentActivity() {
         super.onWindowFocusChanged(hasFocus)
         if (hasFocus) {
             windowFocusTick++
+        } else {
+            windowFocusLostTick++
         }
     }
 
@@ -392,6 +399,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun ProRgbKeyboardApp(
     windowFocusTick: Int = 0,
+    windowFocusLostTick: Int = 0,
     openUnlockTrigger: Int = 0,
     openSettingsTrigger: Int = 0,
     openThemeCustomizerTrigger: Int = 0,
@@ -441,6 +449,7 @@ fun ProRgbKeyboardApp(
                     }
                 },
                 windowFocusTick = windowFocusTick,
+                windowFocusLostTick = windowFocusLostTick,
                 openUnlockTrigger = openUnlockTrigger,
                 openSettingsTrigger = openSettingsTrigger,
                 openThemeCustomizerTrigger = openThemeCustomizerTrigger,
@@ -464,6 +473,7 @@ private fun AuthenticatedStudioContent(
     onSignInWithGoogle: () -> Unit,
     onSignOut: () -> Unit,
     windowFocusTick: Int,
+    windowFocusLostTick: Int,
     openUnlockTrigger: Int,
     openSettingsTrigger: Int,
     openThemeCustomizerTrigger: Int,
@@ -516,14 +526,37 @@ private fun AuthenticatedStudioContent(
     val latestScreenshotClip by viewModel.latestScreenshotClip.collectAsStateWithLifecycle()
     val downloadedThemeIds by viewModel.downloadedThemeIds.collectAsStateWithLifecycle()
     val downloadingThemeIds by viewModel.downloadingThemeIds.collectAsStateWithLifecycle()
-    val showStartupStepper by viewModel.showStartupStepper.collectAsStateWithLifecycle()
-    val guideInitialPage by viewModel.guideInitialPage.collectAsStateWithLifecycle()
-    val isGuideReplayMode by viewModel.isGuideReplayMode.collectAsStateWithLifecycle()
-    val showFeatureTour by viewModel.showFeatureTour.collectAsStateWithLifecycle()
+    val onboardingStage by viewModel.onboardingStage.collectAsStateWithLifecycle()
+    val tourStepIndex by viewModel.tourStepIndex.collectAsStateWithLifecycle()
+    val showFeatureTour = onboardingStage == ZaraOnboardingStage.GUIDED_SETUP
     val showFinalVipBanner by viewModel.showFinalVipBanner.collectAsStateWithLifecycle()
     val startupRecoveryMessage by viewModel.startupRecoveryMessage.collectAsStateWithLifecycle()
     val featureTourCoordinates = remember { FeatureTourCoordinates() }
     var activeTourTarget by remember { mutableStateOf<FeatureTourTarget?>(null) }
+
+    val voiceController = remember(context) { BanglaVoiceGuideController(context) }
+    val voiceState by voiceController.state.collectAsStateWithLifecycle()
+    DisposableEffect(voiceController) {
+        onDispose { voiceController.release() }
+    }
+
+    var suppressAutoVoiceForStep by remember { mutableIntStateOf(-1) }
+    var sawFocusLossSinceExternalLaunch by remember { mutableStateOf(false) }
+    var wrongHintBannerText by remember { mutableStateOf<String?>(null) }
+    var wrongTapPulseTick by remember { mutableIntStateOf(0) }
+
+    LaunchedEffect(windowFocusLostTick) {
+        if (windowFocusLostTick > 0) {
+            sawFocusLossSinceExternalLaunch = true
+        }
+    }
+
+    LaunchedEffect(wrongTapPulseTick) {
+        if (wrongTapPulseTick > 0) {
+            kotlinx.coroutines.delay(2_600L)
+            wrongHintBannerText = null
+        }
+    }
 
     var currentTab by rememberSaveable { mutableStateOf(StudioTab.STUDIO) }
     var selectedEffectsCategory by rememberSaveable { mutableStateOf(StudioEffectsCategory.TOUCH_RESPONSES) }
@@ -558,9 +591,48 @@ private fun AuthenticatedStudioContent(
         { viewModel.preloadAdForActivity(context.findActivity()) }
     }
 
-    LaunchedEffect(showFeatureTour) {
-        if (showFeatureTour) {
-            currentTab = StudioTab.STUDIO
+    LaunchedEffect(onboardingStage, tourStepIndex, licenseState.isServerVerified) {
+        if (!licenseState.isServerVerified) return@LaunchedEffect
+        wrongHintBannerText = null
+        voiceController.resetWrongClickHistory()
+
+        when (onboardingStage) {
+            ZaraOnboardingStage.WELCOME -> {
+                suppressAutoVoiceForStep = -1
+                voiceController.stopSpeaking()
+            }
+            ZaraOnboardingStage.GUIDED_SETUP -> {
+                val steps = buildInteractiveTourSteps(imeStatus)
+                val safeIdx = tourStepIndex.coerceIn(0, steps.lastIndex)
+                val step = steps[safeIdx]
+                when (step.target) {
+                    FeatureTourTarget.ENABLE_KEYBOARD,
+                    FeatureTourTarget.SELECT_KEYBOARD -> {
+                        if (currentTab != StudioTab.STUDIO) {
+                            currentTab = StudioTab.STUDIO
+                        }
+                    }
+                    FeatureTourTarget.EFFECTS_THEMES_TAB -> {
+                        if (currentTab != StudioTab.EFFECTS) {
+                            currentTab = StudioTab.EFFECTS
+                        }
+                    }
+                    else -> Unit
+                }
+                if (suppressAutoVoiceForStep == safeIdx) {
+                    suppressAutoVoiceForStep = -1
+                } else {
+                    voiceController.speak(step.voiceScript, forceUnmute = false)
+                }
+            }
+            ZaraOnboardingStage.COMPLETION -> {
+                suppressAutoVoiceForStep = -1
+                voiceController.speak(BanglaGuideScript.COMPLETE, forceUnmute = false)
+            }
+            ZaraOnboardingStage.NONE -> {
+                suppressAutoVoiceForStep = -1
+                voiceController.stopSpeaking()
+            }
         }
     }
 
@@ -641,7 +713,8 @@ private fun AuthenticatedStudioContent(
     }
 
     BackHandler(enabled = showFeatureTour) {
-        viewModel.finishOrSkipFeatureTour()
+        voiceController.stopSpeaking()
+        viewModel.skipOrCloseFeatureTour()
     }
 
     BackHandler(enabled = showVipUnlockModal) {
@@ -652,28 +725,65 @@ private fun AuthenticatedStudioContent(
         currentTab = StudioTab.STUDIO
     }
 
-    // Re-check IME & license status immediately when system dialogs close
+    // Re-check IME & license status immediately when system dialogs (such as IME picker) close
     LaunchedEffect(windowFocusTick) {
         if (windowFocusTick > 0) {
             viewModel.refreshImeStatus()
             viewModel.refreshLicenseState()
+            val returnResolution = viewModel.consumeExternalSystemUiReturn(
+                isActivityResume = false,
+                windowHadLostFocus = sawFocusLossSinceExternalLaunch
+            )
+            if (returnResolution != null) {
+                sawFocusLossSinceExternalLaunch = false
+                suppressAutoVoiceForStep = returnResolution.nextStepIndex
+                if (licenseState.isServerVerified) {
+                    voiceController.speak(
+                        script = returnResolution.primaryScript,
+                        forceUnmute = false,
+                        followUp = returnResolution.followUpScript
+                    )
+                }
+            }
         }
     }
 
-    // Automatically re-check Android IME enabled & default status, license, languages, permissions, and clipboard on resume
+    // Automatically re-check Android IME status, license, languages, permissions, and onboarding resume return
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshImeStatus()
-                viewModel.syncDeviceInfoOnResume()
-                viewModel.refreshClipboard()
-                viewModel.refreshDownloadedLanguages()
-                if (com.example.permissions.MicrophonePermissionManager.hasPermission(context)) {
-                    showMicPermissionDialog = false
+            when (event) {
+                Lifecycle.Event.ON_PAUSE,
+                Lifecycle.Event.ON_STOP -> {
+                    voiceController.stopSpeaking()
                 }
-                if (com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)) {
-                    showScreenshotPermissionDialog = false
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.refreshImeStatus()
+                    viewModel.syncDeviceInfoOnResume()
+                    viewModel.refreshClipboard()
+                    viewModel.refreshDownloadedLanguages()
+                    if (com.example.permissions.MicrophonePermissionManager.hasPermission(context)) {
+                        showMicPermissionDialog = false
+                    }
+                    if (com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)) {
+                        showScreenshotPermissionDialog = false
+                    }
+                    val returnResolution = viewModel.consumeExternalSystemUiReturn(
+                        isActivityResume = true,
+                        windowHadLostFocus = sawFocusLossSinceExternalLaunch
+                    )
+                    if (returnResolution != null) {
+                        sawFocusLossSinceExternalLaunch = false
+                        suppressAutoVoiceForStep = returnResolution.nextStepIndex
+                        if (licenseState.isServerVerified) {
+                            voiceController.speak(
+                                script = returnResolution.primaryScript,
+                                forceUnmute = false,
+                                followUp = returnResolution.followUpScript
+                            )
+                        }
+                    }
                 }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -681,6 +791,9 @@ private fun AuthenticatedStudioContent(
     }
 
     val openImeSettings: () -> Unit = {
+        voiceController.stopSpeaking()
+        sawFocusLossSinceExternalLaunch = false
+        viewModel.notifyLaunchingExternalSystemUi(ExternalSettingsFlowType.IME_SETTINGS)
         runCatching {
             val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -690,8 +803,23 @@ private fun AuthenticatedStudioContent(
     }
 
     val showImePicker: () -> Unit = {
+        voiceController.stopSpeaking()
+        sawFocusLossSinceExternalLaunch = false
+        viewModel.notifyLaunchingExternalSystemUi(ExternalSettingsFlowType.IME_PICKER)
         com.example.data.FullAndFinalKeyboardEngine.openInputMethodPicker(context)
         viewModel.refreshImeStatus()
+    }
+
+    val handleTourTargetTap: (FeatureTourTarget) -> Unit = { target ->
+        val voicePair = viewModel.onTourTargetTapped(target)
+        if (voicePair != null) {
+            suppressAutoVoiceForStep = viewModel.tourStepIndex.value
+            voiceController.speak(
+                script = voicePair.first,
+                forceUnmute = false,
+                followUp = voicePair.second
+            )
+        }
     }
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
@@ -730,7 +858,10 @@ private fun AuthenticatedStudioContent(
                             val tabAccent = tab.accentColor()
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { currentTab = tab },
+                                onClick = {
+                                    handleTourTargetTap(tab.tourTarget())
+                                    currentTab = tab
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = if (selected) tab.selectedIcon else tab.unselectedIcon,
@@ -811,6 +942,7 @@ private fun AuthenticatedStudioContent(
                             isFeatureTourActive = showFeatureTour,
                             activeTourTarget = activeTourTarget,
                             featureTourCoordinates = featureTourCoordinates,
+                            onTourTargetTapped = handleTourTargetTap,
                             accountSummary = accountSummary,
                             isSigningInGoogle = isSigningInGoogle,
                             googleSignInError = googleSignInError,
@@ -832,7 +964,7 @@ private fun AuthenticatedStudioContent(
                             onGetItemClaimState = viewModel::getSectionItemClaimState,
                             onClaimAndApply = claimAndApply,
                             onPreloadRewardedAd = preloadRewardedAd,
-                            onOpenIntroFeatureGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
+                            onOpenIntroFeatureGuide = { viewModel.openFullOnboardingGuide() },
                             onStartInteractiveTour = viewModel::replayFeatureTour
                         )
                     }
@@ -914,7 +1046,10 @@ private fun AuthenticatedStudioContent(
                                                     Modifier
                                                 }
                                             )
-                                            .clickable { currentTab = tab }
+                                            .clickable {
+                                                handleTourTargetTap(tab.tourTarget())
+                                                currentTab = tab
+                                            }
                                             .onGloballyPositioned { coords ->
                                                 featureTourCoordinates.register(tab.tourTarget(), coords.boundsInRoot())
                                             }
@@ -1018,6 +1153,7 @@ private fun AuthenticatedStudioContent(
                             isFeatureTourActive = showFeatureTour,
                             activeTourTarget = activeTourTarget,
                             featureTourCoordinates = featureTourCoordinates,
+                            onTourTargetTapped = handleTourTargetTap,
                             accountSummary = accountSummary,
                             isSigningInGoogle = isSigningInGoogle,
                             googleSignInError = googleSignInError,
@@ -1039,7 +1175,7 @@ private fun AuthenticatedStudioContent(
                             onGetItemClaimState = viewModel::getSectionItemClaimState,
                             onClaimAndApply = claimAndApply,
                             onPreloadRewardedAd = preloadRewardedAd,
-                            onOpenIntroFeatureGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
+                            onOpenIntroFeatureGuide = { viewModel.openFullOnboardingGuide() },
                             onStartInteractiveTour = viewModel::replayFeatureTour
                         )
                     }
@@ -1053,70 +1189,79 @@ private fun AuthenticatedStudioContent(
                     onRetry = viewModel::retryServerVerification
                 )
             } else {
-                // Stage 1: Full Zara Keyboard Intro, Setup Guide, 8-Card Feature Guide & Completion
-                if (showStartupStepper) {
+                // Stage 1 & Stage 3: Full-Screen Welcome & Completion Screens
+                if (onboardingStage == ZaraOnboardingStage.WELCOME || onboardingStage == ZaraOnboardingStage.COMPLETION) {
                     StartupSetupStepper(
+                        stage = onboardingStage,
                         imeStatus = imeStatus,
-                        onOpenImeSettings = openImeSettings,
-                        onShowImePicker = showImePicker,
-                        onCompleteSetup = viewModel::completeStartupStepper,
-                        initialPage = guideInitialPage,
-                        isReplayMode = isGuideReplayMode,
-                        onStartInteractiveTour = viewModel::startInteractiveTourFromGuide,
-                        onOpenFeatureArea = { area ->
-                            viewModel.completeStartupStepper()
-                            when (area) {
-                                ZaraFeatureAreaId.KEYBOARD -> currentTab = StudioTab.STUDIO
-                                ZaraFeatureAreaId.THEMES -> {
-                                    selectedEffectsCategory = StudioEffectsCategory.THEMES
-                                    effectsCategoryJumpTrigger++
-                                    currentTab = StudioTab.EFFECTS
-                                }
-                                ZaraFeatureAreaId.PHOTOS -> {
-                                    selectedEffectsCategory = StudioEffectsCategory.PHOTOS
-                                    effectsCategoryJumpTrigger++
-                                    currentTab = StudioTab.EFFECTS
-                                }
-                                ZaraFeatureAreaId.LANGUAGE -> currentTab = StudioTab.LANGUAGES
-                                ZaraFeatureAreaId.EFFECTS -> {
-                                    selectedEffectsCategory = StudioEffectsCategory.TOUCH_RESPONSES
-                                    effectsCategoryJumpTrigger++
-                                    currentTab = StudioTab.EFFECTS
-                                }
-                                ZaraFeatureAreaId.FEEL -> currentTab = StudioTab.HARDWARE
-                                ZaraFeatureAreaId.SETTINGS -> currentTab = StudioTab.SETTINGS
-                                ZaraFeatureAreaId.DEVICE_INFO -> currentTab = StudioTab.DEVICE_INFO
+                        isVoiceSpeaking = voiceState.isSpeaking,
+                        onWelcomeNext = {
+                            currentTab = StudioTab.STUDIO
+                            suppressAutoVoiceForStep = 0
+                            viewModel.advanceFromWelcomeToGuidedSetup()
+                            voiceController.speak(
+                                script = BanglaGuideScript.WELCOME,
+                                forceUnmute = false,
+                                followUp = BanglaGuideScript.STEP_1
+                            )
+                        },
+                        onReplayVoice = {
+                            val script = if (onboardingStage == ZaraOnboardingStage.WELCOME) {
+                                BanglaGuideScript.WELCOME
+                            } else {
+                                BanglaGuideScript.COMPLETE
                             }
+                            voiceController.replay(script)
+                        },
+                        onStopVoice = {
+                            voiceController.stopSpeaking()
+                        },
+                        onDoneCompletion = {
+                            voiceController.stopSpeaking()
+                            viewModel.completeGuidedCompletionScreen()
+                        },
+                        onSkip = {
+                            voiceController.stopSpeaking()
+                            viewModel.skipOrCloseFeatureTour()
                         }
                     )
                 }
 
-                // Stage 2: Non-blocking Interactive Feature Tour across navigation & toolbar targets
-                if (!showStartupStepper && showFeatureTour && !showVipUnlockModal) {
-                    SilentFeatureTourOverlay(
+                // Stage 2: Interactive Circular-Spotlight & Curved-Arrow Guided Setup
+                if (onboardingStage == ZaraOnboardingStage.GUIDED_SETUP && !showVipUnlockModal) {
+                    val guideSteps = remember(imeStatus.isEnabled, imeStatus.isSelected) {
+                        buildInteractiveTourSteps(imeStatus)
+                    }
+                    val activeGuideStep = guideSteps[tourStepIndex.coerceIn(0, guideSteps.lastIndex)]
+                    MinimalCurvedArrowTourOverlay(
                         coordinates = featureTourCoordinates,
                         imeStatus = imeStatus,
+                        currentStepIndex = tourStepIndex,
+                        isVoiceSpeaking = voiceState.isSpeaking,
+                        wrongHintBannerText = wrongHintBannerText,
+                        wrongTapPulseTick = wrongTapPulseTick,
                         onActiveTargetChanged = { target ->
                             activeTourTarget = target
-                            when (target) {
-                                FeatureTourTarget.NAV_LANGUAGES -> currentTab = StudioTab.LANGUAGES
-                                FeatureTourTarget.NAV_EFFECTS -> currentTab = StudioTab.EFFECTS
-                                FeatureTourTarget.NAV_FEEL -> currentTab = StudioTab.HARDWARE
-                                FeatureTourTarget.NAV_SETTINGS -> currentTab = StudioTab.SETTINGS
-                                FeatureTourTarget.NAV_DEVICE_INFO -> currentTab = StudioTab.DEVICE_INFO
-                                FeatureTourTarget.NAV_STUDIO,
-                                FeatureTourTarget.ENABLE_KEYBOARD,
-                                FeatureTourTarget.SELECT_KEYBOARD,
-                                FeatureTourTarget.AI_HUB,
-                                FeatureTourTarget.VOICE_AND_GLOBE,
-                                FeatureTourTarget.TOUCH_SPARK_DECK,
-                                FeatureTourTarget.ADD_LANGUAGES,
-                                FeatureTourTarget.RGB_STICKER,
-                                FeatureTourTarget.FONTS_AND_CLIPBOARD -> currentTab = StudioTab.STUDIO
+                        },
+                        onWrongAreaTapped = {
+                            wrongTapPulseTick++
+                            val spokenScript = voiceController.speakWrongClickPrompt()
+                            if (spokenScript != null) {
+                                wrongHintBannerText = spokenScript.bengaliText
+                            } else if (wrongHintBannerText == null) {
+                                wrongHintBannerText = BanglaGuideScript.WRONG_CLICK_1.bengaliText
                             }
                         },
-                        onFinishOrSkip = { completedFullTour ->
-                            viewModel.finishOrSkipFeatureTour(completedFullTour)
+                        onReplayVoice = {
+                            wrongHintBannerText = null
+                            voiceController.replay(activeGuideStep.voiceScript)
+                        },
+                        onStopVoice = {
+                            voiceController.stopSpeaking()
+                        },
+                        onSkipOrClose = {
+                            voiceController.stopSpeaking()
+                            viewModel.skipOrCloseFeatureTour()
                         }
                     )
                 }
@@ -1481,6 +1626,7 @@ private fun TabContent(
     isFeatureTourActive: Boolean,
     activeTourTarget: FeatureTourTarget?,
     featureTourCoordinates: FeatureTourCoordinates,
+    onTourTargetTapped: (FeatureTourTarget) -> Unit = {},
     accountSummary: AuthAccountSummary?,
     isSigningInGoogle: Boolean,
     googleSignInError: String?,
@@ -1600,6 +1746,7 @@ private fun TabContent(
                 isFeatureTourActive = isFeatureTourActive,
                 activeTourTarget = activeTourTarget,
                 featureTourCoordinates = featureTourCoordinates,
+                onTourTargetTapped = onTourTargetTapped,
                 isEffectiveVip = isEffectiveVip,
                 appRules = appRules,
                 claimRefreshTick = claimRefreshTick,
@@ -1674,7 +1821,11 @@ private fun TabContent(
                 claimRefreshTick = claimRefreshTick,
                 onGetItemClaimState = onGetItemClaimState,
                 onClaimAndApply = onClaimAndApply,
-                onPreloadRewardedAd = onPreloadRewardedAd
+                onPreloadRewardedAd = onPreloadRewardedAd,
+                isFeatureTourActive = isFeatureTourActive,
+                activeTourTarget = activeTourTarget,
+                featureTourCoordinates = featureTourCoordinates,
+                onTourTargetTapped = onTourTargetTapped
             )
 
             StudioTab.HARDWARE -> HardwareScreen(
@@ -1727,8 +1878,8 @@ private fun TabContent(
                 onClearLearnedWords = viewModel::clearLearnedWords,
                 onShowKeyBordersChange = viewModel::setShowKeyBorders,
                 onOpenThemeCustomizer = onOpenThemeCustomizer,
-                onReplayFeatureGuide = viewModel::replayFeatureTour,
-                onOpenFullGuide = { viewModel.openInAppGuide(ZaraGuidePage.INTRO) },
+                onReplayFeatureGuide = onStartInteractiveTour,
+                onOpenFullGuide = onOpenIntroFeatureGuide,
                 onOpenUnlockScreen = onOpenUnlockScreen,
                 accountSummary = accountSummary,
                 isSigningInGoogle = isSigningInGoogle,

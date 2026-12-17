@@ -71,8 +71,15 @@ import com.example.model.RgbEffect
 import com.example.model.RgbPalette
 import com.example.model.SwitchSoundProfile
 import com.example.model.TouchTypingEffect
+import com.example.engine.BanglaGuideScript
 import com.example.security.StartupRecoveryTracker
-import com.example.ui.components.ZaraGuidePage
+import com.example.ui.components.ExternalReturnResolution
+import com.example.ui.components.ExternalSettingsFlowType
+import com.example.ui.components.FeatureTourTarget
+import com.example.ui.components.ZaraOnboardingStage
+import com.example.ui.components.buildInteractiveTourSteps
+import com.example.ui.components.resolveExternalSettingsReturn
+import com.example.ui.components.resolveTourTapOutcome
 import com.example.ui.theme.KeyboardThemeItem
 import com.google.firebase.auth.FirebaseAuth
 import kotlinx.coroutines.Dispatchers
@@ -348,16 +355,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val uiLanguagePrefs = runCatching {
         application.getSharedPreferences(PREFS_UI_LANGUAGE, Context.MODE_PRIVATE)
     }.getOrNull()
-    private var hasCompletedFeatureTour: Boolean =
-        runCatching { onboardingPrefs?.getBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, false) ?: false }.getOrDefault(false)
+    private val initialSetupCompleted: Boolean = runCatching {
+        (onboardingPrefs?.getBoolean(KEY_SETUP_COMPLETED, false) ?: false) ||
+            (onboardingPrefs?.getBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, false) ?: false)
+    }.getOrDefault(false)
 
-    private val _showStartupStepper = MutableStateFlow(
-        runCatching { !(onboardingPrefs?.getBoolean(KEY_SETUP_COMPLETED, false) ?: false) }.getOrDefault(true)
+    private val _onboardingStage = MutableStateFlow(
+        if (initialSetupCompleted) ZaraOnboardingStage.NONE else ZaraOnboardingStage.WELCOME
     )
-    val showStartupStepper: StateFlow<Boolean> = _showStartupStepper.asStateFlow()
-
-    private val _guideInitialPage = MutableStateFlow(ZaraGuidePage.INTRO)
-    val guideInitialPage: StateFlow<ZaraGuidePage> = _guideInitialPage.asStateFlow()
+    val onboardingStage: StateFlow<ZaraOnboardingStage> = _onboardingStage.asStateFlow()
 
     private val _isGuideReplayMode = MutableStateFlow(false)
     val isGuideReplayMode: StateFlow<Boolean> = _isGuideReplayMode.asStateFlow()
@@ -369,12 +375,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     )
     val appUiLanguage: StateFlow<AppUiLanguage> = _appUiLanguage.asStateFlow()
 
-    private val _showFeatureTour = MutableStateFlow(false)
-    val showFeatureTour: StateFlow<Boolean> = _showFeatureTour.asStateFlow()
+    private val _tourStepIndex = MutableStateFlow(0)
+    val tourStepIndex: StateFlow<Int> = _tourStepIndex.asStateFlow()
 
     private val _showFinalVipBanner = MutableStateFlow(false)
     val showFinalVipBanner: StateFlow<Boolean> = _showFinalVipBanner.asStateFlow()
 
+    private var pendingExternalFlow: ExternalSettingsFlowType = ExternalSettingsFlowType.NONE
+    private var externalFlowLaunchedAtMs: Long = 0L
     private var finalVipBannerJob: Job? = null
 
     private var hasInitializedImeStatus: Boolean = false
@@ -1035,74 +1043,130 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         )
         _imeStatus.value = updated
 
-        // 100% SILENT onboarding walkthrough (zero voice): launches once after startup stepper is done
-        if (!hasInitializedImeStatus) {
-            hasInitializedImeStatus = true
-            if (!_showStartupStepper.value) {
-                maybeLaunchSilentFeatureTour()
-            }
+        hasInitializedImeStatus = true
+    }
+
+    private fun markOnboardingPersistedCompleted() {
+        runCatching {
+            onboardingPrefs?.edit()
+                ?.putBoolean(KEY_SETUP_COMPLETED, true)
+                ?.putBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, true)
+                ?.apply()
         }
     }
 
-    fun completeStartupStepper() {
-        _showStartupStepper.value = false
-        _isGuideReplayMode.value = false
-        runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_SETUP_COMPLETED, true)?.apply() }
-        refreshImeStatus()
+    fun advanceFromWelcomeToGuidedSetup() {
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        _tourStepIndex.value = 0
+        _onboardingStage.value = ZaraOnboardingStage.GUIDED_SETUP
     }
 
-    fun startInteractiveTourFromGuide() {
-        _showStartupStepper.value = false
-        _isGuideReplayMode.value = false
-        runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_SETUP_COMPLETED, true)?.apply() }
-        refreshImeStatus()
+    fun openFullOnboardingGuide() {
         finalVipBannerJob?.cancel()
         _showFinalVipBanner.value = false
-        _showFeatureTour.value = true
-    }
-
-    fun openInAppGuide(startPage: ZaraGuidePage = ZaraGuidePage.INTRO) {
-        finalVipBannerJob?.cancel()
-        _showFinalVipBanner.value = false
-        _showFeatureTour.value = false
-        _guideInitialPage.value = startPage
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        _tourStepIndex.value = 0
         _isGuideReplayMode.value = true
-        _showStartupStepper.value = true
+        _onboardingStage.value = ZaraOnboardingStage.WELCOME
     }
 
-    private fun maybeLaunchSilentFeatureTour() {
-        if (!hasCompletedFeatureTour && !_showFeatureTour.value && !_showFinalVipBanner.value) {
-            _showFeatureTour.value = true
-        }
-    }
-
-    /**
-     * Called when the final step Finish button is tapped OR Skip Guide is tapped.
-     * Persists completion state and shows an optional brief welcome/VIP auto-banner cleanly.
-     */
-    fun finishOrSkipFeatureTour(completedFullTour: Boolean = false) {
-        _showFeatureTour.value = false
-        if (!hasCompletedFeatureTour) {
-            hasCompletedFeatureTour = true
-            runCatching { onboardingPrefs?.edit()?.putBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, true)?.apply() }
-        }
-        if (completedFullTour) {
-            finalVipBannerJob?.cancel()
-            _showFinalVipBanner.value = true
-            finalVipBannerJob = viewModelScope.launch {
-                delay(2_800L)
-                _showFinalVipBanner.value = false
-            }
-        }
-    }
-
-    /**
-     * Replays the interactive spotlight feature tour on demand.
-     */
     fun replayFeatureTour() {
         finalVipBannerJob?.cancel()
         _showFinalVipBanner.value = false
-        _showFeatureTour.value = true
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        _tourStepIndex.value = 0
+        _isGuideReplayMode.value = true
+        _onboardingStage.value = ZaraOnboardingStage.GUIDED_SETUP
+    }
+
+    fun notifyLaunchingExternalSystemUi(flowType: ExternalSettingsFlowType) {
+        if (_onboardingStage.value == ZaraOnboardingStage.GUIDED_SETUP) {
+            pendingExternalFlow = flowType
+            externalFlowLaunchedAtMs = System.currentTimeMillis()
+        }
+    }
+
+    fun consumeExternalSystemUiReturn(
+        isActivityResume: Boolean,
+        windowHadLostFocus: Boolean
+    ): ExternalReturnResolution? {
+        if (_onboardingStage.value != ZaraOnboardingStage.GUIDED_SETUP) {
+            pendingExternalFlow = ExternalSettingsFlowType.NONE
+            return null
+        }
+        val activeFlow = pendingExternalFlow
+        if (activeFlow == ExternalSettingsFlowType.NONE) return null
+
+        val elapsedMs = System.currentTimeMillis() - externalFlowLaunchedAtMs
+        val readyToResolve = when (activeFlow) {
+            ExternalSettingsFlowType.IME_SETTINGS -> isActivityResume
+            ExternalSettingsFlowType.IME_PICKER -> isActivityResume || windowHadLostFocus || elapsedMs >= 250L
+            ExternalSettingsFlowType.NONE -> false
+        }
+        if (!readyToResolve) return null
+
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        val resolution = resolveExternalSettingsReturn(
+            currentStepIndex = _tourStepIndex.value,
+            flowType = activeFlow,
+            imeStatus = _imeStatus.value
+        ) ?: return null
+        _tourStepIndex.value = resolution.nextStepIndex
+        return resolution
+    }
+
+    /**
+     * Handles real target activation during GUIDED_SETUP.
+     * Step 0 (ENABLE_KEYBOARD) and Step 1 (SELECT_KEYBOARD) await system UI return via
+     * `consumeExternalSystemUiReturn` rather than advancing blindly on button tap.
+     * Returns pair of (primary, optional followUp) voice script to play when advancing inline.
+     */
+    fun onTourTargetTapped(tappedTarget: FeatureTourTarget): Pair<BanglaGuideScript, BanglaGuideScript?>? {
+        if (_onboardingStage.value != ZaraOnboardingStage.GUIDED_SETUP) return null
+        val steps = buildInteractiveTourSteps(_imeStatus.value)
+        val safeIdx = _tourStepIndex.value.coerceIn(0, steps.lastIndex)
+        if (steps[safeIdx].target != tappedTarget) return null
+
+        // Steps 0 & 1 wait for external Android Settings / IME Picker return
+        if (tappedTarget == FeatureTourTarget.ENABLE_KEYBOARD ||
+            tappedTarget == FeatureTourTarget.SELECT_KEYBOARD
+        ) {
+            return null
+        }
+
+        val outcome = resolveTourTapOutcome(
+            steps = steps,
+            currentStepIndex = safeIdx,
+            tappedTarget = tappedTarget
+        ) ?: return null
+
+        return if (outcome.isCompleted) {
+            markOnboardingPersistedCompleted()
+            _tourStepIndex.value = 0
+            _isGuideReplayMode.value = false
+            _onboardingStage.value = ZaraOnboardingStage.COMPLETION
+            null
+        } else {
+            _tourStepIndex.value = outcome.nextStepIndex
+            val nextVoice = steps[outcome.nextStepIndex].voiceScript
+            BanglaGuideScript.CORRECT_TARGET to nextVoice
+        }
+    }
+
+    fun skipOrCloseFeatureTour() {
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        markOnboardingPersistedCompleted()
+        _tourStepIndex.value = 0
+        _isGuideReplayMode.value = false
+        _onboardingStage.value = ZaraOnboardingStage.NONE
+    }
+
+    fun completeGuidedCompletionScreen() {
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        markOnboardingPersistedCompleted()
+        _tourStepIndex.value = 0
+        _isGuideReplayMode.value = false
+        _onboardingStage.value = ZaraOnboardingStage.NONE
     }
 
     fun setAppUiLanguage(language: AppUiLanguage) {

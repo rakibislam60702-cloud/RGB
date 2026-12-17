@@ -3083,9 +3083,9 @@ enum class KeyboardHeightPreset(
     val displayName: String,
     val rowHeightDp: Int
 ) {
-    COMPACT("Compact", 42),
-    STANDARD("Standard", 48),
-    TALL("Tall", 54)
+    COMPACT("Compact", 40),
+    STANDARD("Standard", 45),
+    TALL("Tall", 50)
 }
 
 enum class KeyboardLanguage(

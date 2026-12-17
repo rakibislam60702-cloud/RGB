@@ -111,6 +111,11 @@ import com.example.ui.components.AdClaimableItemCard
 import com.example.ui.components.BackdropBrightnessEditorDialog
 import com.example.ui.components.BackdropEditTarget
 import com.example.ui.components.CustomizerTarget
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.example.ui.components.FeatureTourCoordinates
+import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FullMiniKeyboardPreview
 import com.example.ui.components.MiniKeyboardEffectPreview
 import com.example.ui.components.StudioEffectsCategory
@@ -266,6 +271,10 @@ fun EffectsScreen(
     },
     onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
     onPreloadRewardedAd: () -> Unit = {},
+    isFeatureTourActive: Boolean = false,
+    activeTourTarget: FeatureTourTarget? = null,
+    featureTourCoordinates: FeatureTourCoordinates? = null,
+    onTourTargetTapped: (FeatureTourTarget) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
@@ -345,9 +354,9 @@ fun EffectsScreen(
         }
     }
 
-    // Smoothly scroll to the top tabs + compact preview when triggered from Home
-    LaunchedEffect(categoryJumpTrigger) {
-        if (categoryJumpTrigger > 0) {
+    // Smoothly scroll to the top tabs + compact preview when triggered from Home or Guided Tour
+    LaunchedEffect(categoryJumpTrigger, isFeatureTourActive, activeTourTarget) {
+        if (categoryJumpTrigger > 0 || (isFeatureTourActive && activeTourTarget == FeatureTourTarget.EFFECTS_THEMES_TAB)) {
             listState.animateScrollToItem(0)
         }
     }
@@ -472,7 +481,20 @@ fun EffectsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .heightIn(min = 38.dp)
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 42.dp)
+                                .then(
+                                    if (idx == 1) {
+                                        Modifier.onGloballyPositioned { coords ->
+                                            featureTourCoordinates?.register(
+                                                FeatureTourTarget.EFFECTS_THEMES_TAB,
+                                                coords.boundsInRoot()
+                                            )
+                                        }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                                 .shadow(
                                     elevation = if (isActiveTab) 10.dp else 4.dp,
                                     shape = pillShape,
@@ -499,6 +521,9 @@ fun EffectsScreen(
                                     pillShape
                                 )
                                 .clickable {
+                                    if (idx == 1) {
+                                        onTourTargetTapped(FeatureTourTarget.EFFECTS_THEMES_TAB)
+                                    }
                                     onSelectCategory(unifiedEngineCategories[idx])
                                 }
                                 .padding(horizontal = 4.dp, vertical = 7.dp)

@@ -350,8 +350,8 @@ class NeonVoiceCapsuleOverlayView @JvmOverloads constructor(
         val capsuleRight = startRight + (targetRight - startRight) * p
         val capsuleW = (capsuleRight - capsuleLeft).coerceAtLeast(36f * density)
 
-        val startH = 38f * density
-        val targetH = (54f * density).coerceAtMost(totalH)
+        val startH = (32f * density).coerceAtMost(totalH)
+        val targetH = (44f * density).coerceAtMost(totalH)
         val capsuleH = startH + (targetH - startH) * p
         val capsuleTop = (totalH - capsuleH) * 0.5f
         val capsuleBottom = capsuleTop + capsuleH

@@ -21,6 +21,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,6 +59,8 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -221,6 +224,7 @@ import com.example.ui.components.BackdropEditTarget
 import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FinalSmartClipboardAndScreenshotPopup
+import com.example.keyboard.ResponsiveKeyboardMetrics
 import com.example.keyboard.SpacebarPrecisionCursorEngine
 import com.example.ui.components.ComposeCursorTextLayout
 import com.example.ui.components.SpacebarZoomLoupeCard
@@ -340,6 +344,7 @@ private enum class HomeTopSection(
     SETUP("Setup & Guide", "2-Step Setup & Tips", "home_top_tab_setup")
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun StudioScreen(
     settings: KeyboardSettings,
@@ -429,6 +434,7 @@ fun StudioScreen(
     isFeatureTourActive: Boolean = false,
     activeTourTarget: FeatureTourTarget? = null,
     featureTourCoordinates: FeatureTourCoordinates? = null,
+    onTourTargetTapped: (FeatureTourTarget) -> Unit = {},
     isEffectiveVip: Boolean = false,
     appRules: FirebaseAppRules = FirebaseAppRules(),
     claimRefreshTick: Int = 0,
@@ -451,6 +457,7 @@ fun StudioScreen(
     val resolvedBanglishUnlocked = isBanglishUnlocked || resolvedVip || licenseState.isBanglishUnlocked
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
+    val aiHubBringIntoViewRequester = remember { BringIntoViewRequester() }
     var selectedHomeSectionName by rememberSaveable { mutableStateOf(HomeTopSection.KEYBOARD.name) }
     val selectedHomeSection = remember(selectedHomeSectionName) {
         HomeTopSection.entries.firstOrNull { it.name == selectedHomeSectionName } ?: HomeTopSection.KEYBOARD
@@ -525,24 +532,28 @@ fun StudioScreen(
         previewSticker = null
     }
 
-    LaunchedEffect(isFeatureTourActive, activeTourTarget) {
-        if (isFeatureTourActive) {
-            activeOverlay = StudioOverlayMode.NONE
-            when (activeTourTarget) {
-                FeatureTourTarget.ENABLE_KEYBOARD,
-                FeatureTourTarget.SELECT_KEYBOARD -> {
+    LaunchedEffect(isFeatureTourActive, activeTourTarget, selectedHomeSection) {
+        if (!isFeatureTourActive) return@LaunchedEffect
+        when (activeTourTarget) {
+            FeatureTourTarget.ENABLE_KEYBOARD,
+            FeatureTourTarget.SELECT_KEYBOARD -> {
+                if (selectedHomeSection != HomeTopSection.SETUP) {
                     selectedHomeSectionName = HomeTopSection.SETUP.name
-                    scrollState.animateScrollTo(0)
-                }
-                FeatureTourTarget.ADD_LANGUAGES -> {
-                    selectedHomeSectionName = HomeTopSection.KEYBOARD.name
-                    scrollState.animateScrollTo(0)
-                }
-                else -> {
-                    selectedHomeSectionName = HomeTopSection.KEYBOARD.name
-                    scrollState.animateScrollTo(scrollState.maxValue)
                 }
             }
+            FeatureTourTarget.HOME_SETUP_TAB,
+            FeatureTourTarget.HOME_KEYBOARD_TAB,
+            FeatureTourTarget.HOME_PHOTOS_THEMES,
+            FeatureTourTarget.ADD_LANGUAGES -> {
+                scrollState.animateScrollTo(0)
+            }
+            FeatureTourTarget.AI_HUB -> {
+                if (selectedHomeSection == HomeTopSection.KEYBOARD) {
+                    kotlinx.coroutines.delay(180L)
+                    runCatching { aiHubBringIntoViewRequester.bringIntoView() }
+                }
+            }
+            else -> Unit
         }
     }
 
@@ -895,6 +906,8 @@ fun StudioScreen(
             HomeTopSelectorBar(
                 selectedSection = selectedHomeSection,
                 imeReady = imeStatus.isEnabled && imeStatus.isSelected,
+                featureTourCoordinates = featureTourCoordinates,
+                onTourTargetTapped = onTourTargetTapped,
                 onSelectSection = { nextSection ->
                     selectedHomeSectionName = nextSection.name
                 }
@@ -1082,15 +1095,32 @@ fun StudioScreen(
                         Spacer(modifier = Modifier.height(10.dp))
 
         // Embedded Gboard-Layout Live Keyboard Deck with Touch Spark RGB, Custom Photo BG & Dynamic JSON Layouts
-        val isFiveRowLayout = settings.activeLanguageId == "bn" ||
-            settings.activeLanguageId == "hi" ||
-            settings.activeLanguageId == LanguageCatalog.BANGLISH_ID
-        val extraRowHeight = if (isFiveRowLayout) 26.dp else 0.dp
-        val deckHeightDp = when (settings.heightPreset) {
-            KeyboardHeightPreset.COMPACT -> 212.dp + extraRowHeight
-            KeyboardHeightPreset.STANDARD -> 232.dp + extraRowHeight
-            KeyboardHeightPreset.TALL -> 260.dp + extraRowHeight
+        val isFiveRowLayout = !isNumberPadOpen && (
+            settings.activeLanguageId == "bn" ||
+                settings.activeLanguageId == "hi" ||
+                settings.activeLanguageId == LanguageCatalog.BANGLISH_ID
+            )
+        val dm = context.resources.displayMetrics
+        val screenDensity = dm.density.coerceAtLeast(1f)
+        val screenWidthDp = dm.widthPixels / screenDensity
+        val screenHeightDp = dm.heightPixels / screenDensity
+        val playgroundMetrics = remember(
+            screenWidthDp,
+            screenHeightDp,
+            isFiveRowLayout,
+            isNumberPadOpen,
+            settings.heightPreset
+        ) {
+            ResponsiveKeyboardMetrics.calculate(
+                screenWidthDp = screenWidthDp,
+                screenHeightDp = screenHeightDp,
+                rowCount = if (isFiveRowLayout) 5 else 4,
+                heightPreset = settings.heightPreset,
+                isNumberPad = isNumberPadOpen
+            )
         }
+        val deckHeightDp = playgroundMetrics.deckHeightDp.dp
+        val aiHubHeightDp = playgroundMetrics.aiHubHeightDp.dp
 
         val visualState = resolveKeyboardVisualState(
             hasLifetimeVip = resolvedVip && (isEffectiveVip || licenseState.isRgbThemesUnlocked),
@@ -1141,9 +1171,12 @@ fun StudioScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
-                                    .padding(horizontal = 4.dp, vertical = 2.dp)
-                                    .clip(RoundedCornerShape(14.dp))
+                                    .height(playgroundMetrics.toolbarHeightDp.dp)
+                                    .padding(
+                                        horizontal = 4.dp,
+                                        vertical = playgroundMetrics.toolbarInnerMarginVerticalDp.dp
+                                    )
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(Color(0xFF05070D)),
                                 contentAlignment = Alignment.CenterStart
                             ) {
@@ -1152,7 +1185,7 @@ fun StudioScreen(
                                     .fillMaxWidth()
                                     .horizontalScroll(toolbarScroll)
                                     .widthIn(min = toolbarMinContentWidth)
-                                    .padding(horizontal = 6.dp, vertical = 3.dp),
+                                    .padding(horizontal = 6.dp, vertical = 1.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
@@ -1390,6 +1423,7 @@ fun StudioScreen(
                             val aiHubCd = stringResource(R.string.cd_ai_hub)
                             Box(
                                 modifier = Modifier
+                                    .bringIntoViewRequester(aiHubBringIntoViewRequester)
                                     .onGloballyPositioned { coords ->
                                         featureTourCoordinates?.register(FeatureTourTarget.AI_HUB, coords.boundsInRoot())
                                     }
@@ -1413,6 +1447,7 @@ fun StudioScreen(
                                     .semantics { contentDescription = aiHubCd }
                                     .clickable {
                                         onKeyFeedback(true)
+                                        onTourTargetTapped(FeatureTourTarget.AI_HUB)
                                         if (!isAiUnlocked) {
                                             onPreloadRewardedAd()
                                             onClaimAndApply(
@@ -1609,9 +1644,10 @@ fun StudioScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .height(playgroundMetrics.suggestionBarHeightDp.dp)
                             .zIndex(2f)
                             .background(Color(0xFF17181C))
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                            .padding(horizontal = 8.dp, vertical = 2.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
@@ -1639,7 +1675,7 @@ fun StudioScreen(
                                             showAllClearPopup = false
                                             onPlaygroundUndoDeletedLine()
                                         }
-                                        .padding(horizontal = 12.dp, vertical = 5.dp)
+                                        .padding(horizontal = 11.dp, vertical = 3.dp)
                                         .testTag("studio_chip_line_undo"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1723,7 +1759,7 @@ fun StudioScreen(
                                                 }
                                             }
                                         }
-                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
                                         .testTag("studio_chip_bangla_to_banglish"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1756,7 +1792,7 @@ fun StudioScreen(
                                             onKeyFeedback(false)
                                             onPlaygroundCommit("$emoji ")
                                         }
-                                        .padding(horizontal = 9.dp, vertical = 4.dp)
+                                        .padding(horizontal = 9.dp, vertical = 2.dp)
                                         .testTag("studio_emoji_hint_$emoji"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1796,7 +1832,7 @@ fun StudioScreen(
                                             onKeyFeedback(false)
                                             onPlaygroundApplySuggestion(suggestion, prediction.currentTokenLength)
                                         }
-                                        .padding(horizontal = 11.dp, vertical = 5.dp)
+                                        .padding(horizontal = 10.dp, vertical = 3.dp)
                                         .testTag("studio_suggestion_$suggestion"),
                                     contentAlignment = Alignment.Center
                                 ) {
@@ -1872,7 +1908,7 @@ fun StudioScreen(
 
                     StudioOverlayMode.AI_HUB -> {
                         StudioAiHubPanel(
-                            height = deckHeightDp,
+                            height = aiHubHeightDp,
                             activeLanguageId = settings.activeLanguageId,
                             onInsertText = { text ->
                                 onKeyFeedback(false)
@@ -2398,7 +2434,10 @@ fun StudioScreen(
                             onShowImePicker = onShowImePicker,
                             onOpenIntroFeatureGuide = onOpenIntroFeatureGuide,
                             onStartInteractiveTour = onStartInteractiveTour,
-                            featureTourCoordinates = featureTourCoordinates
+                            isFeatureTourActive = isFeatureTourActive,
+                            activeTourTarget = activeTourTarget,
+                            featureTourCoordinates = featureTourCoordinates,
+                            onTourTargetTapped = onTourTargetTapped
                         )
                     }
                 }
@@ -3238,6 +3277,8 @@ private fun HeroStatusCard(
 private fun HomeTopSelectorBar(
     selectedSection: HomeTopSection,
     imeReady: Boolean,
+    featureTourCoordinates: FeatureTourCoordinates?,
+    onTourTargetTapped: (FeatureTourTarget) -> Unit,
     onSelectSection: (HomeTopSection) -> Unit
 ) {
     Column(
@@ -3253,8 +3294,15 @@ private fun HomeTopSelectorBar(
                 icon = Icons.Filled.Keyboard,
                 accentColor = TrueReferencePalette.TileIconKeyboardCyan,
                 selected = selectedSection == HomeTopSection.KEYBOARD,
-                onClick = { onSelectSection(HomeTopSection.KEYBOARD) },
-                modifier = Modifier.weight(1f)
+                onClick = {
+                    onTourTargetTapped(FeatureTourTarget.HOME_KEYBOARD_TAB)
+                    onSelectSection(HomeTopSection.KEYBOARD)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        featureTourCoordinates?.register(FeatureTourTarget.HOME_KEYBOARD_TAB, coords.boundsInRoot())
+                    }
             )
             HomeTopSelectorTile(
                 section = HomeTopSection.THEMES_RGB,
@@ -3274,16 +3322,30 @@ private fun HomeTopSelectorBar(
                 icon = Icons.Filled.Collections,
                 accentColor = TrueReferencePalette.TileIconPhotosAmber,
                 selected = selectedSection == HomeTopSection.STYLES,
-                onClick = { onSelectSection(HomeTopSection.STYLES) },
-                modifier = Modifier.weight(1f)
+                onClick = {
+                    onTourTargetTapped(FeatureTourTarget.HOME_PHOTOS_THEMES)
+                    onSelectSection(HomeTopSection.STYLES)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        featureTourCoordinates?.register(FeatureTourTarget.HOME_PHOTOS_THEMES, coords.boundsInRoot())
+                    }
             )
             HomeTopSelectorTile(
                 section = HomeTopSection.SETUP,
                 icon = if (imeReady) Icons.Filled.CheckCircle else Icons.Filled.Settings,
                 accentColor = TrueReferencePalette.TileIconSetupBlue,
                 selected = selectedSection == HomeTopSection.SETUP,
-                onClick = { onSelectSection(HomeTopSection.SETUP) },
-                modifier = Modifier.weight(1f)
+                onClick = {
+                    onTourTargetTapped(FeatureTourTarget.HOME_SETUP_TAB)
+                    onSelectSection(HomeTopSection.SETUP)
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .onGloballyPositioned { coords ->
+                        featureTourCoordinates?.register(FeatureTourTarget.HOME_SETUP_TAB, coords.boundsInRoot())
+                    }
             )
         }
     }
@@ -3855,6 +3917,7 @@ private fun HomeUnifiedRgbThemesTouchSection(
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HomeSetupAndGuideSection(
     imeStatus: ImeStatus,
@@ -3862,9 +3925,29 @@ private fun HomeSetupAndGuideSection(
     onShowImePicker: () -> Unit,
     onOpenIntroFeatureGuide: () -> Unit = {},
     onStartInteractiveTour: () -> Unit = {},
-    featureTourCoordinates: FeatureTourCoordinates? = null
+    isFeatureTourActive: Boolean = false,
+    activeTourTarget: FeatureTourTarget? = null,
+    featureTourCoordinates: FeatureTourCoordinates? = null,
+    onTourTargetTapped: (FeatureTourTarget) -> Unit = {}
 ) {
     val strings = LocalAppStrings.current
+    val enableCardRequester = remember { BringIntoViewRequester() }
+    val selectCardRequester = remember { BringIntoViewRequester() }
+
+    LaunchedEffect(isFeatureTourActive, activeTourTarget) {
+        if (!isFeatureTourActive) return@LaunchedEffect
+        when (activeTourTarget) {
+            FeatureTourTarget.ENABLE_KEYBOARD -> {
+                kotlinx.coroutines.delay(140L)
+                runCatching { enableCardRequester.bringIntoView() }
+            }
+            FeatureTourTarget.SELECT_KEYBOARD -> {
+                kotlinx.coroutines.delay(140L)
+                runCatching { selectCardRequester.bringIntoView() }
+            }
+            else -> Unit
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -3882,11 +3965,16 @@ private fun HomeSetupAndGuideSection(
             completeContainer = PillIceBlueBg,
             idleAccent = PillIceBlueText,
             icon = Icons.Filled.Settings,
-            onClick = onOpenImeSettings,
+            onClick = {
+                onTourTargetTapped(FeatureTourTarget.ENABLE_KEYBOARD)
+                onOpenImeSettings()
+            },
             testTag = "btn_enable_ime",
-            modifier = Modifier.onGloballyPositioned { coords ->
-                featureTourCoordinates?.register(FeatureTourTarget.ENABLE_KEYBOARD, coords.boundsInRoot())
-            }
+            modifier = Modifier
+                .bringIntoViewRequester(enableCardRequester)
+                .onGloballyPositioned { coords ->
+                    featureTourCoordinates?.register(FeatureTourTarget.ENABLE_KEYBOARD, coords.boundsInRoot())
+                }
         )
 
         MinimalistStepCard(
@@ -3898,16 +3986,21 @@ private fun HomeSetupAndGuideSection(
             completeContainer = PillIceBlueBg,
             idleAccent = PillMutedGoldText,
             icon = Icons.Filled.SwapHoriz,
-            onClick = onShowImePicker,
+            onClick = {
+                onTourTargetTapped(FeatureTourTarget.SELECT_KEYBOARD)
+                onShowImePicker()
+            },
             testTag = "btn_select_ime",
-            modifier = Modifier.onGloballyPositioned { coords ->
-                featureTourCoordinates?.register(FeatureTourTarget.SELECT_KEYBOARD, coords.boundsInRoot())
-            }
+            modifier = Modifier
+                .bringIntoViewRequester(selectCardRequester)
+                .onGloballyPositioned { coords ->
+                    featureTourCoordinates?.register(FeatureTourTarget.SELECT_KEYBOARD, coords.boundsInRoot())
+                }
         )
 
         MinimalistStepCard(
             title = "Zara Keyboard Intro & Feature Guide",
-            subtitle = "৮টি ফিচার কার্ড, সহজ সেটআপ নির্দেশিকা ও সম্পূর্ণ গাইড দেখুন",
+            subtitle = "ওয়েলকাম স্ক্রিন, বাংলা ভয়েস সেটআপ ও সম্পূর্ণ গাইড আবার দেখুন",
             isComplete = false,
             completeBadgeText = "",
             completeColor = PillIceBlueText,

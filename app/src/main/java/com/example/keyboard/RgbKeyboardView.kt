@@ -243,8 +243,8 @@ fun RgbKeyboardView(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                    .padding(horizontal = 4.dp, vertical = 3.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 val totalRows = rows.size.coerceAtLeast(1)
                 rows.forEachIndexed { rowIdx, rowKeys ->
@@ -336,7 +336,7 @@ private fun KeyboardQuickToolbar(
         modifier = Modifier
             .fillMaxWidth()
             .background(ObsidianSurface.copy(alpha = 0.92f))
-            .padding(horizontal = 8.dp, vertical = 5.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "AI Keyboard"
+rootProject.name = "Zara Keyboard"
 
 include(":app")

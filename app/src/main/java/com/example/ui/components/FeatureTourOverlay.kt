@@ -16,87 +16,97 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
+import com.example.engine.BanglaGuideScript
 import com.example.model.ImeStatus
 import com.example.ui.theme.GlassDialogSurface
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.NeonAmber
 import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonCyanContainer
 import com.example.ui.theme.NeonEmerald
 import com.example.ui.theme.NeonMagenta
-import com.example.ui.theme.NeonMagentaContainer
 import com.example.ui.theme.NeonViolet
 import com.example.ui.theme.NotoSansBengaliFamily
-import com.example.ui.theme.PlusJakartaSansFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 
 enum class FeatureTourTarget {
-    ENABLE_KEYBOARD,
-    SELECT_KEYBOARD,
-    ADD_LANGUAGES,
+    HOME_SETUP_TAB,
+    HOME_KEYBOARD_TAB,
     AI_HUB,
-    RGB_STICKER,
-    FONTS_AND_CLIPBOARD,
-    VOICE_AND_GLOBE,
-    TOUCH_SPARK_DECK,
-    NAV_STUDIO,
+    HOME_PHOTOS_THEMES,
     NAV_LANGUAGES,
     NAV_EFFECTS,
     NAV_FEEL,
     NAV_SETTINGS,
-    NAV_DEVICE_INFO
+    NAV_DEVICE_INFO,
+    NAV_STUDIO,
+    ENABLE_KEYBOARD,
+    SELECT_KEYBOARD,
+    EFFECTS_THEMES_TAB,
+    ADD_LANGUAGES,
+    RGB_STICKER,
+    FONTS_AND_CLIPBOARD,
+    VOICE_AND_GLOBE,
+    TOUCH_SPARK_DECK
 }
 
 class FeatureTourCoordinates {
@@ -147,510 +157,654 @@ class FeatureTourCoordinates {
 @Immutable
 data class TourStepSpec(
     val target: FeatureTourTarget,
-    val title: String,
-    val bengaliDesc: String,
-    val englishDesc: String,
-    val accentColor: Color
+    val stepNumber: Int,
+    val totalSteps: Int,
+    val englishTitle: String,
+    val bengaliInstruction: String,
+    val voiceScript: BanglaGuideScript
 )
 
-private val NeonTourGreen = Color(0xFF00FF88)
-private val NeonTourRed = Color(0xFFFF2E63)
+@Immutable
+data class TourTapOutcome(
+    val nextStepIndex: Int,
+    val isCompleted: Boolean
+)
 
-internal fun buildInteractiveTourSteps(imeStatus: ImeStatus): List<TourStepSpec> {
-    val list = mutableListOf<TourStepSpec>()
-    if (!imeStatus.isEnabled) {
-        list += TourStepSpec(
+@Immutable
+data class SpotlightGeometry(
+    val holeRect: Rect,
+    val circleCenter: Offset,
+    val circleRadius: Float
+)
+
+internal fun buildInteractiveTourSteps(@Suppress("UNUSED_PARAMETER") imeStatus: ImeStatus): List<TourStepSpec> {
+    val total = 4
+    return listOf(
+        TourStepSpec(
             target = FeatureTourTarget.ENABLE_KEYBOARD,
-            title = "1. Enable Zara Keyboard",
-            bengaliDesc = "এখান থেকে Android সেটিংসে গিয়ে Zara Keyboard অন করুন।",
-            englishDesc = "Turn on Zara Keyboard inside Android Language & Input settings.",
-            accentColor = NeonTourGreen
-        )
-    }
-    if (!imeStatus.isSelected) {
-        list += TourStepSpec(
+            stepNumber = 1,
+            totalSteps = total,
+            englishTitle = "Enable Zara Keyboard",
+            bengaliInstruction = "এবার তোমার Zara Keyboard-টাকে চালু করে নাও। আমি দেখিয়ে দিচ্ছি কীভাবে করতে হবে!",
+            voiceScript = BanglaGuideScript.STEP_1
+        ),
+        TourStepSpec(
             target = FeatureTourTarget.SELECT_KEYBOARD,
-            title = "2. Select Active Keyboard",
-            bengaliDesc = "তালিকা থেকে সক্রিয় কীবোর্ড হিসেবে Zara Keyboard বেছে নিন।",
-            englishDesc = "Switch your default input method to Zara Keyboard.",
-            accentColor = NeonCyan
+            stepNumber = 2,
+            totalSteps = total,
+            englishTitle = "Activate Zara Keyboard",
+            bengaliInstruction = "দারুণ! এবার Zara Keyboard-টা Active করে দাও। তাহলেই আমরা এগিয়ে যেতে পারব!",
+            voiceScript = BanglaGuideScript.STEP_2
+        ),
+        TourStepSpec(
+            target = FeatureTourTarget.NAV_EFFECTS,
+            stepNumber = 3,
+            totalSteps = total,
+            englishTitle = "Effects",
+            bengaliInstruction = "এবার Effects-এ একটু দেখে নাও। বেশ মজার কিছু জিনিস আছে!",
+            voiceScript = BanglaGuideScript.TOUR_EFFECTS
+        ),
+        TourStepSpec(
+            target = FeatureTourTarget.EFFECTS_THEMES_TAB,
+            stepNumber = 4,
+            totalSteps = total,
+            englishTitle = "Themes",
+            bengaliInstruction = "আর এবার Themes! নিজের পছন্দমতো সাজিয়ে নাও!",
+            voiceScript = BanglaGuideScript.TOUR_THEMES
         )
-    }
-    list += TourStepSpec(
-        target = FeatureTourTarget.AI_HUB,
-        title = "Feather Poetry & Quotes",
-        bengaliDesc = "পালক আইকনে ট্যাপ করলে বাংলা ছড়া, কবিতা ও স্ট্যাটাস প্যানেল খুলবে (অটো পেস্ট হবে না)।",
-        englishDesc = "Tap the Feather button to open Poetry & Quotes and press Insert on any card you want.",
-        accentColor = NeonMagenta
     )
-    list += TourStepSpec(
-        target = FeatureTourTarget.VOICE_AND_GLOBE,
-        title = "Voice Typing & 🌐 Switch",
-        bengaliDesc = "🎙️ দিয়ে মুখে বলুন এবং 🌐 বাটনে EN, বাংলা ও বাংলিশ বদলান।",
-        englishDesc = "Dictate effortlessly with Voice Mic or swap typing languages with the globe button.",
-        accentColor = NeonTourGreen
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.TOUCH_SPARK_DECK,
-        title = "Live RGB Keyboard Deck",
-        bengaliDesc = "নিচের লাইভ কীবোর্ডে প্রতিটি ট্যাপেই আপনার নির্বাচিত RGB ও সাউন্ড প্রিভিউ দেখতে পাবেন।",
-        englishDesc = "Test your active RGB effects, themes, and key sound profile right inside Studio.",
-        accentColor = NeonCyan
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.NAV_LANGUAGES,
-        title = "Language Packs",
-        bengaliDesc = "English, বাংলা ও Banglish ডিকশনারি এবং অফলাইন প্যাক এখান থেকে ম্যানেজ করুন।",
-        englishDesc = "Switch typing languages or download additional offline dictionaries.",
-        accentColor = NeonViolet
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.NAV_EFFECTS,
-        title = "Effects, Themes & Photos",
-        bengaliDesc = "এখানে Touch FX, RGB অ্যানিমেশন, থিম, HD ব্যানার ও নিজের ছবি সেট করতে পারবেন।",
-        englishDesc = "Customize Touch FX, RGB waves, designer themes, banners, and gallery photos.",
-        accentColor = NeonMagenta
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.NAV_FEEL,
-        title = "Feel • Sound & Haptics",
-        bengaliDesc = "মেকানিক্যাল সুইচ সাউন্ড, ভাইব্রেশন ও কীবোর্ডের উচ্চতা (Compact/Standard/Tall) ঠিক করুন।",
-        englishDesc = "Adjust switch sound profiles, haptic strength, number row, and keyboard height.",
-        accentColor = NeonAmber
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.NAV_SETTINGS,
-        title = "Settings & Replay Guide",
-        bengaliDesc = "অ্যাপের ভাষা (বাংলা/English/हिन्दी), স্মার্ট সাজেশন, কী-বর্ডার এবং গাইড অপশন পাবেন এখানে।",
-        englishDesc = "Manage app language, auto-suggestions, cloud sync, and reopen the guide anytime.",
-        accentColor = NeonEmerald
-    )
-    list += TourStepSpec(
-        target = FeatureTourTarget.NAV_DEVICE_INFO,
-        title = "Device Info & VIP ID",
-        bengaliDesc = "আপনার ডিভাইস স্পেক্স, RK Device ID ও VIP লাইসেন্স স্ট্যাটাস এখানে নিরাপদে থাকে।",
-        englishDesc = "View your hardware info, RK Device ID, cloud sync health, and VIP activation status.",
-        accentColor = NeonCyan
-    )
-    return list
 }
 
-private fun toBengaliStepBadge(current: Int, total: Int): String {
-    val map = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
-    fun conv(n: Int) = n.toString().map { if (it in '0'..'9') map[it - '0'] else it }.joinToString("")
-    return "${conv(current)}/${conv(total)}"
+internal fun resolveTourTapOutcome(
+    steps: List<TourStepSpec>,
+    currentStepIndex: Int,
+    tappedTarget: FeatureTourTarget
+): TourTapOutcome? {
+    if (steps.isEmpty()) return null
+    val safeIndex = currentStepIndex.coerceIn(0, steps.lastIndex)
+    if (steps[safeIndex].target != tappedTarget) return null
+    return if (safeIndex < steps.lastIndex) {
+        TourTapOutcome(nextStepIndex = safeIndex + 1, isCompleted = false)
+    } else {
+        TourTapOutcome(nextStepIndex = 0, isCompleted = true)
+    }
+}
+
+internal fun computeSpotlightGeometry(
+    targetRect: Rect,
+    screenWidth: Float,
+    screenHeight: Float,
+    paddingPx: Float,
+    minRadiusPx: Float,
+    maxRadiusPx: Float
+): SpotlightGeometry {
+    val safeW = screenWidth.coerceAtLeast(1f)
+    val safeH = screenHeight.coerceAtLeast(1f)
+    val clampedLeft = targetRect.left.coerceIn(0f, safeW)
+    val clampedTop = targetRect.top.coerceIn(0f, safeH)
+    val clampedRight = targetRect.right.coerceIn(clampedLeft, safeW)
+    val clampedBottom = targetRect.bottom.coerceIn(clampedTop, safeH)
+    val hole = Rect(clampedLeft, clampedTop, clampedRight, clampedBottom)
+
+    val isWideCard = hole.width > hole.height * 2.2f
+    val rawRadius = if (isWideCard) {
+        hole.height * 0.5f + paddingPx
+    } else {
+        maxOf(hole.width, hole.height) * 0.5f + paddingPx
+    }
+    val radius = rawRadius.coerceIn(minRadiusPx, maxRadiusPx.coerceAtLeast(minRadiusPx))
+    return SpotlightGeometry(
+        holeRect = hole,
+        circleCenter = hole.center,
+        circleRadius = radius
+    )
+}
+
+internal fun computeOverlayBlockerRects(
+    screenWidth: Float,
+    screenHeight: Float,
+    holeRect: Rect
+): List<Rect> {
+    val safeW = screenWidth.coerceAtLeast(0f)
+    val safeH = screenHeight.coerceAtLeast(0f)
+    val left = holeRect.left.coerceIn(0f, safeW)
+    val top = holeRect.top.coerceIn(0f, safeH)
+    val right = holeRect.right.coerceIn(left, safeW)
+    val bottom = holeRect.bottom.coerceIn(top, safeH)
+
+    val blockers = mutableListOf<Rect>()
+    if (top > 1f) {
+        blockers.add(Rect(0f, 0f, safeW, top))
+    }
+    if (safeH - bottom > 1f) {
+        blockers.add(Rect(0f, bottom, safeW, safeH))
+    }
+    if (left > 1f && bottom - top > 1f) {
+        blockers.add(Rect(0f, top, left, bottom))
+    }
+    if (safeW - right > 1f && bottom - top > 1f) {
+        blockers.add(Rect(right, top, safeW, bottom))
+    }
+    return blockers
+}
+
+internal fun isPointInsideTargetHole(point: Offset, holeRect: Rect): Boolean {
+    return point.x in holeRect.left..holeRect.right && point.y in holeRect.top..holeRect.bottom
 }
 
 /**
- * Interactive non-blocking spotlight walkthrough.
- * - Never blocks normal app navigation (background touches pass cleanly to the app UI).
- * - Smoothly animates spotlight ring & bouncing arrow between real UI & navigation targets.
- * - Provides explicit Back, Next/Finish, and Skip Guide controls.
+ * Interactive Circular-Spotlight + Animated Curved-Arrow Guided Setup Overlay:
+ * - Dimmed scrim with EvenOdd circular spotlight cutout over ONLY the active real UI control.
+ * - Taps inside the spotlighted target pass straight through to the genuine underlying Compose view.
+ * - Taps outside the spotlight target (excluding top-right SKIP and card Stop/Replay buttons) are
+ *   intercepted cleanly, never advance or trigger wrong UI controls, and invoke `onWrongAreaTapped`.
  */
 @Composable
-fun SilentFeatureTourOverlay(
+fun MinimalCurvedArrowTourOverlay(
     coordinates: FeatureTourCoordinates,
     imeStatus: ImeStatus,
+    currentStepIndex: Int,
+    isVoiceSpeaking: Boolean,
+    wrongHintBannerText: String?,
+    wrongTapPulseTick: Int,
     onActiveTargetChanged: (FeatureTourTarget) -> Unit,
-    onFinishOrSkip: (completedFullTour: Boolean) -> Unit,
+    onWrongAreaTapped: () -> Unit,
+    onReplayVoice: () -> Unit,
+    onStopVoice: () -> Unit,
+    onSkipOrClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val steps = remember(imeStatus.isEnabled, imeStatus.isSelected) {
         buildInteractiveTourSteps(imeStatus)
     }
-    var currentStepIndex by remember { mutableIntStateOf(0) }
     val safeIndex = currentStepIndex.coerceIn(0, steps.lastIndex)
     val step = steps[safeIndex]
-    val isFirstStep = safeIndex == 0
-    val isLastStep = safeIndex == steps.lastIndex
     val density = LocalDensity.current
+    var overlayOriginInRoot by remember { mutableStateOf(Offset.Zero) }
+    var showWrongBorderPulse by remember { mutableStateOf(false) }
 
-    LaunchedEffect(step.target) {
+    LaunchedEffect(safeIndex, step.target) {
         onActiveTargetChanged(step.target)
     }
 
-    val bounceTransition = rememberInfiniteTransition(label = "tour_arrow_bounce")
-    val bounceOffsetDp by bounceTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 10f,
+    LaunchedEffect(wrongTapPulseTick) {
+        if (wrongTapPulseTick > 0) {
+            showWrongBorderPulse = true
+            delay(900L)
+            showWrongBorderPulse = false
+        }
+    }
+
+    val floatTransition = rememberInfiniteTransition(label = "curved_arrow_float")
+    val floatDp by floatTransition.animateFloat(
+        initialValue = -3f,
+        targetValue = 5f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 540, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1000, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "arrow_bounce_y"
+        label = "arrow_float_offset"
     )
-    val ringPulseAlpha by bounceTransition.animateFloat(
-        initialValue = 0.58f,
-        targetValue = 1.0f,
+    val glowAlpha by floatTransition.animateFloat(
+        initialValue = 0.50f,
+        targetValue = 0.96f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
-        label = "spotlight_ring_alpha"
+        label = "arrow_glow_alpha"
     )
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .testTag("silent_feature_tour_overlay")
+            .onGloballyPositioned { coords ->
+                overlayOriginInRoot = coords.positionInRoot()
+            }
+            .testTag("minimal_curved_arrow_tour_overlay")
     ) {
-        val screenWidthPx = with(density) { maxWidth.toPx() }
-        val screenHeightPx = with(density) { maxHeight.toPx() }
-        val padPx = with(density) { 6.dp.toPx() }
-        val cornerPx = with(density) { 14.dp.toPx() }
-
-        val rawRect = coordinates.rects[step.target]
-        val targetRect = if (rawRect != null && rawRect.width > 4f && rawRect.height > 4f) {
+        val screenW = with(density) { maxWidth.toPx() }
+        val screenH = with(density) { maxHeight.toPx() }
+        val rawRectInRoot = coordinates.rects[step.target]
+        val localMeasuredRect = rawRectInRoot?.let {
             Rect(
-                left = (rawRect.left - padPx).coerceIn(4f, screenWidthPx - 48f),
-                top = (rawRect.top - padPx).coerceIn(4f, screenHeightPx - 48f),
-                right = (rawRect.right + padPx).coerceIn(52f, screenWidthPx - 4f),
-                bottom = (rawRect.bottom + padPx).coerceIn(52f, screenHeightPx - 4f)
+                left = it.left - overlayOriginInRoot.x,
+                top = it.top - overlayOriginInRoot.y,
+                right = it.right - overlayOriginInRoot.x,
+                bottom = it.bottom - overlayOriginInRoot.y
             )
+        }
+
+        val targetRect = if (localMeasuredRect != null && localMeasuredRect.width > 2f && localMeasuredRect.height > 2f) {
+            localMeasuredRect
         } else {
-            val fallbackW = screenWidthPx * 0.72f
-            val fallbackH = with(density) { 58.dp.toPx() }
-            val left = (screenWidthPx - fallbackW) / 2f
-            val top = when {
-                step.target.name.startsWith("NAV_") -> screenHeightPx - with(density) { 96.dp.toPx() }
-                step.target == FeatureTourTarget.ENABLE_KEYBOARD ||
-                    step.target == FeatureTourTarget.SELECT_KEYBOARD -> screenHeightPx * 0.30f
-                else -> screenHeightPx * 0.56f
+            val fallbackW = screenW * 0.52f
+            val fallbackH = with(density) { 56.dp.toPx() }
+            val left = (screenW - fallbackW) / 2f
+            val top = when (step.target) {
+                FeatureTourTarget.NAV_EFFECTS -> screenH - with(density) { 78.dp.toPx() }
+                FeatureTourTarget.EFFECTS_THEMES_TAB -> screenH * 0.24f
+                else -> screenH * 0.42f
             }
             Rect(left, top, left + fallbackW, top + fallbackH)
         }
 
-        // Smooth spotlight interpolation between targets
-        val animLeft by animateFloatAsState(targetRect.left, tween(280), label = "spot_l")
-        val animTop by animateFloatAsState(targetRect.top, tween(280), label = "spot_t")
-        val animRight by animateFloatAsState(targetRect.right, tween(280), label = "spot_r")
-        val animBottom by animateFloatAsState(targetRect.bottom, tween(280), label = "spot_b")
-        val spotlightRect = Rect(animLeft, animTop, animRight, animBottom)
+        val animTargetCenterX by animateFloatAsState(
+            targetValue = targetRect.center.x,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "target_cx"
+        )
+        val animTargetTop by animateFloatAsState(
+            targetValue = targetRect.top,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "target_top"
+        )
+        val animTargetBottom by animateFloatAsState(
+            targetValue = targetRect.bottom,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "target_bottom"
+        )
+        val animTargetWidth by animateFloatAsState(
+            targetValue = targetRect.width,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "target_w"
+        )
+        val animTargetHeight by animateFloatAsState(
+            targetValue = targetRect.height,
+            animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            label = "target_h"
+        )
 
-        // Visual-only vignette spotlight (no pointerInput blocker so navigation remains interactive)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-        ) {
-            drawRect(color = Color.Black.copy(alpha = 0.60f))
+        val liveRect = Rect(
+            left = animTargetCenterX - animTargetWidth / 2f,
+            top = animTargetTop,
+            right = animTargetCenterX + animTargetWidth / 2f,
+            bottom = animTargetBottom.coerceAtLeast(animTargetTop + animTargetHeight)
+        )
 
-            val rectTopLeft = Offset(spotlightRect.left, spotlightRect.top)
-            val rectSize = Size(spotlightRect.width.coerceAtLeast(16f), spotlightRect.height.coerceAtLeast(16f))
+        val spotlight = computeSpotlightGeometry(
+            targetRect = liveRect,
+            screenWidth = screenW,
+            screenHeight = screenH,
+            paddingPx = with(density) { 10.dp.toPx() },
+            minRadiusPx = with(density) { 38.dp.toPx() },
+            maxRadiusPx = with(density) { 64.dp.toPx() }
+        )
 
-            drawRoundRect(
-                color = Color.Transparent,
-                topLeft = rectTopLeft,
-                size = rectSize,
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-                blendMode = BlendMode.Clear
+        // 1. Visual Layer: Dimmed scrim with circular spotlight hole & glowing pulse halo
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val circleOval = Rect(
+                left = spotlight.circleCenter.x - spotlight.circleRadius,
+                top = spotlight.circleCenter.y - spotlight.circleRadius,
+                right = spotlight.circleCenter.x + spotlight.circleRadius,
+                bottom = spotlight.circleCenter.y + spotlight.circleRadius
+            )
+            val scrimPath = Path().apply {
+                fillType = PathFillType.EvenOdd
+                addRect(Rect(0f, 0f, size.width, size.height))
+                addOval(circleOval)
+            }
+            drawPath(
+                path = scrimPath,
+                color = Color(0xBD04010A)
             )
 
-            drawRoundRect(
-                color = step.accentColor.copy(alpha = 0.36f * ringPulseAlpha),
-                topLeft = Offset(rectTopLeft.x - 4f, rectTopLeft.y - 4f),
-                size = Size(rectSize.width + 8f, rectSize.height + 8f),
-                cornerRadius = CornerRadius(cornerPx + 4f, cornerPx + 4f),
-                style = Stroke(width = 8f)
-            )
+            val ringBrush = if (showWrongBorderPulse) {
+                Brush.linearGradient(listOf(NeonAmber, NeonMagenta, NeonCyan))
+            } else {
+                Brush.linearGradient(listOf(NeonCyan, Color(0xFF4F46E5), NeonViolet))
+            }
 
-            drawRoundRect(
-                color = step.accentColor.copy(alpha = ringPulseAlpha),
-                topLeft = rectTopLeft,
-                size = rectSize,
-                cornerRadius = CornerRadius(cornerPx, cornerPx),
-                style = Stroke(width = 3.5f)
+            drawCircle(
+                color = (if (showWrongBorderPulse) NeonAmber else NeonViolet).copy(alpha = 0.24f * glowAlpha),
+                radius = spotlight.circleRadius + 8.dp.toPx(),
+                center = spotlight.circleCenter,
+                style = Stroke(width = 5.dp.toPx())
+            )
+            drawCircle(
+                brush = ringBrush,
+                radius = spotlight.circleRadius,
+                center = spotlight.circleCenter,
+                alpha = glowAlpha,
+                style = Stroke(width = 2.6.dp.toPx())
             )
         }
 
-        // Position bouncing arrow near the highlighted element
-        val placeAbove = spotlightRect.top > with(density) { 215.dp.toPx() }
-        val arrowSizeDp = 38.dp
-        val arrowSizePx = with(density) { arrowSizeDp.toPx() }
-        val bouncePx = with(density) { bounceOffsetDp.dp.toPx() }
-        val gapPx = with(density) { 4.dp.toPx() }
+        // 2. Touch Blocker Layer: Blocks every tap outside spotlight hole & invokes wrong-click feedback
+        val blockerRects = computeOverlayBlockerRects(
+            screenWidth = screenW,
+            screenHeight = screenH,
+            holeRect = targetRect
+        )
+        blockerRects.forEachIndexed { idx, rect ->
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(rect.left.roundToInt(), rect.top.roundToInt()) }
+                    .size(
+                        width = with(density) { rect.width.toDp() },
+                        height = with(density) { rect.height.toDp() }
+                    )
+                    .pointerInput(step.target, idx) {
+                        detectTapGestures {
+                            onWrongAreaTapped()
+                        }
+                    }
+                    .testTag("tour_blocker_$idx")
+            )
+        }
 
-        val arrowLeftPx = (spotlightRect.center.x - arrowSizePx / 2f)
-            .coerceIn(with(density) { 12.dp.toPx() }, screenWidthPx - arrowSizePx - with(density) { 12.dp.toPx() })
-        val arrowTopPx = if (placeAbove) {
-            (spotlightRect.top - arrowSizePx - gapPx - bouncePx).coerceAtLeast(with(density) { 64.dp.toPx() })
+        // 3. Animated Curved Pointer Arrow pointing directly at the spotlighted target
+        val placeAboveTarget = liveRect.center.y > screenH * 0.48f
+        val arrowSizeDp = 50.dp
+        val arrowPx = with(density) { arrowSizeDp.toPx() }
+        val floatPx = with(density) { floatDp.dp.toPx() }
+        val marginPx = with(density) { 12.dp.toPx() }
+
+        val pointFromRight = liveRect.center.x < screenW * 0.68f
+        val arrowX = if (pointFromRight) {
+            (liveRect.center.x + with(density) { 10.dp.toPx() } + floatPx * 0.6f)
+                .coerceIn(marginPx, (screenW - arrowPx - marginPx).coerceAtLeast(marginPx))
         } else {
-            (spotlightRect.bottom + gapPx + bouncePx).coerceAtMost(screenHeightPx - arrowSizePx - with(density) { 120.dp.toPx() })
+            (liveRect.center.x - arrowPx - with(density) { 10.dp.toPx() } - floatPx * 0.6f)
+                .coerceIn(marginPx, (screenW - arrowPx - marginPx).coerceAtLeast(marginPx))
+        }
+
+        val spotlightTopEdge = spotlight.circleCenter.y - spotlight.circleRadius
+        val spotlightBottomEdge = spotlight.circleCenter.y + spotlight.circleRadius
+        val topSafeForSkipPx = with(density) { 78.dp.toPx() }
+
+        val arrowY = if (placeAboveTarget) {
+            (spotlightTopEdge - arrowPx + with(density) { 4.dp.toPx() } - floatPx)
+                .coerceAtLeast(topSafeForSkipPx)
+        } else {
+            (spotlightBottomEdge - with(density) { 4.dp.toPx() } + floatPx)
+                .coerceAtMost((screenH - arrowPx - with(density) { 96.dp.toPx() }).coerceAtLeast(topSafeForSkipPx))
+        }
+
+        val rotationAngle = when {
+            placeAboveTarget && pointFromRight -> -18f
+            placeAboveTarget && !pointFromRight -> -105f
+            !placeAboveTarget && pointFromRight -> 70f
+            else -> 155f
         }
 
         Box(
             modifier = Modifier
-                .offset { IntOffset(arrowLeftPx.roundToInt(), arrowTopPx.roundToInt()) }
+                .offset { IntOffset(arrowX.roundToInt(), arrowY.roundToInt()) }
                 .size(arrowSizeDp)
-                .testTag("feature_tour_bouncing_arrow")
+                .graphicsLayer { rotationZ = rotationAngle }
+                .testTag("guide_curved_arrow")
         ) {
-            NeonBouncingArrowCanvas(
-                color = step.accentColor,
-                pointingDown = placeAbove,
+            CurvedGuideArrowCanvas(
+                glowAlpha = glowAlpha,
                 modifier = Modifier.fillMaxSize()
             )
         }
 
-        // Floating Guide Callout Card with Back / Next (Finish) / Skip Guide buttons
-        val cardMaxW = minOf(maxWidth - 28.dp, 360.dp)
-        val cardWidthPx = with(density) { cardMaxW.toPx() }
-        val cardLeftPx = (spotlightRect.center.x - cardWidthPx / 2f)
-            .coerceIn(
-                with(density) { 14.dp.toPx() },
-                (screenWidthPx - cardWidthPx - with(density) { 14.dp.toPx() }).coerceAtLeast(14f)
-            )
-        val estimatedCardHeightPx = with(density) { 168.dp.toPx() }
-        val safeTopPx = with(density) { 68.dp.toPx() }
-        val safeBottomMaxPx = (screenHeightPx - estimatedCardHeightPx - with(density) { 14.dp.toPx() })
-            .coerceAtLeast(safeTopPx)
-        val cardTopPx = if (placeAbove) {
-            (arrowTopPx - estimatedCardHeightPx - with(density) { 8.dp.toPx() }).coerceIn(safeTopPx, safeBottomMaxPx)
+        // 4. Compact Instruction Card (positioned away from target and top-right SKIP button)
+        val bubbleMaxW = minOf(maxWidth - 28.dp, 340.dp)
+        val bubbleW = with(density) { bubbleMaxW.toPx() }
+        val estimatedCardH = with(density) { 116.dp.toPx() }
+        val bottomSafePx = with(density) { 24.dp.toPx() }
+        val bubbleX = ((screenW - bubbleW) / 2f).coerceAtLeast(marginPx)
+
+        val desiredBubbleY = if (placeAboveTarget) {
+            (arrowY - estimatedCardH - with(density) { 10.dp.toPx() })
         } else {
-            (arrowTopPx + arrowSizePx + with(density) { 8.dp.toPx() }).coerceIn(safeTopPx, safeBottomMaxPx)
+            (arrowY + arrowPx + with(density) { 10.dp.toPx() })
         }
+        val maxAllowedBubbleY = (screenH - estimatedCardH - bottomSafePx).coerceAtLeast(topSafeForSkipPx)
+        val bubbleY = desiredBubbleY.coerceIn(topSafeForSkipPx, maxAllowedBubbleY)
 
         Column(
             modifier = Modifier
-                .offset { IntOffset(cardLeftPx.roundToInt(), cardTopPx.roundToInt()) }
-                .width(cardMaxW)
-                .clip(RoundedCornerShape(18.dp))
-                .background(GlassDialogSurface.copy(alpha = 0.97f))
-                .border(
-                    width = 1.5.dp,
-                    brush = Brush.horizontalGradient(
-                        listOf(step.accentColor, NeonViolet, NeonMagenta)
-                    ),
-                    shape = RoundedCornerShape(18.dp)
+                .offset { IntOffset(bubbleX.roundToInt(), bubbleY.roundToInt()) }
+                .widthIn(min = 240.dp, max = bubbleMaxW)
+                .shadow(
+                    elevation = 16.dp,
+                    shape = RoundedCornerShape(20.dp),
+                    ambientColor = NeonViolet.copy(alpha = 0.45f),
+                    spotColor = NeonCyan.copy(alpha = 0.45f)
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp)
-                .testTag("feature_tour_label_card"),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xF5140928),
+                            Color(0xF5080514)
+                        )
+                    )
+                )
+                .border(
+                    width = 1.4.dp,
+                    brush = if (showWrongBorderPulse) {
+                        Brush.horizontalGradient(listOf(NeonAmber, NeonMagenta, NeonCyan))
+                    } else {
+                        Brush.horizontalGradient(listOf(NeonCyan, Color(0xFF4F46E5), NeonViolet))
+                    },
+                    shape = RoundedCornerShape(20.dp)
+                )
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .padding(horizontal = 14.dp, vertical = 11.dp)
+                .testTag("guide_instruction_pill"),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = step.title,
-                    fontFamily = PlusJakartaSansFamily,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = step.accentColor,
-                    modifier = Modifier.weight(1f)
-                )
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(step.accentColor.copy(alpha = 0.16f))
-                        .border(1.dp, step.accentColor.copy(alpha = 0.5f), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 9.dp, vertical = 2.dp)
+                        .background(NeonViolet.copy(alpha = 0.24f))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.55f), RoundedCornerShape(999.dp))
+                        .padding(horizontal = 9.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "${safeIndex + 1}/${steps.size} • ${toBengaliStepBadge(safeIndex + 1, steps.size)}",
+                        text = "STEP ${step.stepNumber} OF ${step.totalSteps}",
                         fontFamily = JetBrainsMonoFamily,
                         fontSize = 10.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = step.accentColor
+                        fontWeight = FontWeight.ExtraBold,
+                        color = NeonCyan,
+                        modifier = Modifier.testTag("tour_step_progress_label")
                     )
                 }
-            }
 
-            Text(
-                text = step.bengaliDesc,
-                fontFamily = NotoSansBengaliFamily,
-                fontSize = 12.sp,
-                lineHeight = 17.sp,
-                color = TextPrimary
-            )
+                Text(
+                    text = step.englishTitle,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = TextSecondary,
+                    modifier = Modifier.weight(1f)
+                )
 
-            Text(
-                text = step.englishDesc,
-                fontFamily = PlusJakartaSansFamily,
-                fontSize = 11.sp,
-                lineHeight = 15.5.sp,
-                color = TextSecondary
-            )
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+                // Voice Replay control
                 Box(
                     modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF131936))
-                        .border(
-                            width = 1.dp,
-                            color = if (isFirstStep) NeonMagenta.copy(alpha = 0.65f) else NeonCyan.copy(alpha = 0.45f),
-                            shape = RoundedCornerShape(12.dp)
-                        )
-                        .clickable {
-                            if (isFirstStep) {
-                                onFinishOrSkip(false)
-                            } else {
-                                currentStepIndex = (safeIndex - 1).coerceAtLeast(0)
-                            }
-                        }
-                        .padding(horizontal = 12.dp),
+                        .minimumInteractiveComponentSize()
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1238))
+                        .border(1.dp, NeonCyan.copy(alpha = 0.55f), CircleShape)
+                        .clickable(onClick = onReplayVoice)
+                        .semantics { contentDescription = "Replay voice guidance" }
+                        .testTag("tour_voice_replay_btn"),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (isFirstStep) "Skip Guide" else "← Back",
-                        fontFamily = PlusJakartaSansFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (isFirstStep) NeonMagenta else TextPrimary,
-                        maxLines = 1,
-                        softWrap = false
+                    Icon(
+                        imageVector = if (isVoiceSpeaking) Icons.Filled.VolumeUp else Icons.Filled.Refresh,
+                        contentDescription = "Replay voice",
+                        tint = NeonCyan,
+                        modifier = Modifier.size(16.dp)
                     )
                 }
 
-                if (!isFirstStep) {
+                // Voice Stop control
+                if (isVoiceSpeaking) {
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF131936))
-                            .border(1.dp, NeonMagenta.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                            .clickable { onFinishOrSkip(false) }
-                            .padding(horizontal = 10.dp)
-                            .testTag("feature_tour_skip_inline_btn"),
+                            .minimumInteractiveComponentSize()
+                            .size(34.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFF281034))
+                            .border(1.dp, NeonMagenta.copy(alpha = 0.65f), CircleShape)
+                            .clickable(onClick = onStopVoice)
+                            .semantics { contentDescription = "Stop voice guidance" }
+                            .testTag("tour_voice_stop_btn"),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = "Skip",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = NeonMagenta,
-                            maxLines = 1
+                        Icon(
+                            imageVector = Icons.Filled.Stop,
+                            contentDescription = "Stop voice",
+                            tint = NeonMagenta,
+                            modifier = Modifier.size(16.dp)
                         )
                     }
                 }
-
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                listOf(NeonCyan, NeonViolet)
-                            )
-                        )
-                        .clickable {
-                            if (isLastStep) {
-                                onFinishOrSkip(true)
-                            } else {
-                                currentStepIndex = safeIndex + 1
-                            }
-                        }
-                        .padding(horizontal = 12.dp)
-                        .testTag("feature_tour_next_btn"),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        text = if (isLastStep) "Finish ✓" else "Next →",
-                        fontFamily = PlusJakartaSansFamily,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = Color(0xFF050914),
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
             }
+
+            Text(
+                text = wrongHintBannerText ?: step.bengaliInstruction,
+                fontFamily = NotoSansBengaliFamily,
+                fontSize = 13.5.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = if (wrongHintBannerText != null) NeonAmber else TextPrimary,
+                modifier = Modifier.testTag("tour_instruction_text")
+            )
         }
 
-        // Fixed Top-Right "Skip Guide ✕" Pill Button
-        Box(
+        // 5. Top-Right SKIP Button (always unobstructed, respects Android status bar & cutouts)
+        OnboardingTopRightSkipButton(
+            onSkip = onSkipOrClose,
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(top = 12.dp, end = 14.dp)
-                .heightIn(min = 48.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(GlassDialogSurface.copy(alpha = 0.96f))
-                .border(
-                    width = 1.25.dp,
-                    brush = Brush.horizontalGradient(listOf(NeonMagenta, NeonCyan)),
-                    shape = RoundedCornerShape(999.dp)
-                )
-                .clickable { onFinishOrSkip(false) }
-                .padding(horizontal = 16.dp, vertical = 10.dp)
-                .testTag("feature_tour_skip_btn"),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = "Skip Guide ✕",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = TextPrimary,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
+                .padding(top = 8.dp, end = 12.dp)
+        )
     }
 }
 
 @Composable
-private fun NeonBouncingArrowCanvas(
-    color: Color,
-    pointingDown: Boolean,
+internal fun OnboardingTopRightSkipButton(
+    onSkip: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .minimumInteractiveComponentSize()
+            .shadow(
+                elevation = 8.dp,
+                shape = RoundedCornerShape(999.dp),
+                ambientColor = NeonViolet.copy(alpha = 0.35f),
+                spotColor = NeonCyan.copy(alpha = 0.35f)
+            )
+            .clip(RoundedCornerShape(999.dp))
+            .background(Color(0xB80E0720))
+            .border(
+                width = 1.dp,
+                brush = Brush.horizontalGradient(
+                    listOf(NeonViolet.copy(alpha = 0.65f), NeonCyan.copy(alpha = 0.55f))
+                ),
+                shape = RoundedCornerShape(999.dp)
+            )
+            .clickable(onClick = onSkip)
+            .padding(horizontal = 14.dp, vertical = 7.dp)
+            .semantics { contentDescription = "Skip onboarding guide" }
+            .testTag("onboarding_skip_btn"),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = "SKIP",
+            fontFamily = JetBrainsMonoFamily,
+            fontSize = 11.5.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp,
+            color = Color(0xFFE9E4FF)
+        )
+    }
+}
+
+@Composable
+private fun CurvedGuideArrowCanvas(
+    glowAlpha: Float,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
-        val cx = size.width / 2f
-        val topY = size.height * 0.14f
-        val bottomY = size.height * 0.88f
-        val headWingX = size.width * 0.28f
-        val headHeight = size.height * 0.30f
+        val w = size.width
+        val h = size.height
 
-        val path = Path().apply {
-            if (pointingDown) {
-                moveTo(cx, topY)
-                lineTo(cx, bottomY)
-                moveTo(cx - headWingX, bottomY - headHeight)
-                lineTo(cx, bottomY)
-                lineTo(cx + headWingX, bottomY - headHeight)
-            } else {
-                moveTo(cx, bottomY)
-                lineTo(cx, topY)
-                moveTo(cx - headWingX, topY + headHeight)
-                lineTo(cx, topY)
-                lineTo(cx + headWingX, topY + headHeight)
-            }
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(
+                    Color(0xFF00E5FF).copy(alpha = 0.38f * glowAlpha),
+                    Color(0xFF7C3AED).copy(alpha = 0.20f * glowAlpha),
+                    Color.Transparent
+                ),
+                center = Offset(w * 0.42f, h * 0.56f),
+                radius = w * 0.56f
+            )
+        )
+
+        val depthOffsetY = h * 0.055f
+        val depthPath = Path().apply {
+            moveTo(w * 0.92f, h * 0.18f + depthOffsetY)
+            quadraticTo(w * 0.66f, h * 0.47f + depthOffsetY, w * 0.36f, h * 0.50f + depthOffsetY)
+            lineTo(w * 0.40f, h * 0.36f + depthOffsetY)
+            lineTo(w * 0.08f, h * 0.57f + depthOffsetY)
+            lineTo(w * 0.38f, h * 0.77f + depthOffsetY)
+            lineTo(w * 0.35f, h * 0.64f + depthOffsetY)
+            quadraticTo(w * 0.70f, h * 0.59f + depthOffsetY, w * 0.92f, h * 0.18f + depthOffsetY)
+            close()
         }
+        drawPath(
+            path = depthPath,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFF4F46E5), Color(0xFF1D4ED8), Color(0xFF00A3FF)),
+                start = Offset(w * 0.1f, h * 0.6f),
+                end = Offset(w * 0.9f, h * 0.2f)
+            )
+        )
 
+        val mainPath = Path().apply {
+            moveTo(w * 0.92f, h * 0.18f)
+            quadraticTo(w * 0.66f, h * 0.47f, w * 0.36f, h * 0.50f)
+            lineTo(w * 0.40f, h * 0.36f)
+            lineTo(w * 0.08f, h * 0.57f)
+            lineTo(w * 0.38f, h * 0.77f)
+            lineTo(w * 0.35f, h * 0.64f)
+            quadraticTo(w * 0.70f, h * 0.59f, w * 0.92f, h * 0.18f)
+            close()
+        }
         drawPath(
-            path = path,
-            color = color.copy(alpha = 0.34f),
-            style = Stroke(
-                width = size.width * 0.28f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
+            path = mainPath,
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFF7C3AED),
+                    Color(0xFF2563EB),
+                    Color(0xFF00B7FF),
+                    Color(0xFF00F0FF)
+                ),
+                start = Offset(w * 0.08f, h * 0.58f),
+                end = Offset(w * 0.92f, h * 0.18f)
             )
         )
+
+        val shinePath = Path().apply {
+            moveTo(w * 0.90f, h * 0.19f)
+            quadraticTo(w * 0.65f, h * 0.46f, w * 0.36f, h * 0.49f)
+            lineTo(w * 0.39f, h * 0.37f)
+            lineTo(w * 0.10f, h * 0.57f)
+        }
         drawPath(
-            path = path,
-            color = color,
-            style = Stroke(
-                width = size.width * 0.13f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
-        )
-        drawPath(
-            path = path,
-            color = Color.White.copy(alpha = 0.8f),
-            style = Stroke(
-                width = size.width * 0.045f,
-                cap = StrokeCap.Round,
-                join = StrokeJoin.Round
-            )
+            path = shinePath,
+            color = Color.White.copy(alpha = 0.48f),
+            style = Stroke(width = 1.2.dp.toPx())
         )
     }
 }
@@ -658,54 +812,47 @@ private fun NeonBouncingArrowCanvas(
 @Composable
 fun FinalLifetimeVipAutoBanner(
     visible: Boolean,
-    freeTrialDays: Int = 7,
+    @Suppress("UNUSED_PARAMETER") freeTrialDays: Int = 7,
     modifier: Modifier = Modifier
 ) {
-    val bnDays = remember(freeTrialDays) {
-        val map = charArrayOf('০', '১', '২', '৩', '৪', '৫', '৬', '৭', '৮', '৯')
-        freeTrialDays.coerceAtLeast(0).toString().map { if (it in '0'..'9') map[it - '0'] else it }.joinToString("")
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
-            .padding(horizontal = 24.dp),
-        contentAlignment = Alignment.Center
+            .statusBarsPadding()
+            .padding(top = 18.dp, start = 20.dp, end = 20.dp),
+        contentAlignment = Alignment.TopCenter
     ) {
         AnimatedVisibility(
             visible = visible,
-            enter = fadeIn(animationSpec = tween(260)) + scaleIn(initialScale = 0.92f, animationSpec = tween(260)),
-            exit = fadeOut(animationSpec = tween(420)) + scaleOut(targetScale = 0.95f, animationSpec = tween(420))
+            enter = fadeIn(animationSpec = tween(220)) + scaleIn(initialScale = 0.94f, animationSpec = tween(220)),
+            exit = fadeOut(animationSpec = tween(360)) + scaleOut(targetScale = 0.95f, animationSpec = tween(360))
         ) {
-            Box(
+            Row(
                 modifier = Modifier
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(
-                        Brush.linearGradient(
-                            listOf(
-                                GlassDialogSurface,
-                                NeonCyanContainer,
-                                NeonMagentaContainer
-                            )
-                        )
-                    )
+                    .widthIn(max = 340.dp)
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(GlassDialogSurface.copy(alpha = 0.96f))
                     .border(
-                        width = 1.8.dp,
-                        brush = Brush.horizontalGradient(listOf(NeonMagenta, NeonAmber, NeonCyan)),
-                        shape = RoundedCornerShape(22.dp)
+                        width = 1.3.dp,
+                        brush = Brush.horizontalGradient(listOf(NeonEmerald, NeonCyan, NeonViolet)),
+                        shape = RoundedCornerShape(999.dp)
                     )
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
                     .testTag("final_vip_auto_banner"),
-                contentAlignment = Alignment.Center
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "সম্পন্ন",
+                    tint = NeonEmerald,
+                    modifier = Modifier.size(18.dp)
+                )
                 Text(
-                    text = stringResource(R.string.tour_final_vip_banner_text, bnDays),
-                    fontFamily = NotoSansBengaliFamily,
-                    fontSize = 15.sp,
-                    lineHeight = 22.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    text = "You're all set!",
+                    fontFamily = JetBrainsMonoFamily,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
                     color = TextPrimary,
                     textAlign = TextAlign.Center
                 )

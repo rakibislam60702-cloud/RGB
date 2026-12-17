@@ -1,0 +1,70 @@
+{
+  "voiceProfile": {
+    "language": "bn-IN / bn-BD (West Bengal natural colloquial Bengali)",
+    "gender": "Female",
+    "personality": "Friendly, warm, cheerful, slightly smiling, natural human cadence, clear diction without rushing or clipping sentence endings, no background music",
+    "supportedExtensions": [".mp3", ".wav", ".ogg", ".m4a"],
+    "bundleDirectories": [
+      "app/src/main/assets/voice_guide/<clipId>.mp3 (or .wav/.ogg/.m4a)",
+      "app/src/main/res/raw/<clipId>.mp3 (alternative)"
+    ],
+    "fallback": "Offline Android Bengali Text-to-Speech (preferring female Bengali voice, rate 0.92f, pitch 1.06f) when local audio files are not present."
+  },
+  "clips": [
+    {
+      "clipId": "zara_voice_welcome",
+      "stage": "Welcome Banner -> NEXT button tapped",
+      "script": "চলো, তোমার Zara Keyboard-টা সেটআপ করে নিই। আমি তোমাকে একদম সহজ করে দেখিয়ে দিচ্ছি!"
+    },
+    {
+      "clipId": "zara_voice_keyboard_setup",
+      "stage": "Guided Setup Step 1 (Enable Zara Keyboard)",
+      "script": "এবার তোমার Zara Keyboard-টাকে চালু করে নাও। আমি দেখিয়ে দিচ্ছি কীভাবে করতে হবে!"
+    },
+    {
+      "clipId": "zara_voice_keyboard_activate",
+      "stage": "Guided Setup Step 2 (Activate / Select Zara Keyboard)",
+      "script": "দারুণ! এবার Zara Keyboard-টা Active করে দাও। তাহলেই আমরা এগিয়ে যেতে পারব!"
+    },
+    {
+      "clipId": "zara_voice_return_settings",
+      "stage": "Returning from Android Input Method Settings",
+      "script": "এই তো! ফিরে এসেছো? চলো, এবার পরের কাজটা করে ফেলি!"
+    },
+    {
+      "clipId": "zara_voice_wrong_1",
+      "stage": "Wrong Area Tap (Prompt 1)",
+      "script": "আরে আরে! এখানে নয়, একটু ভালো করে দেখো। ওই যে গোল করে দেখাচ্ছি, সেখানে ক্লিক করো!"
+    },
+    {
+      "clipId": "zara_voice_wrong_2",
+      "stage": "Wrong Area Tap (Prompt 2 - Alternating)",
+      "script": "উফ! একটু এদিকে দেখো তো! তোমাকে যে জায়গাটা দেখাচ্ছি, ওখানেই ক্লিক করতে হবে!"
+    },
+    {
+      "clipId": "zara_voice_wrong_3",
+      "stage": "Wrong Area Tap (Prompt 3 - Alternating)",
+      "script": "হিহি! ভুল হয়ে গেছে! আবার চেষ্টা করো, ঠিক জায়গাটা দেখিয়ে দিচ্ছি!"
+    },
+    {
+      "clipId": "zara_voice_correct",
+      "stage": "Correct Target Tapped -> Before Next Step",
+      "script": "এই তো! একদম ঠিক করেছো! এবার পরের ধাপে যাই!"
+    },
+    {
+      "clipId": "zara_voice_effects",
+      "stage": "Guided Setup Step 3 (Effects Tab)",
+      "script": "এবার Effects-এ একটু দেখে নাও। বেশ মজার কিছু জিনিস আছে!"
+    },
+    {
+      "clipId": "zara_voice_themes",
+      "stage": "Guided Setup Step 4 (Themes Section)",
+      "script": "আর এবার Themes! নিজের পছন্দমতো সাজিয়ে নাও!"
+    },
+    {
+      "clipId": "zara_voice_completion",
+      "stage": "Setup Completion Screen",
+      "script": "ব্যস! সব হয়ে গেছে! এবার আরামে তোমার Zara Keyboard ব্যবহার করো!"
+    }
+  ]
+}

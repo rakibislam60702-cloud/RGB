@@ -145,3 +145,26 @@ dependencies {
   // "ksp"(libs.androidx.room.compiler)
   // "ksp"(libs.moshi.kotlin.codegen)
 }
+
+val zaraArtifactsDir = layout.buildDirectory.dir("outputs/zara")
+val debugApkOutput = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+
+val copyZaraKeyboardDebugApk by tasks.registering(Copy::class) {
+  mustRunAfter(tasks.matching { it.name == "packageDebug" })
+  from(debugApkOutput)
+  into(zaraArtifactsDir)
+  rename { "Zara-Keyboard-Debug.apk" }
+}
+
+val packageZaraKeyboardDebugZip by tasks.registering(Zip::class) {
+  dependsOn(copyZaraKeyboardDebugApk)
+  mustRunAfter(tasks.matching { it.name == "packageDebug" })
+  from(debugApkOutput)
+  rename { "Zara-Keyboard-Debug.apk" }
+  destinationDirectory.set(zaraArtifactsDir)
+  archiveFileName.set("Zara-Keyboard-Debug.zip")
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+  finalizedBy(packageZaraKeyboardDebugZip)
+}

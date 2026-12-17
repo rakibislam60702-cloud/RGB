@@ -43,9 +43,10 @@ jobs:
 
           ./gradlew assembleDebug
 
-      - name: Upload APK
+      - name: Upload Zara Keyboard Debug APK and ZIP
         uses: actions/upload-artifact@v4
         with:
-          name: AI-Keyboard-Debug-APK
-          path: "**/build/outputs/apk/debug/*.apk"
-          
+          name: Zara-Keyboard-Debug
+          path: |
+            **/build/outputs/zara/Zara-Keyboard-Debug.apk
+            **/build/outputs/zara/Zara-Keyboard-Debug.zip

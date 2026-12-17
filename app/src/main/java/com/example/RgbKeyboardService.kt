@@ -52,6 +52,8 @@ import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import androidx.core.content.res.ResourcesCompat
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
@@ -100,6 +102,7 @@ import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.StylishFontEngine
 import com.example.engine.prediction.InputPrivacyGuard
 import com.example.ime.ImeKeyboardSettingsController
+import com.example.keyboard.ResponsiveKeyboardMetrics
 import com.example.keyboard.SpacebarPrecisionCursorEngine
 import com.example.model.EmojiCatalog
 import com.example.model.EmojiSkinTone
@@ -211,6 +214,7 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private var imeKeyboardContainer: View? = null
+    private var topBarContainer: View? = null
     private var topBarScroll: HorizontalScrollView? = null
     private var topBar: View? = null
     private var voiceCapsuleOverlay: com.example.ui.views.NeonVoiceCapsuleOverlayView? = null
@@ -327,6 +331,10 @@ class RgbKeyboardService : InputMethodService() {
     private var btnSmartClipClose: TextView? = null
     private var cursorZoomLoupe: SpacebarZoomLoupeView? = null
     private var isTypingWindowVisible: Boolean = false
+    private var isNumberPadActive: Boolean = false
+    private var baseImeBottomPadPx: Int = 0
+    private var navBarBottomInsetPx: Int = 0
+    private var lastKeyboardMetrics: ResponsiveKeyboardMetrics? = null
 
     private var currentSettings: KeyboardSettings = KeyboardSettings()
     private var currentPhotoTheme: CustomPhotoTheme = CustomPhotoTheme()
@@ -633,10 +641,27 @@ class RgbKeyboardService : InputMethodService() {
         val root = layoutInflater.inflate(R.layout.keyboard_view, null)
 
         imeKeyboardContainer = root.findViewById(R.id.imeKeyboardContainer)
+        topBarContainer = root.findViewById(R.id.topBarContainer)
         topBarScroll = root.findViewById(R.id.topBarScroll)
         topBar = root.findViewById(R.id.topBar)
         topBar?.visibility = View.VISIBLE
         styleTopToolbar(topBar)
+        imeKeyboardContainer?.let { container ->
+            ViewCompat.setOnApplyWindowInsetsListener(container) { v, windowInsets ->
+                val navInsets = windowInsets.getInsets(
+                    WindowInsetsCompat.Type.navigationBars() or WindowInsetsCompat.Type.displayCutout()
+                )
+                navBarBottomInsetPx = navInsets.bottom
+                v.setPadding(
+                    navInsets.left,
+                    0,
+                    navInsets.right,
+                    maxOf(baseImeBottomPadPx, navInsets.bottom)
+                )
+                windowInsets
+            }
+            ViewCompat.requestApplyInsets(container)
+        }
         topBarScroll?.setOnScrollChangeListener { _, _, _, _, _ ->
             syncVoiceCapsuleMicAnchor()
         }
@@ -970,7 +995,9 @@ class RgbKeyboardService : InputMethodService() {
             isEmojiSearchTypingMode = false
             setOverlay(OverlayMode.EMOJI)
         }
-        rgbView.onNumberPadChanged = {
+        rgbView.onNumberPadChanged = { active ->
+            isNumberPadActive = active
+            updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
             updateToolbarTints()
         }
 
@@ -1212,13 +1239,14 @@ class RgbKeyboardService : InputMethodService() {
             }
             currentSettings = preferencesRepository.getCachedSettingsSnapshot()
             currentPhotoTheme = customBackgroundManager.reloadFromPrefs()
-            applySettingsToViews(currentSettings)
-            keyboardView?.setActiveLanguage(currentSettings.activeLanguageId)
             val rawInputType = info?.inputType ?: 0
             val inputClass = rawInputType and InputType.TYPE_MASK_CLASS
             val isNumericField = inputClass == InputType.TYPE_CLASS_NUMBER ||
                 inputClass == InputType.TYPE_CLASS_PHONE ||
                 inputClass == InputType.TYPE_CLASS_DATETIME
+            isNumberPadActive = isNumericField
+            applySettingsToViews(currentSettings)
+            keyboardView?.setActiveLanguage(currentSettings.activeLanguageId)
             if (isNumericField && activeOverlay != OverlayMode.NONE) {
                 setOverlay(OverlayMode.NONE)
             }
@@ -1429,6 +1457,14 @@ class RgbKeyboardService : InputMethodService() {
         }
     }
 
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        super.onConfigurationChanged(newConfig)
+        runCatching {
+            updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
+            keyboardView?.requestLayout()
+        }
+    }
+
     override fun onDestroy() {
         super.onDestroy()
         runCatching {
@@ -1450,6 +1486,7 @@ class RgbKeyboardService : InputMethodService() {
             feedbackEngine.release()
         }
         imeKeyboardContainer = null
+        topBarContainer = null
         topBarScroll = null
         topBar = null
         voiceCapsuleOverlay = null
@@ -2451,6 +2488,7 @@ class RgbKeyboardService : InputMethodService() {
         lastRenderedUndoText = pendingUndoText
 
         val density = resources.displayMetrics.density
+        val chipHeightPx = ((lastKeyboardMetrics?.suggestionChipHeightDp ?: 26) * density).toInt()
         container.removeAllViews()
 
         // -3. One-Tap Full-Line Delete Undo Pill (ONLY visible when an entire line >= 3 chars was deleted)
@@ -2458,16 +2496,16 @@ class RgbKeyboardService : InputMethodService() {
             val undoChip = TextView(this).apply {
                 text = "↩ ${getString(R.string.action_undo_line)}"
                 contentDescription = getString(R.string.cd_undo_deleted_line)
-                textSize = 12.5f
+                textSize = 12f
                 typeface = Typeface.DEFAULT_BOLD
                 setTextColor(Color.parseColor("#FBBF24"))
                 gravity = Gravity.CENTER
                 maxLines = 1
                 setPadding(
-                    (13 * density).toInt(),
-                    (4 * density).toInt(),
-                    (13 * density).toInt(),
-                    (4 * density).toInt()
+                    (12 * density).toInt(),
+                    (2 * density).toInt(),
+                    (12 * density).toInt(),
+                    (2 * density).toInt()
                 )
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -2478,7 +2516,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    (28 * density).toInt()
+                    chipHeightPx
                 ).apply {
                     marginEnd = (6 * density).toInt()
                 }
@@ -2497,7 +2535,7 @@ class RgbKeyboardService : InputMethodService() {
             val hasPendingConvert = activeConvertPreview.isNotEmpty() || clipBanglaConverted.isNotEmpty()
             val converterChip = TextView(this).apply {
                 text = banglaChipLabel
-                textSize = 12f
+                textSize = 11.5f
                 typeface = bengaliTypeface ?: Typeface.DEFAULT_BOLD
                 setTypeface(typeface, Typeface.BOLD)
                 setTextColor(if (hasPendingConvert) Color.parseColor("#00FF88") else Color.parseColor("#00E5FF"))
@@ -2505,10 +2543,10 @@ class RgbKeyboardService : InputMethodService() {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
                 setPadding(
-                    (11 * density).toInt(),
-                    (4 * density).toInt(),
-                    (11 * density).toInt(),
-                    (4 * density).toInt()
+                    (10 * density).toInt(),
+                    (2 * density).toInt(),
+                    (10 * density).toInt(),
+                    (2 * density).toInt()
                 )
                 background = GradientDrawable(
                     GradientDrawable.Orientation.LEFT_RIGHT,
@@ -2526,7 +2564,7 @@ class RgbKeyboardService : InputMethodService() {
                 }
                 layoutParams = LinearLayout.LayoutParams(
                     LinearLayout.LayoutParams.WRAP_CONTENT,
-                    (28 * density).toInt()
+                    chipHeightPx
                 ).apply {
                     marginEnd = (6 * density).toInt()
                 }
@@ -2548,14 +2586,14 @@ class RgbKeyboardService : InputMethodService() {
             prediction.suggestedEmojis.forEach { emoji ->
                 val emojiChip = TextView(this).apply {
                     text = emoji
-                    textSize = 15f
+                    textSize = 14.5f
                     gravity = Gravity.CENTER
                     maxLines = 1
                     setPadding(
-                        (10 * density).toInt(),
-                        (2 * density).toInt(),
-                        (10 * density).toInt(),
-                        (2 * density).toInt()
+                        (9 * density).toInt(),
+                        (1 * density).toInt(),
+                        (9 * density).toInt(),
+                        (1 * density).toInt()
                     )
                     background = GradientDrawable().apply {
                         setColor(Color.parseColor("#0B1226"))
@@ -2564,7 +2602,7 @@ class RgbKeyboardService : InputMethodService() {
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        (28 * density).toInt()
+                        chipHeightPx
                     ).apply {
                         marginEnd = (6 * density).toInt()
                     }
@@ -2601,7 +2639,7 @@ class RgbKeyboardService : InputMethodService() {
                 val isPrimaryRank = rankIndex == 0
                 val wordChip = TextView(this).apply {
                     text = displaySuggestion
-                    textSize = 13.5f
+                    textSize = 13f
                     typeface = resolvedTypeface
                     if (isPrimaryRank && !hasBengaliScript) {
                         setTypeface(resolvedTypeface, Typeface.BOLD)
@@ -2616,10 +2654,10 @@ class RgbKeyboardService : InputMethodService() {
                     maxLines = 1
                     ellipsize = TextUtils.TruncateAt.END
                     setPadding(
-                        (11 * density).toInt(),
-                        (4 * density).toInt(),
-                        (11 * density).toInt(),
-                        (4 * density).toInt()
+                        (10 * density).toInt(),
+                        (2 * density).toInt(),
+                        (10 * density).toInt(),
+                        (2 * density).toInt()
                     )
                     background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
@@ -2629,7 +2667,7 @@ class RgbKeyboardService : InputMethodService() {
                             intArrayOf(Color.parseColor("#111726"), Color.parseColor("#151D30"))
                         }
                     ).apply {
-                        cornerRadius = 9f * density
+                        cornerRadius = 8.5f * density
                         setStroke(
                             (if (isPrimaryRank) 1.35f * density else 1f * density).toInt().coerceAtLeast(1),
                             if (isPrimaryRank) Color.parseColor("#00DFFF") else Color.parseColor("#2A4166")
@@ -2637,7 +2675,7 @@ class RgbKeyboardService : InputMethodService() {
                     }
                     layoutParams = LinearLayout.LayoutParams(
                         LinearLayout.LayoutParams.WRAP_CONTENT,
-                        (30 * density).toInt()
+                        chipHeightPx
                     ).apply {
                         marginEnd = (6 * density).toInt()
                     }
@@ -2866,7 +2904,7 @@ class RgbKeyboardService : InputMethodService() {
 
         val shell = topBarScroll ?: return
         val density = resources.displayMetrics.density
-        val radiusPx = 15f * density
+        val radiusPx = 12f * density
         shell.background = GradientDrawable().apply {
             setColor(Color.parseColor("#05070D"))
             cornerRadius = radiusPx
@@ -4596,16 +4634,93 @@ class RgbKeyboardService : InputMethodService() {
         }
     }
 
-    private fun updateKeyboardHeightForLanguage(langId: String) {
+    private fun resolveResponsiveMetrics(langId: String = currentSettings.activeLanguageId): ResponsiveKeyboardMetrics {
         val layoutLookupId = if (langId == LanguageCatalog.BANGLISH_ID) "bn" else langId
         val activeDyn = languagePackManager.loadLayoutFromDisk(layoutLookupId)
-        val extraRowHeightDp = if ((activeDyn?.rows?.size ?: 4) >= 5) 26 else 0
-        val targetHeightDp = when (currentSettings.heightPreset) {
-            KeyboardHeightPreset.COMPACT -> 212 + extraRowHeightDp
-            KeyboardHeightPreset.STANDARD -> 232 + extraRowHeightDp
-            KeyboardHeightPreset.TALL -> 260 + extraRowHeightDp
+        val rowCount = if (isNumberPadActive) 4 else (activeDyn?.rows?.size ?: 4)
+        val dm = resources.displayMetrics
+        val density = dm.density.coerceAtLeast(1f)
+        return ResponsiveKeyboardMetrics.calculate(
+            screenWidthDp = dm.widthPixels / density,
+            screenHeightDp = dm.heightPixels / density,
+            rowCount = rowCount,
+            heightPreset = currentSettings.heightPreset,
+            isNumberPad = isNumberPadActive
+        )
+    }
+
+    private fun updateKeyboardHeightForLanguage(langId: String) {
+        val metrics = resolveResponsiveMetrics(langId)
+        lastKeyboardMetrics = metrics
+        val density = resources.displayMetrics.density
+
+        baseImeBottomPadPx = (metrics.containerBottomPaddingDp * density).toInt()
+        imeKeyboardContainer?.let { container ->
+            val desiredBottom = maxOf(baseImeBottomPadPx, navBarBottomInsetPx)
+            if (container.paddingBottom != desiredBottom) {
+                container.setPadding(container.paddingLeft, 0, container.paddingRight, desiredBottom)
+            }
         }
-        val targetPx = (targetHeightDp * resources.displayMetrics.density).toInt()
+
+        val toolbarPx = (metrics.toolbarHeightDp * density).toInt()
+        topBarContainer?.layoutParams?.let { lp ->
+            if (lp.height != toolbarPx) {
+                lp.height = toolbarPx
+                topBarContainer?.layoutParams = lp
+            }
+        }
+        val toolbarMarginVPx = (metrics.toolbarInnerMarginVerticalDp * density).toInt()
+        (topBarScroll?.layoutParams as? ViewGroup.MarginLayoutParams)?.let { lp ->
+            if (lp.topMargin != toolbarMarginVPx || lp.bottomMargin != toolbarMarginVPx) {
+                lp.topMargin = toolbarMarginVPx
+                lp.bottomMargin = toolbarMarginVPx
+                topBarScroll?.layoutParams = lp
+            }
+        }
+
+        val suggestionPx = (metrics.suggestionBarHeightDp * density).toInt()
+        suggestionRowContainer?.layoutParams?.let { lp ->
+            if (lp.height != suggestionPx) {
+                lp.height = suggestionPx
+                suggestionRowContainer?.layoutParams = lp
+            }
+        }
+
+        val chipPx = (metrics.suggestionChipHeightDp * density).toInt()
+        btnInlineAllClear?.layoutParams?.let { lp ->
+            if (lp.height != chipPx) {
+                lp.height = chipPx
+                btnInlineAllClear?.layoutParams = lp
+            }
+        }
+
+        val inlineBarPx = (metrics.inlineActionBarHeightDp * density).toInt()
+        listOf(voiceBar, aiTopicTypingBar, stickerSearchTypingBar, emojiSearchTypingBar).forEach { bar ->
+            bar?.layoutParams?.let { lp ->
+                if (lp.height != inlineBarPx) {
+                    lp.height = inlineBarPx
+                    bar.layoutParams = lp
+                }
+            }
+        }
+
+        (smartClipPopup?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val targetPopupH = ((metrics.suggestionBarHeightDp + 2) * density).toInt()
+            if (lp.topMargin != toolbarPx || lp.height != targetPopupH) {
+                lp.topMargin = toolbarPx
+                lp.height = targetPopupH
+                smartClipPopup?.layoutParams = lp
+            }
+        }
+        (cursorZoomLoupe?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            val targetLoupeTop = ((metrics.toolbarHeightDp - 6).coerceAtLeast(24) * density).toInt()
+            if (lp.topMargin != targetLoupeTop) {
+                lp.topMargin = targetLoupeTop
+                cursorZoomLoupe?.layoutParams = lp
+            }
+        }
+
+        val targetPx = (metrics.deckHeightDp * density).toInt()
         listOf(keyboardView, clipboardPanel, emojiPanel, stickerPanel, keyboardSettingsPanel, trialLockPanel).forEach { view ->
             val lp = view?.layoutParams
             if (lp != null && lp.height != targetPx) {
@@ -4613,7 +4728,7 @@ class RgbKeyboardService : InputMethodService() {
                 view.layoutParams = lp
             }
         }
-        val aiHubPx = (maxOf(targetHeightDp, 268) * resources.displayMetrics.density).toInt()
+        val aiHubPx = (metrics.aiHubHeightDp * density).toInt()
         aiHubPanel?.layoutParams?.let { lp ->
             if (lp.height != aiHubPx) {
                 lp.height = aiHubPx
@@ -5551,8 +5666,12 @@ class RgbKeyboardService : InputMethodService() {
                     keyboardView
                 ).firstOrNull { it.visibility == View.VISIBLE && it.height > 0 }?.height
                     ?: keyboardView?.height?.takeIf { it > 0 }
-                    ?: (232 * density).toInt()
-                val anchorBottomPx = deckHeightPx + (24 * density).toInt()
+                    ?: ((lastKeyboardMetrics?.deckHeightDp ?: 194) * density).toInt()
+                val imeBottomPad = imeKeyboardContainer?.paddingBottom ?: baseImeBottomPadPx
+                val suggestionBarH = suggestionRowContainer?.height?.takeIf { it > 0 }
+                    ?: ((lastKeyboardMetrics?.suggestionBarHeightDp ?: 32) * density).toInt()
+                val popupH = lp.height.takeIf { it > 0 } ?: (26 * density).toInt()
+                val anchorBottomPx = imeBottomPad + deckHeightPx + ((suggestionBarH - popupH) / 2).coerceAtLeast((2 * density).toInt())
                 lp.bottomMargin = anchorBottomPx
                 lp.marginEnd = (8 * density).toInt()
                 popup.layoutParams = lp

@@ -908,18 +908,21 @@ class RgbKeyboardView @JvmOverloads constructor(
         if (rows.isEmpty()) return
 
         val isFiveRow = !isNumberPad && rows.size >= 5
+        val isCompactVertical = (height.toFloat() / density) < (if (isFiveRow) 175f else 155f)
         val gapX = (when {
-            isNumberPad -> 5.5f
-            isFiveRow -> 3.8f
-            else -> 5f
+            isNumberPad -> 5.2f
+            isFiveRow -> 3.2f
+            else -> 4.4f
         }) * density
         val gapY = (when {
-            isNumberPad -> 6.5f
-            isFiveRow -> 5.2f
-            else -> 8f
+            isCompactVertical && isFiveRow -> 3.0f
+            isCompactVertical -> 4.0f
+            isNumberPad -> 5.0f
+            isFiveRow -> 4.0f
+            else -> 5.5f
         }) * density
-        val padTop = (if (isFiveRow) 3f else 5f) * density
-        val padBottom = (if (isFiveRow) 3f else 5f) * density
+        val padTop = (if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
+        val padBottom = (if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
         val usableH = (height.toFloat() - padTop - padBottom - gapY * (rows.size - 1)).coerceAtLeast(1f)
         val rowH = usableH / rows.size
 
@@ -1639,11 +1642,13 @@ class RgbKeyboardView @JvmOverloads constructor(
                     effectiveTouchGlow > 0.1f -> blendColor(baseHintColor, box.neonColor, effectiveTouchGlow)
                     else -> baseHintColor
                 }
-                subLabelPaint.textSize = 9.5f * scaledDensity
+                val rowHForSub = rect.height()
+                subLabelPaint.textSize = (rowHForSub * 0.215f).coerceIn(7.8f * scaledDensity, 9.5f * scaledDensity)
+                val subBaselineOffset = (rowHForSub * 0.24f).coerceIn(8.0f * density, 10.2f * density)
                 canvas.drawText(
                     box.subLabel,
                     rect.right - 4.0f * density,
-                    rect.top + 10.5f * density,
+                    rect.top + subBaselineOffset,
                     subLabelPaint
                 )
             }
@@ -1683,15 +1688,15 @@ class RgbKeyboardView @JvmOverloads constructor(
                 0f
             }
             textPaint.textSize = when {
-                box.rawKey == "SPACE" -> (rowH * 0.28f).coerceIn(11.5f * scaledDensity, 13.5f * scaledDensity)
-                isNumPadSwitcher -> (rowH * 0.29f).coerceIn(10.5f * scaledDensity, 13f * scaledDensity)
-                box.rawKey == CalculatorKeypadLayout.KEY_LEGACY_NUM_SPACE -> (rowH * 0.44f).coerceIn(16f * scaledDensity, 21f * scaledDensity)
-                isNumDigit -> (rowH * 0.49f).coerceIn(18f * scaledDensity, 24f * scaledDensity)
-                isNumPadMath -> (rowH * 0.46f).coerceIn(16f * scaledDensity, 22f * scaledDensity)
-                isNumberPad && box.rawKey == "." -> (rowH * 0.50f).coerceIn(18f * scaledDensity, 24f * scaledDensity)
-                box.displayLabel.length > 2 -> (rowH * 0.29f).coerceIn(11.5f * scaledDensity, 14f * scaledDensity)
-                box.isKarBarKey -> (rowH * 0.50f).coerceIn(15f * scaledDensity, 21f * scaledDensity)
-                else -> (rowH * 0.44f).coerceIn(15.5f * scaledDensity, 20.5f * scaledDensity)
+                box.rawKey == "SPACE" -> (rowH * 0.28f).coerceIn(11f * scaledDensity, 13.5f * scaledDensity)
+                isNumPadSwitcher -> (rowH * 0.29f).coerceIn(10f * scaledDensity, 13f * scaledDensity)
+                box.rawKey == CalculatorKeypadLayout.KEY_LEGACY_NUM_SPACE -> (rowH * 0.44f).coerceIn(15f * scaledDensity, 21f * scaledDensity)
+                isNumDigit -> (rowH * 0.49f).coerceIn(16f * scaledDensity, 24f * scaledDensity)
+                isNumPadMath -> (rowH * 0.46f).coerceIn(15f * scaledDensity, 22f * scaledDensity)
+                isNumberPad && box.rawKey == "." -> (rowH * 0.50f).coerceIn(16f * scaledDensity, 24f * scaledDensity)
+                box.displayLabel.length > 2 -> (rowH * 0.29f).coerceIn(11f * scaledDensity, 14f * scaledDensity)
+                box.isKarBarKey -> (rowH * 0.49f).coerceIn(14f * scaledDensity, 21f * scaledDensity)
+                else -> (rowH * 0.44f).coerceIn(14f * scaledDensity, 20.5f * scaledDensity)
             }
 
             val spaceCursorShowing = box.rawKey == "SPACE" && (isSpaceCursorMode || spaceCursorAnimProgress > 0.30f)
@@ -1730,7 +1735,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                 textPaint.color = Color.WHITE
             }
 
-            val yShift = if (box.subLabel != null && box.rawKey != ",") 2.0f * density else 0f
+            val yShift = if (box.subLabel != null && box.rawKey != ",") (rowH * 0.045f).coerceIn(1.2f * density, 2.0f * density) else 0f
             val textY = rect.centerY() + yShift - (textPaint.descent() + textPaint.ascent()) / 2f
             val labelToDraw = if (spaceCursorShowing) "↔  Cursor" else box.displayLabel
             canvas.drawText(labelToDraw, rect.centerX(), textY, textPaint)
@@ -2274,11 +2279,13 @@ class RgbKeyboardView @JvmOverloads constructor(
         tintColor: Int = Color.WHITE
     ) {
         val cx = rect.centerX()
-        val smileY = rect.centerY() - 7.5f * density
-        val smileR = 5.4f * density
+        val keyH = rect.height()
+        val verticalOffset = (keyH * 0.17f).coerceIn(4.5f * density, 7.2f * density)
+        val smileY = rect.centerY() - verticalOffset
+        val smileR = (keyH * 0.12f).coerceIn(3.8f * density, 5.2f * density)
         val subtleTint = ColorUtils.setAlphaComponent(tintColor, 204)
         vectorIconPaint.color = subtleTint
-        vectorIconPaint.strokeWidth = 1.35f * density
+        vectorIconPaint.strokeWidth = 1.3f * density
         canvas.drawCircle(cx, smileY, smileR, vectorIconPaint)
 
         // Two crisp micro eyes & gentle smile arc
@@ -2294,9 +2301,9 @@ class RgbKeyboardView @JvmOverloads constructor(
         textPaint.shader = null
         textPaint.clearShadowLayer()
         textPaint.typeface = if (activeLanguageId == LanguageCatalog.ENGLISH_ID) serifTypeface else normalTypeface
-        textPaint.textSize = 15.5f * scaledDensity
+        textPaint.textSize = (keyH * 0.34f).coerceIn(12.5f * scaledDensity, 15.5f * scaledDensity)
         textPaint.color = tintColor
-        val commaCenterY = rect.centerY() + 7.5f * density
+        val commaCenterY = rect.centerY() + verticalOffset
         val textY = commaCenterY - (textPaint.descent() + textPaint.ascent()) / 2f
         canvas.drawText(commaLabel, cx, textY, textPaint)
     }
@@ -3182,8 +3189,16 @@ class RgbKeyboardView @JvmOverloads constructor(
     private fun findKeyAt(x: Float, y: Float): KeyBox? {
         keyBoxes.firstOrNull { it.rect.contains(x, y) }?.let { return it }
         return keyBoxes.minByOrNull { kb ->
-            val dx = kb.rect.centerX() - x
-            val dy = kb.rect.centerY() - y
+            val dx = when {
+                x < kb.rect.left -> kb.rect.left - x
+                x > kb.rect.right -> x - kb.rect.right
+                else -> 0f
+            }
+            val dy = when {
+                y < kb.rect.top -> kb.rect.top - y
+                y > kb.rect.bottom -> y - kb.rect.bottom
+                else -> 0f
+            }
             dx * dx + dy * dy
         }
     }
