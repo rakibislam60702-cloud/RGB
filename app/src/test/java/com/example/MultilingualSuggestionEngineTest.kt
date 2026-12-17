@@ -328,4 +328,39 @@ class MultilingualSuggestionEngineTest {
         )
         assertEquals("good morning everyone", before4 + after4)
     }
+
+    @Test
+    fun `arabic and urdu engines support ngram trigram spellcheck punctuation and emoji cues`() {
+        com.example.engine.prediction.OfflineModelLoader.preloadAll(null)
+        assertTrue(com.example.engine.prediction.OfflineModelLoader.peekLanguageBundle("ar")?.dictionaryCount ?: 0 >= 100)
+        assertTrue(com.example.engine.prediction.OfflineModelLoader.peekLanguageBundle("ur")?.dictionaryCount ?: 0 >= 100)
+
+        val arNext = SmartWordPredictor.predict("السلام عليكم ", "ar")
+        assertTrue(arNext.suggestions.isNotEmpty())
+        assertTrue(arNext.suggestions.any { it.contains("ورحمة") || it == "أخي" || it == "صديقي" })
+
+        val arSpell = SmartWordPredictor.predict("اهلا", "ar")
+        assertEquals("أهلا", arSpell.suggestions.first())
+
+        val arPunct = SmartWordPredictor.predict("كيف حالك؟", "ar")
+        assertEquals(0, arPunct.currentTokenLength)
+        assertTrue(arPunct.suggestions.isNotEmpty())
+
+        val arEmoji = SmartWordPredictor.predict("صباح الخير ", "ar")
+        assertTrue(arEmoji.suggestedEmojis.contains("☀️"))
+
+        val urNext = SmartWordPredictor.predict("آپ کیسے ", "ur")
+        assertTrue(urNext.suggestions.isNotEmpty())
+        assertTrue(urNext.suggestions.any { it.startsWith("ہیں") })
+
+        val urSpell = SmartWordPredictor.predict("شکری", "ur")
+        assertEquals("شکریہ", urSpell.suggestions.first())
+
+        val urPunct = SmartWordPredictor.predict("میں ٹھیک ہوں۔", "ur")
+        assertEquals(0, urPunct.currentTokenLength)
+        assertTrue(urPunct.suggestions.isNotEmpty())
+
+        val urEmoji = SmartWordPredictor.predict("سالگرہ مبارک ", "ur")
+        assertTrue(urEmoji.suggestedEmojis.contains("🎂"))
+    }
 }

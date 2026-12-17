@@ -16,17 +16,17 @@ class ResponsiveKeyboardMetricsTest {
             heightPreset = KeyboardHeightPreset.STANDARD
         )
 
-        assertTrue("Toolbar should be compact (40-44dp), was ${metrics.toolbarHeightDp}", metrics.toolbarHeightDp in 40..44)
-        assertTrue("Suggestion bar should be compact (30-34dp), was ${metrics.suggestionBarHeightDp}", metrics.suggestionBarHeightDp in 30..34)
-        assertTrue("4-row total height should be compact (~255-285dp), was ${metrics.totalHeightDp}", metrics.totalHeightDp in 255..285)
-        assertTrue("Key height must stay comfortable like Gboard (>= 44dp), was ${metrics.estimatedKeyHeightDp}", metrics.estimatedKeyHeightDp >= 44f)
+        assertTrue("Single-row Gboard toolbar should be 44-48dp, was ${metrics.toolbarHeightDp}", metrics.toolbarHeightDp in 44..48)
+        assertTrue("Merged toolbar sets suggestionBarHeightDp to 0, was ${metrics.suggestionBarHeightDp}", metrics.suggestionBarHeightDp == 0)
+        assertTrue("4-row total height should stay Gboard-compact (260-285dp), was ${metrics.totalHeightDp}", metrics.totalHeightDp in 260..285)
+        assertTrue("Key height must be comfortable like Gboard (>= 48dp), was ${metrics.estimatedKeyHeightDp}", metrics.estimatedKeyHeightDp >= 48f)
     }
 
     @Test
     fun portraitGalaxyM21_standardFiveRowBengali_isMoreCompactThanGboardReference() {
         // Gboard 6-row reference screenshot on 1080x2340 is 1080x843 (~321dp total).
-        // Zara Keyboard's 5-row Bengali (with toolbar + suggestion strip) should stay <= 315dp
-        // while keeping individual key heights comfortable (~39-42dp).
+        // Zara Keyboard's 5-row Bengali (with single-row dynamic toolbar) should stay <= 315dp
+        // while keeping individual key heights comfortable (>= 45dp).
         val metrics = ResponsiveKeyboardMetrics.calculate(
             screenWidthDp = 411.4f,
             screenHeightDp = 891.4f,
@@ -36,7 +36,7 @@ class ResponsiveKeyboardMetricsTest {
 
         assertTrue("5-row Bengali total height should be <= 315dp, was ${metrics.totalHeightDp}", metrics.totalHeightDp <= 315)
         assertTrue("5-row Bengali total height should not collapse (< 285dp), was ${metrics.totalHeightDp}", metrics.totalHeightDp >= 285)
-        assertTrue("Bengali key height must stay comfortable (>= 42dp), was ${metrics.estimatedKeyHeightDp}", metrics.estimatedKeyHeightDp >= 42f)
+        assertTrue("Bengali key height must stay comfortable (>= 45dp), was ${metrics.estimatedKeyHeightDp}", metrics.estimatedKeyHeightDp >= 45f)
     }
 
     @Test

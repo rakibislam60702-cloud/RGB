@@ -170,14 +170,14 @@ object MultilingualSuggestionEngine {
             if (rawChunks.isEmpty()) return
             val rawTail = rawChunks.last()
             if (InputPrivacyGuard.isSensitiveToken(rawTail) ||
-                InputPrivacyGuard.isSensitiveToken(rawTail.trim('.', ',', '!', '?', '।', ';', ':'))
+                InputPrivacyGuard.isSensitiveToken(rawTail.trim('.', ',', '!', '?', '।', '؟', '،', '؛', '۔', ';', ':'))
             ) {
                 return
             }
 
             val tokens = rawChunks
                 .filter { !InputPrivacyGuard.isSensitiveToken(it) }
-                .map { it.trim('.', ',', '!', '?', '।', ';', ':') }
+                .map { it.trim('.', ',', '!', '?', '।', '؟', '،', '؛', '۔', ';', ':') }
                 .filter { it.isNotEmpty() && !InputPrivacyGuard.isSensitiveToken(it) }
 
             if (tokens.isEmpty()) return
@@ -439,8 +439,6 @@ object MultilingualSuggestionEngine {
         }
 
         when (activeLang) {
-            "ar" -> MultilingualDictionaries.arabicBigrams[prevWord]?.forEach { candidates.add(it) }
-            "ur" -> MultilingualDictionaries.urduBigrams[prevWord]?.forEach { candidates.add(it) }
             "hi" -> {
                 val bundle = OfflineModelLoader.getLanguageBundle("hi", context)
                 val mappedPrev = if (LanguageDetector.isLatinToken(prevWord)) {
@@ -453,6 +451,20 @@ object MultilingualSuggestionEngine {
                     personal = personalSnapshot,
                     limit = MAX_TOTAL_SUGGESTIONS,
                     prevThreeWords = prevThreeWords,
+                    suppressFallbackWords = suppressRecentWords
+                ).forEach { candidates.add(it) }
+            }
+            "ar", "ur" -> {
+                val bundle = OfflineModelLoader.getLanguageBundle(activeLang, context)
+                val fourGrams = lookupFourGramContinuations(activeLang, prevThreeWords)
+                bundle.model.predictNextWords(
+                    prevWord = prevWord,
+                    prevTwoWords = prevTwoWords,
+                    isSentenceStart = isSentenceStart,
+                    personal = personalSnapshot,
+                    limit = MAX_TOTAL_SUGGESTIONS,
+                    prevThreeWords = prevThreeWords,
+                    fourGramContinuations = fourGrams,
                     suppressFallbackWords = suppressRecentWords
                 ).forEach { candidates.add(it) }
             }
@@ -541,24 +553,32 @@ object MultilingualSuggestionEngine {
                 currentWord = currentWord,
                 prevWord = prevWord,
                 prevTwoWords = prevTwoWords,
+                prevThreeWords = prevThreeWords,
+                suppressRecentWords = suppressRecentWords,
                 context = context,
                 isSentenceStart = isSentenceStart,
                 isSensitiveContext = isSensitiveContext
             )
-            LanguageDetector.DetectedLanguage.ARABIC -> rankScriptDictionaryToken(
+            LanguageDetector.DetectedLanguage.ARABIC -> rankArabicOrUrduToken(
                 currentWord = currentWord,
                 lang = "ar",
-                dictionary = MultilingualDictionaries.arabicDictionary,
-                bigrams = MultilingualDictionaries.arabicBigrams,
                 prevWord = prevWord,
+                prevTwoWords = prevTwoWords,
+                prevThreeWords = prevThreeWords,
+                suppressRecentWords = suppressRecentWords,
+                context = context,
+                isSentenceStart = isSentenceStart,
                 isSensitiveContext = isSensitiveContext
             )
-            LanguageDetector.DetectedLanguage.URDU -> rankScriptDictionaryToken(
+            LanguageDetector.DetectedLanguage.URDU -> rankArabicOrUrduToken(
                 currentWord = currentWord,
                 lang = "ur",
-                dictionary = MultilingualDictionaries.urduDictionary,
-                bigrams = MultilingualDictionaries.urduBigrams,
                 prevWord = prevWord,
+                prevTwoWords = prevTwoWords,
+                prevThreeWords = prevThreeWords,
+                suppressRecentWords = suppressRecentWords,
+                context = context,
+                isSentenceStart = isSentenceStart,
                 isSensitiveContext = isSensitiveContext
             )
             else -> rankEnglishToken(
@@ -817,6 +837,8 @@ object MultilingualSuggestionEngine {
         currentWord: String,
         prevWord: String,
         prevTwoWords: String,
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
         context: Context?,
         isSentenceStart: Boolean,
         isSensitiveContext: Boolean
@@ -835,7 +857,9 @@ object MultilingualSuggestionEngine {
             prevTwoWords = prevTwoWords,
             isSentenceStart = isSentenceStart,
             personal = personal,
-            limit = 12
+            limit = 12,
+            prevThreeWords = prevThreeWords,
+            suppressFallbackWords = suppressRecentWords
         )
 
         val spellFixes = MultilingualSpellChecker.correctHindi(currentWord, maxResults = 4)
@@ -873,42 +897,77 @@ object MultilingualSuggestionEngine {
                 prevTwoWords = "$prevWord $currentWord",
                 isSentenceStart = false,
                 personal = personal,
-                limit = 4
+                limit = 4,
+                suppressFallbackWords = suppressRecentWords + currentWord.lowercase()
             ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
         }
         if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
-            contextWords.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+            contextWords.forEach { cand ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && cand.lowercase() !in suppressRecentWords) {
+                    ordered.add(cand)
+                }
+            }
         }
         if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
-            MultilingualDictionaries.hindiStarters.forEach {
-                if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it)
+            MultilingualDictionaries.hindiStarters.forEach { starter ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && starter.lowercase() !in suppressRecentWords) {
+                    ordered.add(starter)
+                }
             }
         }
 
         return ordered.take(MAX_TOTAL_SUGGESTIONS)
     }
 
-    private fun rankScriptDictionaryToken(
+    private fun rankArabicOrUrduToken(
         currentWord: String,
         lang: String,
-        dictionary: List<String>,
-        bigrams: Map<String, List<String>>,
         prevWord: String,
+        prevTwoWords: String,
+        prevThreeWords: String,
+        suppressRecentWords: Set<String>,
+        context: Context?,
+        isSentenceStart: Boolean,
         isSensitiveContext: Boolean
     ): List<String> {
-        val ordered = linkedSetOf<String>()
+        val bundle = OfflineModelLoader.getLanguageBundle(lang, context)
         val personal = PersonalLearningDatabase.getPersonalSnapshot(
             languageId = lang,
             prevWord = prevWord,
-            prevTwoWords = "",
+            prevTwoWords = prevTwoWords,
             isSensitiveContext = isSensitiveContext
         )
+        val fourGrams = lookupFourGramContinuations(lang, prevThreeWords)
 
-        personal.bigramFreqs.entries
-            .sortedByDescending { it.value }
-            .map { it.key }
-            .filter { it.startsWith(currentWord) }
-            .forEach { ordered.add(it) }
+        val ordered = linkedSetOf<String>()
+        val spellFixes = if (lang == "ur") {
+            MultilingualSpellChecker.correctUrdu(currentWord, maxResults = 4)
+        } else {
+            MultilingualSpellChecker.correctArabic(currentWord, maxResults = 4)
+        }
+        spellFixes.firstOrNull { it.isExactCorrectionRule }?.let { ordered.add(it.word) }
+
+        val contextWords = bundle.model.predictNextWords(
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            limit = 12,
+            prevThreeWords = prevThreeWords,
+            fourGramContinuations = fourGrams,
+            suppressFallbackWords = suppressRecentWords
+        )
+        contextWords.firstOrNull { it.startsWith(currentWord) }?.let { ordered.add(it) }
+
+        val baseDict = if (lang == "ur") {
+            MultilingualDictionaries.urduDictionary
+        } else {
+            MultilingualDictionaries.arabicDictionary
+        }
+        val isExactKnown = bundle.trie.containsExact(currentWord) || currentWord in baseDict
+        if (isExactKnown) {
+            ordered.add(currentWord)
+        }
 
         PersonalLearningDatabase.getPrefixMatches(
             languageId = lang,
@@ -917,23 +976,43 @@ object MultilingualSuggestionEngine {
             limit = 6
         ).filter { it != currentWord }.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
-        dictionary.filter { it.startsWith(currentWord) && it != currentWord }
-            .forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        val trieWords = bundle.trie.searchPrefix(currentWord, limit = 14, includeExactFirst = false)
+            .map { it.word }
+            .filter { it != currentWord }
+        bundle.model.scoreAndSort(
+            candidates = trieWords,
+            prevWord = prevWord,
+            prevTwoWords = prevTwoWords,
+            isSentenceStart = isSentenceStart,
+            personal = personal,
+            fourGramContinuations = fourGrams
+        ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
 
-        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
-            val maxDist = if (currentWord.length <= 3) 1 else 2
-            dictionary.filter { it != currentWord }
-                .map { it to MultilingualSpellChecker.damerauLevenshtein(currentWord, it, maxDist) }
-                .filter { it.second in 1..maxDist }
-                .sortedBy { it.second }
-                .forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.first) }
+        spellFixes.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it.word) }
+
+        if (!isExactKnown && currentWord.length >= 2 && !ordered.contains(currentWord)) {
+            if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(currentWord)
         }
 
-        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
-            bigrams[prevWord]?.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS && isExactKnown) {
+            bundle.model.predictNextWords(
+                prevWord = currentWord,
+                prevTwoWords = "$prevWord $currentWord",
+                isSentenceStart = false,
+                personal = personal,
+                limit = 4,
+                suppressFallbackWords = suppressRecentWords + currentWord.lowercase()
+            ).forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
         }
         if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
-            mergedStarters(lang, isSensitiveContext).forEach {
+            contextWords.forEach { cand ->
+                if (ordered.size < MAX_TOTAL_SUGGESTIONS && cand.lowercase() !in suppressRecentWords) {
+                    ordered.add(cand)
+                }
+            }
+        }
+        if (ordered.size < MAX_TOTAL_SUGGESTIONS) {
+            mergedStarters(lang, isSensitiveContext, suppressRecentWords).forEach {
                 if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it)
             }
         }
@@ -1008,7 +1087,7 @@ object MultilingualSuggestionEngine {
     fun suggestContextualEmojis(textBeforeCursor: String): List<String> {
         if (textBeforeCursor.isBlank()) return emptyList()
         val recentSlice = textBeforeCursor.trimEnd().takeLast(72).lowercase()
-        val words = recentSlice.split(Regex("[\\s.,!?।;:\\n]+")).filter { it.isNotBlank() }
+        val words = recentSlice.split(Regex("[\\s.,!?।؟،؛۔;:\\n\"'()\\[\\]{}]+")).filter { it.isNotBlank() }
         if (words.isEmpty()) return emptyList()
 
         val lastWord = words.last()
@@ -1088,6 +1167,8 @@ object MultilingualSuggestionEngine {
         return when (lang) {
             "en" -> MultilingualDictionaries.englishFourGrams[clean.lowercase()].orEmpty()
             "bn" -> MultilingualDictionaries.bengaliFourGrams[clean].orEmpty()
+            "ar" -> MultilingualDictionaries.arabicFourGrams[clean].orEmpty()
+            "ur" -> MultilingualDictionaries.urduFourGrams[clean].orEmpty()
             else -> emptyList()
         }
     }
@@ -1158,7 +1239,7 @@ object MultilingualSuggestionEngine {
     private fun tokenizeCompletedWords(text: String): List<String> {
         if (text.isBlank()) return emptyList()
         return text.trim()
-            .split(Regex("[\\s.,!?।;:\\n\"'()\\[\\]{}]+"))
+            .split(Regex("[\\s.,!?।؟،؛۔;:\\n\"'()\\[\\]{}]+"))
             .filter { it.isNotBlank() }
     }
 
@@ -1172,6 +1253,7 @@ object MultilingualSuggestionEngine {
 
     private fun isPunctuationBoundary(ch: Char): Boolean {
         return ch == '.' || ch == ',' || ch == '!' || ch == '?' || ch == '।' ||
+            ch == '؟' || ch == '،' || ch == '؛' || ch == '۔' ||
             ch == ';' || ch == ':' || ch == '\n'
     }
 

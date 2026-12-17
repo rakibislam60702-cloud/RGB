@@ -17,149 +17,327 @@
         android:paddingTop="0dp"
         android:paddingBottom="2dp">
 
-    <!-- Top Toolbar Container: Normal Toolbar Icons + Toolbar-Anchored Electric Cyan Neon Capsule Overlay -->
+    <!-- Single-Row Minimal Gboard-Style Dynamic Toolbar (Left Launcher + Center Dynamic/Launcher + Right Mic) -->
     <FrameLayout
         android:id="@+id/topBarContainer"
         android:layout_width="match_parent"
-        android:layout_height="42dp"
-        android:background="@android:color/transparent"
+        android:layout_height="46dp"
+        android:background="#17181C"
         android:clipChildren="false"
         android:clipToPadding="false">
 
-        <HorizontalScrollView
-            android:id="@+id/topBarScroll"
+        <LinearLayout
+            android:id="@+id/minimalToolbarRow"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
-            android:layout_marginHorizontal="6dp"
-            android:layout_marginVertical="2dp"
+            android:background="@android:color/transparent"
             android:clipChildren="false"
             android:clipToPadding="false"
-            android:fillViewport="true"
-            android:scrollbars="none">
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingHorizontal="6dp">
 
-            <LinearLayout
-                android:id="@+id/topBar"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
+            <!-- Permanent Left: Four-Square Launcher Button -->
+            <ImageButton
+                android:id="@+id/btnLauncher"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
                 android:background="@android:color/transparent"
+                android:contentDescription="@string/cd_launcher_menu"
+                android:padding="9dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/ic_kb_launcher_grid" />
+
+            <!-- Center Mutual-Exclusive Slot: Dynamic Center Area OR Expanded Feature Launcher -->
+            <FrameLayout
+                android:id="@+id/toolbarCenterSlot"
+                android:layout_width="0dp"
+                android:layout_height="match_parent"
+                android:layout_marginHorizontal="4dp"
+                android:layout_weight="1"
                 android:clipChildren="false"
-                android:gravity="center_vertical"
-                android:orientation="horizontal"
-                android:paddingHorizontal="6dp"
-                android:paddingVertical="1dp"
-                android:visibility="visible">
-
-                <TextView
-                    android:id="@+id/tvBrandSignature"
-                    android:layout_width="wrap_content"
-                    android:layout_height="26dp"
-                    android:layout_marginEnd="4dp"
-                    android:ellipsize="end"
-                    android:gravity="center"
-                    android:letterSpacing="0.02"
-                    android:maxLines="1"
-                    android:paddingHorizontal="9dp"
-                    android:text="@string/brand_header_title"
-                    android:textColor="#FFFFFF"
-                    android:textSize="10.5sp"
-                    android:textStyle="bold" />
+                android:clipToPadding="false">
 
                 <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:minWidth="32dp">
+                    android:id="@+id/dynamicCenterArea"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipChildren="false"
+                    android:clipToPadding="false">
 
-                    <ImageButton
-                        android:id="@+id/btnEmoji"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:layout_gravity="center"
+                    <!-- Priority 1: Live Typing Word Suggestions, Undo, Special Features & Inline All Clear -->
+                    <LinearLayout
+                        android:id="@+id/suggestionRowContainer"
+                        android:layout_width="match_parent"
+                        android:layout_height="match_parent"
                         android:background="@android:color/transparent"
-                        android:contentDescription="@string/cd_emoji"
-                        android:padding="1dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_kb_emoji" />
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingVertical="2dp"
+                        android:visibility="gone">
+
+                        <HorizontalScrollView
+                            android:id="@+id/suggestionBar"
+                            android:layout_width="0dp"
+                            android:layout_height="match_parent"
+                            android:layout_weight="1"
+                            android:clipToPadding="false"
+                            android:fillViewport="false"
+                            android:scrollbars="none">
+
+                            <LinearLayout
+                                android:id="@+id/suggestionContainer"
+                                android:layout_width="wrap_content"
+                                android:layout_height="match_parent"
+                                android:gravity="center_vertical"
+                                android:orientation="horizontal" />
+                        </HorizontalScrollView>
+
+                        <LinearLayout
+                            android:id="@+id/btnInlineAllClear"
+                            android:layout_width="wrap_content"
+                            android:layout_height="28dp"
+                            android:layout_marginStart="6dp"
+                            android:clickable="true"
+                            android:contentDescription="@string/cd_all_clear"
+                            android:elevation="6dp"
+                            android:focusable="true"
+                            android:gravity="center_vertical"
+                            android:orientation="horizontal"
+                            android:paddingHorizontal="10dp"
+                            android:visibility="gone">
+
+                            <ImageView
+                                android:layout_width="13dp"
+                                android:layout_height="13dp"
+                                android:layout_marginEnd="5dp"
+                                android:contentDescription="@null"
+                                android:src="@drawable/ic_kb_all_clear_sparkle" />
+
+                            <TextView
+                                android:id="@+id/tvInlineAllClearLabel"
+                                android:layout_width="wrap_content"
+                                android:layout_height="wrap_content"
+                                android:ellipsize="end"
+                                android:maxLines="1"
+                                android:singleLine="true"
+                                android:text="@string/action_all_clear"
+                                android:textColor="#FFFFFF"
+                                android:textSize="11sp"
+                                android:textStyle="bold" />
+                        </LinearLayout>
+                    </LinearLayout>
+
+                    <!-- Priority 2 & 3: Smart Screenshot & Clipboard Preview Pill inside Dynamic Center Area -->
+                    <LinearLayout
+                        android:id="@+id/smartClipPopup"
+                        android:layout_width="wrap_content"
+                        android:layout_height="34dp"
+                        android:layout_gravity="center"
+                        android:clickable="true"
+                        android:elevation="6dp"
+                        android:focusable="true"
+                        android:gravity="center_vertical"
+                        android:minWidth="136dp"
+                        android:orientation="horizontal"
+                        android:paddingStart="7dp"
+                        android:paddingEnd="5dp"
+                        android:paddingVertical="3dp"
+                        android:visibility="gone">
+
+                        <FrameLayout
+                            android:id="@+id/smartClipThumbContainer"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginEnd="6dp">
+
+                            <ImageView
+                                android:id="@+id/ivSmartClipIcon"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:contentDescription="@null"
+                                android:padding="5dp"
+                                android:scaleType="centerInside"
+                                android:src="@drawable/ic_kb_copy" />
+
+                            <TextView
+                                android:id="@+id/tvSmartClipFallbackBadge"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:gravity="center"
+                                android:maxLines="1"
+                                android:text="IMG"
+                                android:textColor="#FFD54F"
+                                android:textSize="10sp"
+                                android:textStyle="bold"
+                                android:visibility="gone" />
+                        </FrameLayout>
+
+                        <ImageView
+                            android:id="@+id/ivSmartClipTypeIcon"
+                            android:layout_width="14dp"
+                            android:layout_height="14dp"
+                            android:layout_marginEnd="5dp"
+                            android:contentDescription="@null"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_image"
+                            android:visibility="gone" />
+
+                        <TextView
+                            android:id="@+id/tvSmartClipLabel"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:ellipsize="end"
+                            android:maxLines="1"
+                            android:maxWidth="168dp"
+                            android:singleLine="true"
+                            android:textColor="#FFFFFF"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+
+                        <TextView
+                            android:id="@+id/btnSmartClipClose"
+                            android:layout_width="26dp"
+                            android:layout_height="26dp"
+                            android:layout_marginStart="4dp"
+                            android:clickable="true"
+                            android:contentDescription="@string/cd_dismiss_preview"
+                            android:focusable="true"
+                            android:gravity="center"
+                            android:text="✕"
+                            android:textColor="#C4D4EE"
+                            android:textSize="12sp"
+                            android:textStyle="bold" />
+                    </LinearLayout>
                 </FrameLayout>
 
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:minWidth="32dp">
+                <!-- Launcher Panel (Hidden when closed; contains complete toolbar items on tap of Four-Square Launcher) -->
+                <HorizontalScrollView
+                    android:id="@+id/topBarScroll"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:layout_marginVertical="3dp"
+                    android:clipChildren="false"
+                    android:clipToPadding="false"
+                    android:fillViewport="true"
+                    android:scrollbars="none"
+                    android:visibility="gone">
 
-                    <ImageButton
-                        android:id="@+id/btnSticker"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:layout_gravity="center"
+                    <LinearLayout
+                        android:id="@+id/topBar"
+                        android:layout_width="wrap_content"
+                        android:layout_height="match_parent"
                         android:background="@android:color/transparent"
-                        android:contentDescription="@string/cd_stickers"
-                        android:padding="1dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_kb_sticker" />
-                </FrameLayout>
+                        android:clipChildren="false"
+                        android:gravity="center_vertical"
+                        android:orientation="horizontal"
+                        android:paddingHorizontal="6dp"
+                        android:paddingVertical="1dp"
+                        android:visibility="visible">
 
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:minWidth="32dp">
+                        <TextView
+                            android:id="@+id/tvBrandSignature"
+                            android:layout_width="wrap_content"
+                            android:layout_height="26dp"
+                            android:layout_marginEnd="6dp"
+                            android:ellipsize="end"
+                            android:gravity="center"
+                            android:letterSpacing="0.02"
+                            android:maxLines="1"
+                            android:paddingHorizontal="9dp"
+                            android:text="@string/brand_header_title"
+                            android:textColor="#FFFFFF"
+                            android:textSize="10.5sp"
+                            android:textStyle="bold" />
 
-                    <ImageButton
-                        android:id="@+id/btnClipboard"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:layout_gravity="center"
-                        android:background="@android:color/transparent"
-                        android:contentDescription="@string/cd_clipboard"
-                        android:padding="6dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_kb_clipboard" />
-                </FrameLayout>
+                        <ImageButton
+                            android:id="@+id/btnEmoji"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="@string/cd_emoji"
+                            android:padding="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_emoji" />
 
-                <FrameLayout
-                    android:layout_width="0dp"
-                    android:layout_height="32dp"
-                    android:layout_weight="1"
-                    android:minWidth="32dp">
+                        <ImageButton
+                            android:id="@+id/btnSticker"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="@string/cd_stickers"
+                            android:padding="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_sticker" />
 
-                    <ImageButton
-                        android:id="@+id/btnMic"
-                        android:layout_width="30dp"
-                        android:layout_height="30dp"
-                        android:layout_gravity="center"
-                        android:background="@android:color/transparent"
-                        android:contentDescription="@string/cd_voice_mic"
-                        android:padding="1dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/ic_kb_mic" />
-                </FrameLayout>
+                        <ImageButton
+                            android:id="@+id/btnClipboard"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="@string/cd_clipboard"
+                            android:padding="7dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_clipboard" />
+
+                        <ImageButton
+                            android:id="@+id/btnLauncherCopy"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:layout_marginEnd="4dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="@string/cd_copy_selection"
+                            android:padding="7dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_copy" />
+
+                        <ImageButton
+                            android:id="@+id/btnAiHub"
+                            android:layout_width="44dp"
+                            android:layout_height="26dp"
+                            android:layout_marginEnd="4dp"
+                            android:contentDescription="@string/cd_ai_hub"
+                            android:paddingHorizontal="9dp"
+                            android:paddingVertical="3.5dp"
+                            android:scaleType="centerInside"
+                            android:src="@drawable/ic_kb_ai_feather" />
+
+                        <ImageButton
+                            android:id="@+id/btnKeyboardSettings"
+                            android:layout_width="34dp"
+                            android:layout_height="34dp"
+                            android:background="@android:color/transparent"
+                            android:contentDescription="@string/cd_keyboard_settings"
+                            android:padding="6dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_settings_cyan" />
+                    </LinearLayout>
+                </HorizontalScrollView>
+            </FrameLayout>
+
+            <!-- Permanent Right: Voice Microphone Button -->
+            <FrameLayout
+                android:id="@+id/micSlotContainer"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:clipChildren="false"
+                android:clipToPadding="false">
 
                 <ImageButton
-                    android:id="@+id/btnAiHub"
-                    android:layout_width="44dp"
-                    android:layout_height="26dp"
-                    android:layout_marginStart="3dp"
-                    android:contentDescription="@string/cd_ai_hub"
-                    android:paddingHorizontal="9dp"
-                    android:paddingVertical="3.5dp"
-                    android:scaleType="centerInside"
-                    android:src="@drawable/ic_kb_ai_feather" />
-
-                <ImageButton
-                    android:id="@+id/btnKeyboardSettings"
-                    android:layout_width="30dp"
-                    android:layout_height="30dp"
-                    android:layout_marginStart="4dp"
+                    android:id="@+id/btnMic"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_gravity="center"
                     android:background="@android:color/transparent"
-                    android:contentDescription="@string/cd_keyboard_settings"
-                    android:padding="5dp"
+                    android:contentDescription="@string/cd_voice_mic"
+                    android:padding="2dp"
                     android:scaleType="fitCenter"
-                    android:src="@drawable/ic_kb_settings_cyan"
-                    android:visibility="visible" />
-            </LinearLayout>
-        </HorizontalScrollView>
+                    android:src="@drawable/ic_kb_mic" />
+            </FrameLayout>
+        </LinearLayout>
 
         <!-- Compact Centered Neon AI Microphone Capsule anchored to btnMic inside topBarContainer -->
         <com.example.ui.views.NeonVoiceCapsuleOverlayView
@@ -366,69 +544,6 @@
             android:textColor="#FB7185"
             android:textSize="13sp"
             android:textStyle="bold" />
-    </LinearLayout>
-
-    <!-- Suggestion & Action Row (Word Chips Left + Elevated Neon-Gold "All Clear" Right) -->
-    <LinearLayout
-        android:id="@+id/suggestionRowContainer"
-        android:layout_width="match_parent"
-        android:layout_height="32dp"
-        android:background="#17181C"
-        android:elevation="4dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
-        android:paddingHorizontal="8dp"
-        android:paddingVertical="2dp">
-
-        <HorizontalScrollView
-            android:id="@+id/suggestionBar"
-            android:layout_width="0dp"
-            android:layout_height="match_parent"
-            android:layout_weight="1"
-            android:clipToPadding="false"
-            android:fillViewport="false"
-            android:scrollbars="none">
-
-            <LinearLayout
-                android:id="@+id/suggestionContainer"
-                android:layout_width="wrap_content"
-                android:layout_height="match_parent"
-                android:gravity="center_vertical"
-                android:orientation="horizontal" />
-        </HorizontalScrollView>
-
-        <LinearLayout
-            android:id="@+id/btnInlineAllClear"
-            android:layout_width="wrap_content"
-            android:layout_height="26dp"
-            android:layout_marginStart="8dp"
-            android:clickable="true"
-            android:contentDescription="@string/cd_all_clear"
-            android:elevation="8dp"
-            android:focusable="true"
-            android:gravity="center_vertical"
-            android:orientation="horizontal"
-            android:paddingHorizontal="10dp"
-            android:visibility="gone">
-
-            <ImageView
-                android:layout_width="13dp"
-                android:layout_height="13dp"
-                android:layout_marginEnd="5dp"
-                android:contentDescription="@null"
-                android:src="@drawable/ic_kb_all_clear_sparkle" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:maxLines="1"
-                android:singleLine="true"
-                android:text="@string/action_all_clear"
-                android:textColor="#FFFFFF"
-                android:textSize="11sp"
-                android:textStyle="bold" />
-        </LinearLayout>
     </LinearLayout>
 
     <!-- In-keyboard Clipboard Manager panel (opened via 📋) -->
@@ -1259,88 +1374,7 @@
             android:textStyle="bold" />
     </LinearLayout>
 
-    <!-- Smart Clipboard & Screenshot Floating Glass Pill (remains visible until typed, tapped, or manually dismissed) -->
-    <LinearLayout
-        android:id="@+id/smartClipPopup"
-        android:layout_width="wrap_content"
-        android:layout_height="34dp"
-        android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="42dp"
-        android:clickable="true"
-        android:elevation="12dp"
-        android:focusable="true"
-        android:gravity="center_vertical"
-        android:minWidth="136dp"
-        android:orientation="horizontal"
-        android:paddingStart="7dp"
-        android:paddingEnd="5dp"
-        android:paddingVertical="3dp"
-        android:visibility="gone">
-
-        <FrameLayout
-            android:id="@+id/smartClipThumbContainer"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginEnd="6dp">
-
-            <ImageView
-                android:id="@+id/ivSmartClipIcon"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:contentDescription="@null"
-                android:padding="6dp"
-                android:scaleType="centerInside"
-                android:src="@drawable/ic_kb_copy" />
-
-            <TextView
-                android:id="@+id/tvSmartClipFallbackBadge"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:maxLines="1"
-                android:text="IMG"
-                android:textColor="#FFD54F"
-                android:textSize="10sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </FrameLayout>
-
-        <ImageView
-            android:id="@+id/ivSmartClipTypeIcon"
-            android:layout_width="15dp"
-            android:layout_height="15dp"
-            android:layout_marginEnd="5dp"
-            android:contentDescription="@null"
-            android:scaleType="fitCenter"
-            android:src="@drawable/ic_kb_image"
-            android:visibility="gone" />
-
-        <TextView
-            android:id="@+id/tvSmartClipLabel"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:maxWidth="175dp"
-            android:singleLine="true"
-            android:textColor="#FFFFFF"
-            android:textSize="12.5sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnSmartClipClose"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_marginStart="4dp"
-            android:clickable="true"
-            android:contentDescription="@string/cd_dismiss_preview"
-            android:focusable="true"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="#C4D4EE"
-            android:textSize="12sp"
-            android:textStyle="bold" />
-    </LinearLayout>
+    <!-- smartClipPopup relocated cleanly inside dynamicCenterArea of the single-row toolbar -->
 
     <!-- Top Animated "Zoom View" Spacebar Cursor Loupe (slides in from right, pans text on #7AA2F7 cursor, slides out left) -->
     <com.example.ui.views.SpacebarZoomLoupeView

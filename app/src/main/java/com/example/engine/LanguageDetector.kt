@@ -86,7 +86,8 @@ object LanguageDetector {
 
     fun isUrduSpecificChar(ch: Char): Boolean =
         ch == 'پ' || ch == 'چ' || ch == 'ژ' || ch == 'گ' || ch == 'ے' ||
-            ch == 'ہ' || ch == 'ں' || ch == 'ڈ' || ch == 'ڑ' || ch == 'ٹ'
+            ch == 'ہ' || ch == 'ں' || ch == 'ڈ' || ch == 'ڑ' || ch == 'ٹ' ||
+            ch == 'ک' || ch == 'ی' || ch == 'ھ'
 
     fun detect(
         recentText: String,
@@ -109,6 +110,8 @@ object LanguageDetector {
         val tokens = tokenizeRecentWords(recentText)
         var sawBengali = containsBengali(recentText)
         var sawHindi = containsDevanagari(recentText)
+        var sawArabic = false
+        var sawUrdu = false
         var sawEnglish = false
         var sawRomanBengali = false
 
@@ -116,6 +119,13 @@ object LanguageDetector {
             when {
                 containsBengali(tok) -> sawBengali = true
                 containsDevanagari(tok) -> sawHindi = true
+                containsArabicScript(tok) -> {
+                    if (active == "ur" || tok.any { isUrduSpecificChar(it) }) {
+                        sawUrdu = true
+                    } else {
+                        sawArabic = true
+                    }
+                }
                 isLatinToken(tok) -> {
                     val lower = tok.lowercase()
                     when {
@@ -144,8 +154,8 @@ object LanguageDetector {
             tokenLang == DetectedLanguage.BENGALI || sawBengali -> DetectedLanguage.BENGALI
             tokenLang == DetectedLanguage.ROMAN_BENGALI || sawRomanBengali -> DetectedLanguage.ROMAN_BENGALI
             tokenLang == DetectedLanguage.HINDI || sawHindi -> DetectedLanguage.HINDI
-            tokenLang == DetectedLanguage.URDU -> DetectedLanguage.URDU
-            tokenLang == DetectedLanguage.ARABIC -> DetectedLanguage.ARABIC
+            tokenLang == DetectedLanguage.URDU || sawUrdu -> DetectedLanguage.URDU
+            tokenLang == DetectedLanguage.ARABIC || sawArabic -> DetectedLanguage.ARABIC
             else -> defaultLanguageForId(active)
         }
 
@@ -305,7 +315,7 @@ object LanguageDetector {
         if (text.isBlank()) return emptyList()
         return text.trim()
             .takeLast(140)
-            .split(Regex("[\\s.,!?।;:\\n\"'()\\[\\]{}]+"))
+            .split(Regex("[\\s.,!?।؟،؛۔;:\\n\"'()\\[\\]{}]+"))
             .filter { it.isNotBlank() }
     }
 }

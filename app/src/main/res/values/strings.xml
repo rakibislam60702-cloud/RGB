@@ -114,6 +114,12 @@
     <string name="manual_image_pick_failed">Unable to open image picker</string>
     <string name="clipboard_auto_shot_disabled_hint">Auto screenshot detection is off — tap here or Pick Image to insert a photo.</string>
     <string name="cd_dismiss_preview">Dismiss preview</string>
+    <string name="cd_launcher_menu">Open toolbar menu</string>
+    <string name="cd_copy_selection">Copy text</string>
+    <string name="action_copy_short">Copy</string>
+    <string name="toast_copied_selection">Copied to clipboard</string>
+    <string name="smart_shot_tap_label">Screenshot</string>
+    <string name="smart_shot_tap_label_bn">স্ক্রিনশট</string>
 
     <!-- Download Languages Tab -->
     <string name="languages_header">Languages</string>

@@ -55,6 +55,8 @@ object OfflineModelLoader {
         getLanguageBundle("en", context)
         getLanguageBundle("bn", context)
         getLanguageBundle("hi", context)
+        getLanguageBundle("ar", context)
+        getLanguageBundle("ur", context)
         getRomanizedBundle(context)
     }
 
@@ -62,6 +64,8 @@ object OfflineModelLoader {
         val norm = when (languageId.lowercase()) {
             "bn" -> "bn"
             "hi" -> "hi"
+            "ar" -> "ar"
+            "ur" -> "ur"
             else -> "en"
         }
         synchronized(lock) {
@@ -86,6 +90,8 @@ object OfflineModelLoader {
         val norm = when (languageId.lowercase()) {
             "bn" -> "bn"
             "hi" -> "hi"
+            "ar" -> "ar"
+            "ur" -> "ur"
             else -> "en"
         }
         return synchronized(lock) { languageBundles[norm] }
@@ -139,51 +145,83 @@ object OfflineModelLoader {
         val biAsset = "language_models/${lang}_bigram.bin"
         val triAsset = "language_models/${lang}_trigram.bin"
 
-        val (dictEntries, dictFromAsset) = decodePrk1OrFallback(
-            assetName = dictAsset,
-            bytes = readAssetBytes(context, dictAsset),
-            expectedKind = OfflineModelFormat.KIND_DICTIONARY
-        ) {
+        val builtInDictEntries: () -> List<OfflineModelFormat.Prk1Entry> = {
             val list = when (lang) {
                 "bn" -> MultilingualDictionaries.bengaliDictionary
                 "hi" -> MultilingualDictionaries.hindiDictionary
+                "ar" -> MultilingualDictionaries.arabicDictionary
+                "ur" -> MultilingualDictionaries.urduDictionary
                 else -> MultilingualDictionaries.englishDictionary
             }
             list.mapIndexed { idx, w -> OfflineModelFormat.Prk1Entry(w, "", 100_000 - idx * 40) }
         }
-
-        val (uniEntries, uniFromAsset) = decodePrk1OrFallback(
-            assetName = uniAsset,
-            bytes = readAssetBytes(context, uniAsset),
-            expectedKind = OfflineModelFormat.KIND_UNIGRAM
-        ) {
-            dictEntries
-        }
-
-        val (biEntries, _) = decodePrk1OrFallback(
-            assetName = biAsset,
-            bytes = readAssetBytes(context, biAsset),
-            expectedKind = OfflineModelFormat.KIND_BIGRAM
-        ) {
+        val builtInBigramEntries: () -> List<OfflineModelFormat.Prk1Entry> = {
             val map = when (lang) {
                 "bn" -> MultilingualDictionaries.bengaliBigrams
                 "hi" -> MultilingualDictionaries.hindiBigrams
+                "ar" -> MultilingualDictionaries.arabicBigrams
+                "ur" -> MultilingualDictionaries.urduBigrams
                 else -> MultilingualDictionaries.englishBigrams
             }
             flattenStaticNgrams(map)
         }
-
-        val (triEntries, _) = decodePrk1OrFallback(
-            assetName = triAsset,
-            bytes = readAssetBytes(context, triAsset),
-            expectedKind = OfflineModelFormat.KIND_TRIGRAM
-        ) {
+        val builtInTrigramEntries: () -> List<OfflineModelFormat.Prk1Entry> = {
             val map = when (lang) {
                 "bn" -> MultilingualDictionaries.bengaliTrigrams
                 "hi" -> MultilingualDictionaries.hindiTrigrams
+                "ar" -> MultilingualDictionaries.arabicTrigrams
+                "ur" -> MultilingualDictionaries.urduTrigrams
                 else -> MultilingualDictionaries.englishTrigrams
             }
             flattenStaticNgrams(map)
+        }
+
+        val dictBytes = readAssetBytes(context, dictAsset)
+        val useBuiltInInMemoryOnly = lang in setOf("ar", "ur") && dictBytes == null
+
+        val (dictEntries, dictFromAsset) = if (useBuiltInInMemoryOnly) {
+            builtInDictEntries() to false
+        } else {
+            decodePrk1OrFallback(
+                assetName = dictAsset,
+                bytes = dictBytes,
+                expectedKind = OfflineModelFormat.KIND_DICTIONARY,
+                fallbackEntries = builtInDictEntries
+            )
+        }
+
+        val (uniEntries, uniFromAsset) = if (useBuiltInInMemoryOnly) {
+            dictEntries to false
+        } else {
+            decodePrk1OrFallback(
+                assetName = uniAsset,
+                bytes = readAssetBytes(context, uniAsset),
+                expectedKind = OfflineModelFormat.KIND_UNIGRAM
+            ) {
+                dictEntries
+            }
+        }
+
+        val (biEntries, _) = if (useBuiltInInMemoryOnly) {
+            builtInBigramEntries() to false
+        } else {
+            decodePrk1OrFallback(
+                assetName = biAsset,
+                bytes = readAssetBytes(context, biAsset),
+                expectedKind = OfflineModelFormat.KIND_BIGRAM,
+                fallbackEntries = builtInBigramEntries
+            )
+        }
+
+        val (triEntries, _) = if (useBuiltInInMemoryOnly) {
+            builtInTrigramEntries() to false
+        } else {
+            decodePrk1OrFallback(
+                assetName = triAsset,
+                bytes = readAssetBytes(context, triAsset),
+                expectedKind = OfflineModelFormat.KIND_TRIGRAM,
+                fallbackEntries = builtInTrigramEntries
+            )
         }
 
         val trie = PrefixTrie(caseInsensitive = caseInsensitive)
@@ -204,6 +242,8 @@ object OfflineModelLoader {
         val starters = when (lang) {
             "bn" -> MultilingualDictionaries.bengaliStarters
             "hi" -> MultilingualDictionaries.hindiStarters
+            "ar" -> MultilingualDictionaries.arabicStarters
+            "ur" -> MultilingualDictionaries.urduStarters
             else -> MultilingualDictionaries.englishStarters
         }
 

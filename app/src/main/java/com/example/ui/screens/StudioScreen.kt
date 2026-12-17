@@ -1644,7 +1644,7 @@ fun StudioScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(playgroundMetrics.suggestionBarHeightDp.dp)
+                            .height((if (playgroundMetrics.suggestionBarHeightDp > 0) playgroundMetrics.suggestionBarHeightDp else 32).dp)
                             .zIndex(2f)
                             .background(Color(0xFF17181C))
                             .padding(horizontal = 8.dp, vertical = 2.dp),

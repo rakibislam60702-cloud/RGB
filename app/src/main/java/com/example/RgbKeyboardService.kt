@@ -115,6 +115,8 @@ import com.example.permissions.KeyboardPermissionHelper
 import com.example.rgbkeyboard.RgbKeyboardView
 import com.example.security.AntiTamperGuard
 import com.example.ui.components.SmartClipPopupCandidate
+import com.example.ui.components.SmartToolbarContentMode
+import com.example.ui.components.SmartToolbarStateResolver
 import com.example.ui.components.buildSmartClipPopupCandidate
 import com.example.ui.views.SpacebarZoomLoupeView
 import java.util.concurrent.atomic.AtomicLong
@@ -215,6 +217,9 @@ class RgbKeyboardService : InputMethodService() {
 
     private var imeKeyboardContainer: View? = null
     private var topBarContainer: View? = null
+    private var minimalToolbarRow: View? = null
+    private var dynamicCenterArea: View? = null
+    private var micSlotContainer: View? = null
     private var topBarScroll: HorizontalScrollView? = null
     private var topBar: View? = null
     private var voiceCapsuleOverlay: com.example.ui.views.NeonVoiceCapsuleOverlayView? = null
@@ -316,9 +321,11 @@ class RgbKeyboardService : InputMethodService() {
     private var imeKbSettingsContainer: LinearLayout? = null
     private var imeKeyboardSettingsController: ImeKeyboardSettingsController? = null
 
+    private var btnLauncher: ImageButton? = null
     private var btnEmoji: ImageButton? = null
     private var btnSticker: ImageButton? = null
     private var btnClipboard: ImageButton? = null
+    private var btnLauncherCopy: ImageButton? = null
     private var btnMic: ImageButton? = null
     private var btnKeyboardSettings: ImageButton? = null
     private var btnAiHub: ImageButton? = null
@@ -382,6 +389,9 @@ class RgbKeyboardService : InputMethodService() {
     private var lastRenderedFreshPasteClip: String = ""
     private var lastRenderedSuggestedEmojis: List<String> = emptyList()
     private var lastRenderedUndoText: String = ""
+    private var isLauncherOpen: Boolean = false
+    private var hasActiveTypingInField: Boolean = false
+    private var lastRenderedToolbarMode: SmartToolbarContentMode? = null
     private var activeSmartClipCandidate: SmartClipPopupCandidate? = null
     private val dismissedSmartClipKeys = linkedSetOf<String>()
     private var screenshotThumbCacheUri: String? = null
@@ -491,6 +501,8 @@ class RgbKeyboardService : InputMethodService() {
             onPartialText = { partial ->
                 FullAndFinalVoiceAndKeyboardEngine.safeRunOnUi {
                     if (partial.isNotBlank()) {
+                        hasActiveTypingInField = true
+                        isLauncherOpen = false
                         clearBanglishBuffer(finishComposing = false)
                         val cleanPartial = if (currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID &&
                             BengaliTransliterator.containsBengaliScript(partial)
@@ -621,7 +633,11 @@ class RgbKeyboardService : InputMethodService() {
 
         serviceScope.launch {
             runCatching {
-                clipboardManager.hasFreshTextClip.collect {
+                clipboardManager.hasFreshTextClip.collect { isFresh ->
+                    if (isFresh) {
+                        hasActiveTypingInField = false
+                        isLauncherOpen = false
+                    }
                     refreshSuggestions(immediate = true)
                 }
             }
@@ -629,7 +645,11 @@ class RgbKeyboardService : InputMethodService() {
 
         serviceScope.launch {
             runCatching {
-                clipboardManager.latestScreenshotClip.collect {
+                clipboardManager.latestScreenshotClip.collect { clip ->
+                    if (clip != null) {
+                        hasActiveTypingInField = false
+                        isLauncherOpen = false
+                    }
                     refreshSuggestions(immediate = true)
                 }
             }
@@ -642,10 +662,13 @@ class RgbKeyboardService : InputMethodService() {
 
         imeKeyboardContainer = root.findViewById(R.id.imeKeyboardContainer)
         topBarContainer = root.findViewById(R.id.topBarContainer)
+        minimalToolbarRow = root.findViewById(R.id.minimalToolbarRow)
+        dynamicCenterArea = root.findViewById(R.id.dynamicCenterArea)
+        micSlotContainer = root.findViewById(R.id.micSlotContainer)
         topBarScroll = root.findViewById(R.id.topBarScroll)
         topBar = root.findViewById(R.id.topBar)
-        topBar?.visibility = View.VISIBLE
         styleTopToolbar(topBar)
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         imeKeyboardContainer?.let { container ->
             ViewCompat.setOnApplyWindowInsetsListener(container) { v, windowInsets ->
                 val navInsets = windowInsets.getInsets(
@@ -662,19 +685,16 @@ class RgbKeyboardService : InputMethodService() {
             }
             ViewCompat.requestApplyInsets(container)
         }
-        topBarScroll?.setOnScrollChangeListener { _, _, _, _, _ ->
-            syncVoiceCapsuleMicAnchor()
-        }
         voiceCapsuleOverlay = root.findViewById(R.id.voiceCapsuleOverlay)
         voiceCapsuleOverlay?.onExpansionProgressListener = { progress ->
-            topBar?.alpha = (1f - progress * 1.65f).coerceIn(0f, 1f)
-            topBar?.translationX = 0f
+            minimalToolbarRow?.alpha = (1f - progress * 1.65f).coerceIn(0f, 1f)
+            minimalToolbarRow?.translationX = 0f
         }
         voiceCapsuleOverlay?.onToggleVoiceClick = {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
             stopVoiceTyping()
         }
-        topBar?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+        minimalToolbarRow?.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             syncVoiceCapsuleMicAnchor()
         }
         tvBrandSignature = root.findViewById(R.id.tvBrandSignature)
@@ -710,19 +730,32 @@ class RgbKeyboardService : InputMethodService() {
         styleStickerSearchTypingBar()
         styleEmojiSearchTypingBar()
 
+        btnLauncher = root.findViewById(R.id.btnLauncher)
         btnEmoji = root.findViewById(R.id.btnEmoji)
         btnSticker = root.findViewById(R.id.btnSticker)
         btnClipboard = root.findViewById(R.id.btnClipboard)
+        btnLauncherCopy = root.findViewById(R.id.btnLauncherCopy)
         btnMic = root.findViewById(R.id.btnMic)
         btnKeyboardSettings = root.findViewById(R.id.btnKeyboardSettings)
         btnAiHub = root.findViewById(R.id.btnAiHub)
 
+        btnLauncher?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(!isLauncherOpen)
+        }
+        btnLauncherCopy?.setOnClickListener {
+            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
+            handleCopySelectionOrAll()
+        }
         tvBrandSignature?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             handleOpenThemeCustomizer()
         }
         btnKeyboardSettings?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             isAiTopicTypingMode = false
             isStickerSearchTypingMode = false
             isEmojiSearchTypingMode = false
@@ -1004,6 +1037,7 @@ class RgbKeyboardService : InputMethodService() {
         // 1. Emoji (😊) -> Complete Modern 9-Category Unicode Emoji Library
         btnEmoji?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             isAiTopicTypingMode = false
             isStickerSearchTypingMode = false
             if (isEmojiSearchTypingMode) {
@@ -1017,6 +1051,7 @@ class RgbKeyboardService : InputMethodService() {
         // 1.5 Social Stickers -> Pick & Send Stickers to WhatsApp / Messenger / Telegram
         btnSticker?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             isAiTopicTypingMode = false
             isEmojiSearchTypingMode = false
             if (isStickerSearchTypingMode) {
@@ -1033,6 +1068,7 @@ class RgbKeyboardService : InputMethodService() {
         // 2. Clipboard (📋) -> Clipboard History Manager
         btnClipboard?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             isAiTopicTypingMode = false
             isStickerSearchTypingMode = false
             isEmojiSearchTypingMode = false
@@ -1048,6 +1084,10 @@ class RgbKeyboardService : InputMethodService() {
                 when (event.actionMasked) {
                     MotionEvent.ACTION_DOWN -> {
                         v.parent?.requestDisallowInterceptTouchEvent(true)
+                        if (isLauncherOpen) {
+                            isLauncherOpen = false
+                            updateToolbarTints()
+                        }
                         isAiTopicTypingMode = false
                         isStickerSearchTypingMode = false
                         isEmojiSearchTypingMode = false
@@ -1085,6 +1125,7 @@ class RgbKeyboardService : InputMethodService() {
         // 5. Single Unified ✨ AI Hub Button (Respects remote aiHub free/device overrides)
         btnAiHub?.setOnClickListener {
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            toggleLauncher(false)
             val latestLicense = trialLicenseManager.refreshState()
             currentLicenseState = latestLicense
             if (!isAiHubAllowed(latestLicense)) {
@@ -1209,6 +1250,9 @@ class RgbKeyboardService : InputMethodService() {
         super.onStartInputView(info, restarting)
         runCatching {
             isTypingWindowVisible = true
+            isLauncherOpen = false
+            hasActiveTypingInField = false
+            lastRenderedToolbarMode = null
             currentFieldPrivacyPolicy = InputPrivacyGuard.evaluateEditorInfo(info)
             clearBanglishBuffer(finishComposing = false)
             smartDeletionTracker.reset()
@@ -1251,7 +1295,6 @@ class RgbKeyboardService : InputMethodService() {
                 setOverlay(OverlayMode.NONE)
             }
             keyboardView?.setNumberPadMode(isNumericField)
-            topBar?.visibility = View.VISIBLE
             styleTopToolbar(topBar)
             styleBrandSignatureBadge(tvBrandSignature)
             updateToolbarTints()
@@ -1330,13 +1373,14 @@ class RgbKeyboardService : InputMethodService() {
     override fun onWindowShown() {
         super.onWindowShown()
         isTypingWindowVisible = true
-        topBar?.visibility = View.VISIBLE
+        isLauncherOpen = false
         if (!latestVoiceState.isVisualizerActive) {
-            topBar?.alpha = 1f
-            topBar?.translationX = 0f
+            minimalToolbarRow?.alpha = 1f
+            minimalToolbarRow?.translationX = 0f
         }
         styleTopToolbar(topBar)
         styleBrandSignatureBadge(tvBrandSignature)
+        updateToolbarTints()
         keyboardView?.resumeAnimations()
         clipboardManager.startScreenshotObserver()
         if (com.example.permissions.MicrophonePermissionManager.hasPermission(this) && !latestVoiceState.isVisualizerActive) {
@@ -1356,11 +1400,14 @@ class RgbKeyboardService : InputMethodService() {
         } else if (activeOverlay == OverlayMode.STICKER_SELECTOR) {
             populateStickerStyleSelector()
         }
+        refreshSuggestions(immediate = true)
     }
 
     override fun onWindowHidden() {
         super.onWindowHidden()
         isTypingWindowVisible = false
+        isLauncherOpen = false
+        hasActiveTypingInField = false
         clipboardManager.stopScreenshotObserver()
         isStickerSearchTypingMode = false
         stickerSearchTypingBar?.visibility = View.GONE
@@ -1373,9 +1420,9 @@ class RgbKeyboardService : InputMethodService() {
         dismissAllClearPopup()
         hideCursorZoomLoupeImmediately()
         voiceCapsuleOverlay?.setAnimationState(OnlineVoiceTypingController.MicAnimationState.MIC_OFF)
-        topBar?.alpha = 1f
-        topBar?.translationX = 0f
-        smartClipPopup?.visibility = View.GONE
+        minimalToolbarRow?.alpha = 1f
+        minimalToolbarRow?.translationX = 0f
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
         uiHandler.removeCallbacks(micHoldLockRunnable)
     }
@@ -1411,6 +1458,8 @@ class RgbKeyboardService : InputMethodService() {
     override fun onFinishInputView(finishingInput: Boolean) {
         super.onFinishInputView(finishingInput)
         isTypingWindowVisible = false
+        isLauncherOpen = false
+        hasActiveTypingInField = false
         clipboardManager.stopScreenshotObserver()
         isStickerSearchTypingMode = false
         stickerSearchTypingBar?.visibility = View.GONE
@@ -1424,7 +1473,7 @@ class RgbKeyboardService : InputMethodService() {
         emojiBackspaceTapDetector.reset()
         dismissAllClearPopup()
         hideCursorZoomLoupeImmediately()
-        smartClipPopup?.visibility = View.GONE
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         if (hasActiveVoiceComposing) {
             withSafeInputConnection { it.finishComposingText() }
             hasActiveVoiceComposing = false
@@ -1487,6 +1536,9 @@ class RgbKeyboardService : InputMethodService() {
         }
         imeKeyboardContainer = null
         topBarContainer = null
+        minimalToolbarRow = null
+        dynamicCenterArea = null
+        micSlotContainer = null
         topBarScroll = null
         topBar = null
         voiceCapsuleOverlay = null
@@ -1566,9 +1618,11 @@ class RgbKeyboardService : InputMethodService() {
         imeKbSettingsScroll = null
         imeKbSettingsContainer = null
         imeKeyboardSettingsController = null
+        btnLauncher = null
         btnEmoji = null
         btnSticker = null
         btnClipboard = null
+        btnLauncherCopy = null
         btnMic = null
         btnKeyboardSettings = null
         btnAiHub = null
@@ -1591,7 +1645,6 @@ class RgbKeyboardService : InputMethodService() {
     private fun applyTrialLockState() {
         runCatching {
             trialLockPanel?.visibility = View.GONE
-            topBar?.visibility = View.VISIBLE
             // Strictly lock Banglish (BN-EN) when not VIP & not ad-claimed: auto-revert to free English typing
             if (!isBanglishAllowed(currentLicenseState) &&
                 currentSettings.activeLanguageId == LanguageCatalog.BANGLISH_ID
@@ -1620,32 +1673,30 @@ class RgbKeyboardService : InputMethodService() {
                 stickerPanel?.visibility = View.GONE
                 keyboardView?.visibility = View.VISIBLE
             }
-            val showSuggestionRow = activeOverlay == OverlayMode.NONE && !isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode
-            suggestionRowContainer?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
-            suggestionBar?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
             val isVipVisuals = true
             val boardBgColor = Color.parseColor("#1F2024")
             imeKeyboardContainer?.setBackgroundColor(boardBgColor)
-            suggestionRowContainer?.setBackgroundColor(Color.parseColor("#17181C"))
+            suggestionRowContainer?.setBackgroundColor(Color.TRANSPARENT)
             suggestionBar?.setBackgroundColor(Color.TRANSPARENT)
             keyboardView?.setVipVisualsEnabled(isVipVisuals)
             keyboardView?.setTouchResponseBlocked(currentSettings.touchEffect == TouchTypingEffect.NONE)
             keyboardView?.updateSettings(currentSettings)
             styleTopToolbar(topBar)
             updateToolbarTints()
-            refreshSuggestions()
+            refreshSuggestions(immediate = true)
         }
     }
 
     private fun setOverlay(mode: OverlayMode) {
         activeOverlay = mode
         if (mode != OverlayMode.NONE) {
+            isLauncherOpen = false
             isAiTopicTypingMode = false
             isStickerSearchTypingMode = false
             isEmojiSearchTypingMode = false
             hideCursorZoomLoupeImmediately()
             dismissOneTimeClipChips()
-            smartClipPopup?.visibility = View.GONE
+            applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         }
         if (mode != OverlayMode.STICKER_SELECTOR) {
             closeStickerPreviewOverlay()
@@ -1654,7 +1705,6 @@ class RgbKeyboardService : InputMethodService() {
             dismissAllClearPopup()
         }
         trialLockPanel?.visibility = View.GONE
-        topBar?.visibility = View.VISIBLE
         aiTopicTypingBar?.visibility = if (isAiTopicTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
         stickerSearchTypingBar?.visibility = if (isStickerSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
         emojiSearchTypingBar?.visibility = if (isEmojiSearchTypingMode && mode == OverlayMode.NONE) View.VISIBLE else View.GONE
@@ -1668,9 +1718,6 @@ class RgbKeyboardService : InputMethodService() {
         aiHubPanel?.visibility = if (mode == OverlayMode.AI_HUB) View.VISIBLE else View.GONE
         keyboardSettingsPanel?.visibility = if (mode == OverlayMode.SETTINGS) View.VISIBLE else View.GONE
         keyboardView?.visibility = if (mode == OverlayMode.NONE) View.VISIBLE else View.GONE
-        val showSuggestionRow = mode == OverlayMode.NONE && !isAiTopicTypingMode && !isStickerSearchTypingMode && !isEmojiSearchTypingMode
-        suggestionRowContainer?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
-        suggestionBar?.visibility = if (showSuggestionRow) View.VISIBLE else View.GONE
         if (mode == OverlayMode.EMOJI) {
             setupEmojiPanel()
         }
@@ -1705,6 +1752,19 @@ class RgbKeyboardService : InputMethodService() {
         val neonPurple = Color.parseColor("#C084FC")
         val tileDarkBg = Color.parseColor("#0D1324")
         val tileRingRadius = 8.5f * density
+
+        btnLauncher?.setColorFilter(
+            if (isLauncherOpen) activeCyan else Color.parseColor("#CBD5E1"),
+            PorterDuff.Mode.SRC_IN
+        )
+        btnLauncher?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = 10f * density
+            setColor(if (isLauncherOpen) Color.parseColor("#13294B") else Color.parseColor("#10141E"))
+            if (isLauncherOpen) {
+                setStroke((1.35f * density).toInt().coerceAtLeast(1), activeCyan)
+            }
+        }
 
         val emojiActive = activeOverlay == OverlayMode.EMOJI
         btnEmoji?.clearColorFilter()
@@ -1747,17 +1807,29 @@ class RgbKeyboardService : InputMethodService() {
             )
         }
 
+        btnLauncherCopy?.setColorFilter(Color.parseColor("#26F7FD"), PorterDuff.Mode.SRC_IN)
+        btnLauncherCopy?.background = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = tileRingRadius
+            setColor(tileDarkBg)
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#8826F7FD"))
+        }
+
         btnMic?.clearColorFilter()
         btnMic?.background = if (latestVoiceState.isListening) {
             val micActiveStroke = if (latestVoiceState.isLockedContinuous) activeGold else activeVoice
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
-                cornerRadius = tileRingRadius
-                setColor(Color.TRANSPARENT)
+                cornerRadius = 999f * density
+                setColor(Color.parseColor("#10293E"))
                 setStroke((1.5f * density).toInt().coerceAtLeast(1), micActiveStroke)
             }
         } else {
-            null
+            GradientDrawable().apply {
+                shape = GradientDrawable.RECTANGLE
+                cornerRadius = 999f * density
+                setColor(Color.parseColor("#121726"))
+            }
         }
 
         val settingsActive = activeOverlay == OverlayMode.SETTINGS
@@ -1848,8 +1920,8 @@ class RgbKeyboardService : InputMethodService() {
         isEmojiSearchTypingMode = true
         isAiTopicTypingMode = false
         isStickerSearchTypingMode = false
+        isLauncherOpen = false
         activeOverlay = OverlayMode.NONE
-        topBar?.visibility = View.VISIBLE
         emojiPanel?.visibility = View.GONE
         stickerPanel?.visibility = View.GONE
         aiHubPanel?.visibility = View.GONE
@@ -1857,8 +1929,7 @@ class RgbKeyboardService : InputMethodService() {
         keyboardSettingsPanel?.visibility = View.GONE
         aiTopicTypingBar?.visibility = View.GONE
         stickerSearchTypingBar?.visibility = View.GONE
-        suggestionRowContainer?.visibility = View.GONE
-        suggestionBar?.visibility = View.GONE
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         emojiSearchTypingBar?.visibility = View.VISIBLE
         keyboardView?.visibility = View.VISIBLE
         refreshEmojiSearchViews()
@@ -2159,12 +2230,10 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun syncVoiceCapsuleMicAnchor() {
         val mic = btnMic ?: return
-        val slot = mic.parent as? View ?: return
-        val bar = topBar ?: return
-        val scroll = topBarScroll
-        val scrollOffset = scroll?.scrollX ?: 0
+        val slot = micSlotContainer ?: (mic.parent as? View) ?: return
+        val row = minimalToolbarRow ?: return
         if (mic.width > 0) {
-            val anchorX = (scroll?.left ?: 0) + bar.left + slot.left + mic.left + mic.width * 0.5f - scrollOffset
+            val anchorX = row.left + slot.left + mic.left + mic.width * 0.5f
             voiceCapsuleOverlay?.setMicAnchorCenterX(anchorX)
         }
     }
@@ -2417,6 +2486,81 @@ class RgbKeyboardService : InputMethodService() {
         }
     }
 
+    private fun toggleLauncher(open: Boolean) {
+        if (isLauncherOpen == open) return
+        isLauncherOpen = open
+        if (open) {
+            dismissAllClearPopup()
+            topBarScroll?.post { topBarScroll?.scrollTo(0, 0) }
+        }
+        updateToolbarTints()
+        refreshSuggestions(immediate = true)
+    }
+
+    private fun handleCopySelectionOrAll() {
+        val ic = currentInputConnection ?: return
+        val selected = runCatching { ic.getSelectedText(0)?.toString().orEmpty().trim() }.getOrDefault("")
+        val textToCopy = if (selected.isNotEmpty()) {
+            selected
+        } else {
+            val extracted = runCatching {
+                ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = 4000 }, 0)
+                    ?.text?.toString().orEmpty().trim()
+            }.getOrDefault("")
+            if (extracted.isNotEmpty()) {
+                extracted
+            } else {
+                val before = runCatching { ic.getTextBeforeCursor(2000, 0)?.toString().orEmpty() }.getOrDefault("")
+                val after = runCatching { ic.getTextAfterCursor(2000, 0)?.toString().orEmpty() }.getOrDefault("")
+                (before + after).trim()
+            }
+        }
+        if (textToCopy.isNotEmpty()) {
+            clipboardManager.copyAndSave(textToCopy)
+            runCatching {
+                android.widget.Toast.makeText(
+                    this,
+                    getString(R.string.toast_copied_selection),
+                    android.widget.Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
+    }
+
+    private fun applyToolbarCenterMode(mode: SmartToolbarContentMode) {
+        lastRenderedToolbarMode = mode
+        when (mode) {
+            SmartToolbarContentMode.LAUNCHER -> {
+                topBarScroll?.visibility = View.VISIBLE
+                dynamicCenterArea?.visibility = View.GONE
+                suggestionRowContainer?.visibility = View.GONE
+                suggestionBar?.visibility = View.GONE
+                smartClipPopup?.visibility = View.GONE
+            }
+            SmartToolbarContentMode.TYPING_SUGGESTIONS -> {
+                topBarScroll?.visibility = View.GONE
+                dynamicCenterArea?.visibility = View.VISIBLE
+                suggestionRowContainer?.visibility = View.VISIBLE
+                suggestionBar?.visibility = View.VISIBLE
+                smartClipPopup?.visibility = View.GONE
+            }
+            SmartToolbarContentMode.SCREENSHOT_PREVIEW,
+            SmartToolbarContentMode.CLIPBOARD_PREVIEW -> {
+                topBarScroll?.visibility = View.GONE
+                dynamicCenterArea?.visibility = View.VISIBLE
+                suggestionRowContainer?.visibility = View.GONE
+                suggestionBar?.visibility = View.GONE
+            }
+            SmartToolbarContentMode.IDLE_EMPTY -> {
+                topBarScroll?.visibility = View.GONE
+                dynamicCenterArea?.visibility = View.VISIBLE
+                suggestionRowContainer?.visibility = View.GONE
+                suggestionBar?.visibility = View.GONE
+                smartClipPopup?.visibility = View.GONE
+            }
+        }
+    }
+
     private fun renderSuggestionChips(
         prediction: SmartWordPredictor.PredictionResult,
         langId: String,
@@ -2429,12 +2573,6 @@ class RgbKeyboardService : InputMethodService() {
         screenshotClip: ScreenshotClip?,
         pendingUndoText: String
     ) {
-        updateSmartClipPopup(
-            freshPasteClip = freshPasteClip,
-            freshCopiedAtMs = freshCopiedAtMs,
-            screenshotClip = screenshotClip,
-            langId = langId
-        )
         val container = suggestionContainer ?: return
         val combinedPredictions = (prediction.suggestions.take(3) + prediction.extraSuggestions)
             .distinct()
@@ -2463,6 +2601,52 @@ class RgbKeyboardService : InputMethodService() {
         val screenshotUriStr = screenshotClip?.uri?.toString().orEmpty()
         val currentFontId = activeFontId()
 
+        val cleanPreviewText = FinalKeyboardAndAdsFix.sanitizePreviewText(freshPasteClip)
+        val clipCandidate = buildSmartClipPopupCandidate(
+            copiedText = cleanPreviewText,
+            copiedAtMs = freshCopiedAtMs,
+            screenshotUri = screenshotClip?.uri?.toString(),
+            screenshotAtMs = screenshotClip?.timestampMs ?: 0L,
+            dismissedKeys = dismissedSmartClipKeys
+        )?.takeIf { candidate ->
+            if (candidate.isScreenshot) {
+                !FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(this, candidate.screenshotUri)
+            } else {
+                !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(this, candidate.copiedText) &&
+                    !FullAndFinalVoiceAndKeyboardEngine.isClipboardDismissedOrShown(this, candidate.copiedText) &&
+                    FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
+            }
+        }
+
+        val hasContextualBanglaConvert = selectedBanglaConverted.isNotEmpty() || prediction.banglaConvertPreview.isNotEmpty()
+        val hasSuggestionChips = (smartEnabled && effectiveSuggestions.isNotEmpty()) ||
+            prediction.suggestedEmojis.isNotEmpty() ||
+            (isBanglishMode && banglaChipLabel.isNotEmpty())
+        val resolvedMode = SmartToolbarStateResolver.resolveSmartToolbarMode(
+            isLauncherOpen = isLauncherOpen,
+            isOverlayActive = activeOverlay != OverlayMode.NONE,
+            isInlineSearchTyping = isAiTopicTypingMode || isStickerSearchTypingMode || isEmojiSearchTypingMode,
+            isVoiceListening = latestVoiceState.isListening,
+            hasActiveTypingInField = hasActiveTypingInField || hasContextualBanglaConvert,
+            hasPendingUndo = pendingUndoText.isNotEmpty(),
+            hasSuggestionChipsToShow = hasSuggestionChips,
+            hasScreenshotCandidate = clipCandidate?.isScreenshot == true,
+            hasClipboardCandidate = clipCandidate != null && !clipCandidate.isScreenshot
+        )
+        applyToolbarCenterMode(resolvedMode)
+        if (resolvedMode == SmartToolbarContentMode.SCREENSHOT_PREVIEW ||
+            resolvedMode == SmartToolbarContentMode.CLIPBOARD_PREVIEW
+        ) {
+            updateSmartClipPopup(clipCandidate, langId)
+        } else {
+            smartClipPopup?.visibility = View.GONE
+            if (resolvedMode == SmartToolbarContentMode.TYPING_SUGGESTIONS ||
+                resolvedMode == SmartToolbarContentMode.IDLE_EMPTY
+            ) {
+                activeSmartClipCandidate = null
+            }
+        }
+
         if (effectiveSuggestions == lastRenderedSuggestions &&
             isVip == lastRenderedVipState &&
             smartEnabled == lastRenderedSmartEnabled &&
@@ -2472,7 +2656,8 @@ class RgbKeyboardService : InputMethodService() {
             screenshotUriStr == lastRenderedScreenshotUri &&
             freshPasteClip == lastRenderedFreshPasteClip &&
             prediction.suggestedEmojis == lastRenderedSuggestedEmojis &&
-            pendingUndoText == lastRenderedUndoText
+            pendingUndoText == lastRenderedUndoText &&
+            resolvedMode == lastRenderedToolbarMode
         ) {
             return
         }
@@ -2799,6 +2984,11 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun applyWordSuggestion(word: String, replaceTokenLength: Int) {
+        hasActiveTypingInField = true
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         syncVipVisualsQuietly()
         dismissAllClearPopup()
         dismissOneTimeClipChips()
@@ -2897,7 +3087,6 @@ class RgbKeyboardService : InputMethodService() {
 
     private fun styleTopToolbar(bar: View?) {
         val row = bar ?: return
-        row.visibility = View.VISIBLE
         row.alpha = 1f
         row.elevation = 0f
         row.setBackgroundColor(Color.TRANSPARENT)
@@ -2906,8 +3095,9 @@ class RgbKeyboardService : InputMethodService() {
         val density = resources.displayMetrics.density
         val radiusPx = 12f * density
         shell.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#05070D"))
+            setColor(Color.parseColor("#0B0E18"))
             cornerRadius = radiusPx
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#243B64"))
         }
         shell.clipToOutline = true
     }
@@ -3064,16 +3254,15 @@ class RgbKeyboardService : InputMethodService() {
         isStickerSearchTypingMode = true
         isAiTopicTypingMode = false
         isEmojiSearchTypingMode = false
+        isLauncherOpen = false
         activeOverlay = OverlayMode.NONE
         closeStickerPreviewOverlay()
-        topBar?.visibility = View.VISIBLE
         stickerPanel?.visibility = View.GONE
         aiHubPanel?.visibility = View.GONE
         clipboardPanel?.visibility = View.GONE
         emojiPanel?.visibility = View.GONE
         keyboardSettingsPanel?.visibility = View.GONE
-        suggestionRowContainer?.visibility = View.GONE
-        suggestionBar?.visibility = View.GONE
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         aiTopicTypingBar?.visibility = View.GONE
         emojiSearchTypingBar?.visibility = View.GONE
         stickerSearchTypingBar?.visibility = View.VISIBLE
@@ -3877,8 +4066,8 @@ class RgbKeyboardService : InputMethodService() {
         isAiTopicTypingMode = true
         isStickerSearchTypingMode = false
         isEmojiSearchTypingMode = false
+        isLauncherOpen = false
         activeOverlay = OverlayMode.NONE
-        topBar?.visibility = View.VISIBLE
         aiHubPanel?.visibility = View.GONE
         clipboardPanel?.visibility = View.GONE
         emojiPanel?.visibility = View.GONE
@@ -3886,8 +4075,7 @@ class RgbKeyboardService : InputMethodService() {
         keyboardSettingsPanel?.visibility = View.GONE
         stickerSearchTypingBar?.visibility = View.GONE
         emojiSearchTypingBar?.visibility = View.GONE
-        suggestionRowContainer?.visibility = View.GONE
-        suggestionBar?.visibility = View.GONE
+        applyToolbarCenterMode(SmartToolbarContentMode.IDLE_EMPTY)
         aiTopicTypingBar?.visibility = View.VISIBLE
         keyboardView?.visibility = View.VISIBLE
         refreshAiTopicDraftViews()
@@ -4678,14 +4866,6 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
 
-        val suggestionPx = (metrics.suggestionBarHeightDp * density).toInt()
-        suggestionRowContainer?.layoutParams?.let { lp ->
-            if (lp.height != suggestionPx) {
-                lp.height = suggestionPx
-                suggestionRowContainer?.layoutParams = lp
-            }
-        }
-
         val chipPx = (metrics.suggestionChipHeightDp * density).toInt()
         btnInlineAllClear?.layoutParams?.let { lp ->
             if (lp.height != chipPx) {
@@ -4705,15 +4885,15 @@ class RgbKeyboardService : InputMethodService() {
         }
 
         (smartClipPopup?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val targetPopupH = ((metrics.suggestionBarHeightDp + 2) * density).toInt()
-            if (lp.topMargin != toolbarPx || lp.height != targetPopupH) {
-                lp.topMargin = toolbarPx
+            val targetPopupH = ((metrics.suggestionChipHeightDp + 6) * density).toInt()
+            if (lp.topMargin != 0 || lp.height != targetPopupH) {
+                lp.topMargin = 0
                 lp.height = targetPopupH
                 smartClipPopup?.layoutParams = lp
             }
         }
         (cursorZoomLoupe?.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
-            val targetLoupeTop = ((metrics.toolbarHeightDp - 6).coerceAtLeast(24) * density).toInt()
+            val targetLoupeTop = ((metrics.toolbarHeightDp - 4).coerceAtLeast(30) * density).toInt()
             if (lp.topMargin != targetLoupeTop) {
                 lp.topMargin = targetLoupeTop
                 cursorZoomLoupe?.layoutParams = lp
@@ -4738,7 +4918,6 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun applySettingsToViews(settings: KeyboardSettings) {
-        topBar?.visibility = View.VISIBLE
         val effectiveSettings = if (!isBanglishAllowed(currentLicenseState) &&
             settings.activeLanguageId == LanguageCatalog.BANGLISH_ID
         ) {
@@ -4828,26 +5007,18 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun updateSmartClipPopup(
-        freshPasteClip: String,
-        freshCopiedAtMs: Long,
-        screenshotClip: ScreenshotClip?,
+        candidate: SmartClipPopupCandidate?,
         langId: String
     ) {
         val popup = smartClipPopup ?: return
-        if (activeOverlay != OverlayMode.NONE || isAiTopicTypingMode || isStickerSearchTypingMode || isEmojiSearchTypingMode || latestVoiceState.isListening) {
-            popup.visibility = View.GONE
-            return
-        }
-        val cleanPreviewText = FinalKeyboardAndAdsFix.sanitizePreviewText(freshPasteClip)
-        val candidate = buildSmartClipPopupCandidate(
-            copiedText = cleanPreviewText,
-            copiedAtMs = freshCopiedAtMs,
-            screenshotUri = screenshotClip?.uri?.toString(),
-            screenshotAtMs = screenshotClip?.timestampMs ?: 0L,
-            dismissedKeys = dismissedSmartClipKeys
-        )
-        if (candidate == null) {
-            activeSmartClipCandidate = null
+        if (candidate == null ||
+            isLauncherOpen ||
+            activeOverlay != OverlayMode.NONE ||
+            isAiTopicTypingMode ||
+            isStickerSearchTypingMode ||
+            isEmojiSearchTypingMode ||
+            latestVoiceState.isListening
+        ) {
             popup.visibility = View.GONE
             return
         }
@@ -4855,27 +5026,13 @@ class RgbKeyboardService : InputMethodService() {
         val alreadyRenderedSame = activeSmartClipCandidate == candidate && popup.visibility == View.VISIBLE
         if (alreadyRenderedSame) {
             if (candidate.isScreenshot) {
-                tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
+                tvSmartClipLabel?.text = if (isBanglaOrBanglish) {
+                    getString(R.string.smart_shot_tap_label_bn)
+                } else {
+                    getString(R.string.smart_shot_tap_label)
+                }
             }
             return
-        }
-        val canShowOnce = if (candidate.isScreenshot) {
-            !FullAndFinalVoiceAndKeyboardEngine.isScreenshotDismissed(this, candidate.screenshotUri)
-        } else {
-            !FullAndFinalKeyboardEngine.isClipboardTextAlreadyConsumed(this, candidate.copiedText) &&
-                !FullAndFinalVoiceAndKeyboardEngine.isClipboardDismissedOrShown(this, candidate.copiedText) &&
-                FinalProductionKeyboardSuite.shouldShowClipboardSuggestionOnce(this, candidate.copiedText)
-        }
-        if (!canShowOnce) {
-            activeSmartClipCandidate = null
-            popup.visibility = View.GONE
-            return
-        }
-        if (candidate.isScreenshot) {
-            FullAndFinalVoiceAndKeyboardEngine.showScreenshotPopupOnce(this, candidate.screenshotUri) {}
-        } else {
-            FullAndFinalKeyboardEngine.markClipboardTextConsumed(this, candidate.copiedText)
-            FullAndFinalVoiceAndKeyboardEngine.showClipboardPopupOnce(this, candidate.copiedText) {}
         }
         activeSmartClipCandidate = candidate
 
@@ -4883,7 +5040,11 @@ class RgbKeyboardService : InputMethodService() {
         if (candidate.isScreenshot) {
             ivSmartClipTypeIcon?.visibility = View.VISIBLE
             ivSmartClipTypeIcon?.setImageResource(R.drawable.ic_kb_image)
-            tvSmartClipLabel?.text = if (isBanglaOrBanglish) "ছবি" else "Screenshot"
+            tvSmartClipLabel?.text = if (isBanglaOrBanglish) {
+                getString(R.string.smart_shot_tap_label_bn)
+            } else {
+                getString(R.string.smart_shot_tap_label)
+            }
             val cached = if (screenshotThumbCacheUri == candidate.screenshotUri) {
                 screenshotThumbCacheBitmap?.takeIf { !it.isRecycled }
             } else {
@@ -5229,6 +5390,10 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleToggleLanguage() {
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         dismissOneTimeClipChips()
         val latestLicense = trialLicenseManager.refreshState()
         currentLicenseState = latestLicense
@@ -5365,6 +5530,11 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleCommitText(text: String) {
+        hasActiveTypingInField = true
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         syncVipVisualsQuietly()
         dismissAllClearPopup()
         dismissOneTimeClipChips()
@@ -5445,6 +5615,10 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleBackspace() {
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         syncVipVisualsQuietly()
         dismissOneTimeClipChips()
         withSafeInputConnection { ic ->
@@ -5510,6 +5684,7 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         lastSpaceTapTimeMs = 0L
+        hasActiveTypingInField = smartDeletionTracker.pendingUndo != null || hasAnyEditorText()
         refreshSuggestions(immediate = smartDeletionTracker.pendingUndo != null)
     }
 
@@ -5519,6 +5694,10 @@ class RgbKeyboardService : InputMethodService() {
      * respecting line boundaries so Full-Line Delete Undo activates cleanly.
      */
     private fun handleDeletePreviousWord() {
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         syncVipVisualsQuietly()
         dismissOneTimeClipChips()
         withSafeInputConnection { ic ->
@@ -5582,6 +5761,7 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         lastSpaceTapTimeMs = 0L
+        hasActiveTypingInField = smartDeletionTracker.pendingUndo != null || hasAnyEditorText()
         refreshSuggestions(immediate = smartDeletionTracker.pendingUndo != null)
     }
 
@@ -5669,7 +5849,7 @@ class RgbKeyboardService : InputMethodService() {
                     ?: ((lastKeyboardMetrics?.deckHeightDp ?: 194) * density).toInt()
                 val imeBottomPad = imeKeyboardContainer?.paddingBottom ?: baseImeBottomPadPx
                 val suggestionBarH = suggestionRowContainer?.height?.takeIf { it > 0 }
-                    ?: ((lastKeyboardMetrics?.suggestionBarHeightDp ?: 32) * density).toInt()
+                    ?: ((lastKeyboardMetrics?.toolbarHeightDp ?: 46) * density).toInt()
                 val popupH = lp.height.takeIf { it > 0 } ?: (26 * density).toInt()
                 val anchorBottomPx = imeBottomPad + deckHeightPx + ((suggestionBarH - popupH) / 2).coerceAtLeast((2 * density).toInt())
                 lp.bottomMargin = anchorBottomPx
@@ -5716,6 +5896,8 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleClearAllInputText() {
+        hasActiveTypingInField = false
+        isLauncherOpen = false
         dismissAllClearPopup()
         clearBanglishBuffer(finishComposing = false)
         smartDeletionTracker.onFullClear()
@@ -5749,11 +5931,17 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         lastSpaceTapTimeMs = 0L
+        updateToolbarTints()
         refreshSuggestions(immediate = true)
     }
 
     private fun handleUndoDeletedLine() {
         val snapshot = smartDeletionTracker.consumePendingUndo() ?: return
+        hasActiveTypingInField = true
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         dismissAllClearPopup()
         clearBanglishBuffer(finishComposing = false)
         withSafeInputConnection { ic ->
@@ -5765,6 +5953,11 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleSpace() {
+        hasActiveTypingInField = true
+        if (isLauncherOpen) {
+            isLauncherOpen = false
+            updateToolbarTints()
+        }
         syncVipVisualsQuietly()
         dismissAllClearPopup()
         dismissOneTimeClipChips()
@@ -5831,6 +6024,8 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun handleEnter() {
+        hasActiveTypingInField = false
+        if (isLauncherOpen) isLauncherOpen = false
         syncVipVisualsQuietly()
         dismissAllClearPopup()
         dismissOneTimeClipChips()
@@ -5874,6 +6069,7 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
         lastSpaceTapTimeMs = 0L
+        updateToolbarTints()
         refreshSuggestions()
     }
 

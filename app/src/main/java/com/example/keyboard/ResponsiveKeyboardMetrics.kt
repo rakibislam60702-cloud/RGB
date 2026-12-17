@@ -53,21 +53,18 @@ data class ResponsiveKeyboardMetrics(
             }
 
             val toolbarHeightDp = when {
-                isLandscape -> 36
-                safeWidthDp < 350f -> 40
-                else -> 42
+                isLandscape -> 38
+                safeWidthDp < 350f -> 44
+                else -> 46
             }
             val toolbarInnerMarginVerticalDp = if (isLandscape) 1 else 2
 
-            val suggestionBarHeightDp = when {
-                isLandscape -> 28
-                safeWidthDp < 350f -> 30
-                else -> 32
-            }
+            // Merged single-row Gboard-style toolbar: no separate second suggestion strip below toolbar
+            val suggestionBarHeightDp = 0
             val suggestionChipHeightDp = when {
                 isLandscape -> 24
-                safeWidthDp < 350f -> 25
-                else -> 26
+                safeWidthDp < 350f -> 26
+                else -> 28
             }
             val inlineActionBarHeightDp = if (isLandscape) 32 else 36
             val containerBottomPaddingDp = 2
@@ -75,9 +72,9 @@ data class ResponsiveKeyboardMetrics(
             val keyGapYDp = when {
                 isLandscape && isFivePlusRows -> 3.0f
                 isLandscape -> 4.0f
-                isNumberPad -> 5.0f
-                isFivePlusRows -> 4.0f
-                else -> 5.5f
+                isNumberPad -> 6.0f
+                isFivePlusRows -> 4.5f
+                else -> 6.0f
             }
             val deckPadTopDp = if (isFivePlusRows || isLandscape) 2.0f else 2.5f
             val deckPadBottomDp = if (isFivePlusRows || isLandscape) 2.0f else 2.5f
@@ -93,14 +90,14 @@ data class ResponsiveKeyboardMetrics(
             } else {
                 val widthScale = (safeWidthDp / REFERENCE_PORTRAIT_WIDTH_DP).coerceIn(0.86f, 1.12f)
                 val basePortraitDeck = when {
-                    isNumberPad -> 204f
-                    rows >= 6 -> 260f
-                    isFivePlusRows -> 238f
-                    else -> 204f
+                    isNumberPad -> 220f
+                    rows >= 6 -> 274f
+                    isFivePlusRows -> 258f
+                    else -> 224f
                 }
                 val scaledDeck = basePortraitDeck * widthScale * presetFactor
-                val maxTotalHeightDp = safeHeightDp * 0.42f
-                val minDeck = if (isFivePlusRows) 180f else 158f
+                val maxTotalHeightDp = safeHeightDp * 0.43f
+                val minDeck = if (isFivePlusRows) 186f else 164f
                 val maxDeck = (maxTotalHeightDp - chromeHeightDp).coerceAtLeast(minDeck)
                 scaledDeck.coerceIn(minDeck, maxDeck)
             }
@@ -109,7 +106,7 @@ data class ResponsiveKeyboardMetrics(
             val aiHubHeightDp = if (isLandscape) {
                 maxOf(deckHeightDp, 150)
             } else {
-                maxOf(deckHeightDp, 236)
+                maxOf(deckHeightDp, 240)
             }
 
             val totalGapsY = keyGapYDp * (rows - 1)

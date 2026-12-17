@@ -156,15 +156,6 @@ val copyZaraKeyboardDebugApk by tasks.registering(Copy::class) {
   rename { "Zara-Keyboard-Debug.apk" }
 }
 
-val packageZaraKeyboardDebugZip by tasks.registering(Zip::class) {
-  dependsOn(copyZaraKeyboardDebugApk)
-  mustRunAfter(tasks.matching { it.name == "packageDebug" })
-  from(debugApkOutput)
-  rename { "Zara-Keyboard-Debug.apk" }
-  destinationDirectory.set(zaraArtifactsDir)
-  archiveFileName.set("Zara-Keyboard-Debug.zip")
-}
-
 tasks.matching { it.name == "assembleDebug" }.configureEach {
-  finalizedBy(packageZaraKeyboardDebugZip)
+  finalizedBy(copyZaraKeyboardDebugApk)
 }

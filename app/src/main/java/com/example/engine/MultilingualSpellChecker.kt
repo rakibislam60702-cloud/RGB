@@ -249,6 +249,127 @@ object MultilingualSpellChecker {
         return results.values.take(maxResults)
     }
 
+    fun correctArabic(token: String, maxResults: Int = 3): List<SpellCandidate> {
+        val clean = token.trim()
+        if (clean.isEmpty()) return emptyList()
+
+        val results = linkedMapOf<String, SpellCandidate>()
+        val normInput = normalizeArabicScript(clean)
+        MultilingualDictionaries.arabicTypoCorrections[clean]?.let { exact ->
+            results[exact] = SpellCandidate(exact, distance = 0, isExactCorrectionRule = true)
+        }
+        if (normInput != clean) {
+            MultilingualDictionaries.arabicTypoCorrections[normInput]?.let { exact ->
+                if (!results.containsKey(exact)) {
+                    results[exact] = SpellCandidate(exact, distance = 0, isExactCorrectionRule = true)
+                }
+            }
+        }
+
+        val maxDist = if (clean.length <= 3) 1 else 2
+        val scored = mutableListOf<Pair<SpellCandidate, Int>>()
+        val loadedAr = OfflineModelLoader.peekLanguageBundle("ar")?.trie?.topWords(1500)?.map { it.word }
+        val wordList = if (!loadedAr.isNullOrEmpty()) loadedAr else MultilingualDictionaries.arabicDictionary
+        wordList.forEachIndexed { idx, dictWord ->
+            if (dictWord == clean || results.containsKey(dictWord)) return@forEachIndexed
+            val normDict = normalizeArabicScript(dictWord)
+            if (normDict == normInput) {
+                scored.add(SpellCandidate(dictWord, 0, isExactCorrectionRule = true) to (idx / 40))
+                return@forEachIndexed
+            }
+            if (abs(normDict.length - normInput.length) > maxDist) return@forEachIndexed
+            val rawDist = damerauLevenshtein(clean, dictWord, maxDist)
+            val normDist = damerauLevenshtein(normInput, normDict, maxDist)
+            val bestDist = min(rawDist, normDist)
+            if (bestDist in 1..maxDist) {
+                val bonus = if (normDict.firstOrNull() == normInput.firstOrNull()) 0 else 25
+                scored.add(SpellCandidate(dictWord, bestDist) to (bestDist * 100 + bonus + idx / 20))
+            }
+        }
+        scored.sortedBy { it.second }.forEach { (cand, _) ->
+            if (results.size < maxResults && !results.containsKey(cand.word)) {
+                results[cand.word] = cand
+            }
+        }
+        return results.values.take(maxResults)
+    }
+
+    fun correctUrdu(token: String, maxResults: Int = 3): List<SpellCandidate> {
+        val clean = token.trim()
+        if (clean.isEmpty()) return emptyList()
+
+        val results = linkedMapOf<String, SpellCandidate>()
+        val normInput = normalizeUrduScript(clean)
+        MultilingualDictionaries.urduTypoCorrections[clean]?.let { exact ->
+            results[exact] = SpellCandidate(exact, distance = 0, isExactCorrectionRule = true)
+        }
+        if (normInput != clean) {
+            MultilingualDictionaries.urduTypoCorrections[normInput]?.let { exact ->
+                if (!results.containsKey(exact)) {
+                    results[exact] = SpellCandidate(exact, distance = 0, isExactCorrectionRule = true)
+                }
+            }
+        }
+
+        val maxDist = if (clean.length <= 3) 1 else 2
+        val scored = mutableListOf<Pair<SpellCandidate, Int>>()
+        val loadedUr = OfflineModelLoader.peekLanguageBundle("ur")?.trie?.topWords(1500)?.map { it.word }
+        val wordList = if (!loadedUr.isNullOrEmpty()) loadedUr else MultilingualDictionaries.urduDictionary
+        wordList.forEachIndexed { idx, dictWord ->
+            if (dictWord == clean || results.containsKey(dictWord)) return@forEachIndexed
+            val normDict = normalizeUrduScript(dictWord)
+            if (normDict == normInput) {
+                scored.add(SpellCandidate(dictWord, 0, isExactCorrectionRule = true) to (idx / 40))
+                return@forEachIndexed
+            }
+            if (abs(normDict.length - normInput.length) > maxDist) return@forEachIndexed
+            val rawDist = damerauLevenshtein(clean, dictWord, maxDist)
+            val normDist = damerauLevenshtein(normInput, normDict, maxDist)
+            val bestDist = min(rawDist, normDist)
+            if (bestDist in 1..maxDist) {
+                val bonus = if (normDict.firstOrNull() == normInput.firstOrNull()) 0 else 25
+                scored.add(SpellCandidate(dictWord, bestDist) to (bestDist * 100 + bonus + idx / 20))
+            }
+        }
+        scored.sortedBy { it.second }.forEach { (cand, _) ->
+            if (results.size < maxResults && !results.containsKey(cand.word)) {
+                results[cand.word] = cand
+            }
+        }
+        return results.values.take(maxResults)
+    }
+
+    fun normalizeArabicScript(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input.trim()) {
+            when (ch) {
+                in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit
+                'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+                'ى', 'ی' -> sb.append('ي')
+                'ة' -> sb.append('ه')
+                'ؤ' -> sb.append('و')
+                'ئ' -> sb.append('ي')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
+    fun normalizeUrduScript(input: String): String {
+        val sb = StringBuilder(input.length)
+        for (ch in input.trim()) {
+            when (ch) {
+                in '\u064B'..'\u065F', '\u0670', '\u0640' -> Unit
+                'أ', 'إ', 'آ', 'ٱ' -> sb.append('ا')
+                'ي', 'ى', 'ئ' -> sb.append('ی')
+                'ك' -> sb.append('ک')
+                'ه', 'ة', 'ۀ' -> sb.append('ہ')
+                else -> sb.append(ch)
+            }
+        }
+        return sb.toString()
+    }
+
     fun normalizeRomanPhonetic(input: String): String {
         return input.lowercase()
             .replace("bh", "v")
