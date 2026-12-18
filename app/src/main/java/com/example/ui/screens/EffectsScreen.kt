@@ -60,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -111,6 +112,7 @@ import com.example.ui.components.AdClaimableItemCard
 import com.example.ui.components.BackdropBrightnessEditorDialog
 import com.example.ui.components.BackdropEditTarget
 import com.example.ui.components.CustomizerTarget
+import com.example.ui.components.SpecialTouchEffectCard
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -286,6 +288,9 @@ fun EffectsScreen(
     val selectedTouchCategory = remember(selectedTouchCatName) {
         TouchEffectCategory.entries.firstOrNull { it.name == selectedTouchCatName } ?: TouchEffectCategory.ALL
     }
+    var previewedSpecialEffect by remember { mutableStateOf<TouchTypingEffect?>(null) }
+    var specialPreviewTapTrigger by remember { mutableIntStateOf(0) }
+    var specialCardPulseStarts by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
 
     var selectedStudioThemeCat by rememberSaveable { mutableStateOf("All") }
 
@@ -551,17 +556,20 @@ fun EffectsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                val activePreviewTouchFx = when {
+                    selectedCategory != StudioEffectsCategory.TOUCH_RESPONSES -> TouchTypingEffect.NONE
+                    selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS && previewedSpecialEffect != null ->
+                        previewedSpecialEffect!!
+                    else -> settings.touchEffect
+                }
                 FullMiniKeyboardPreview(
                     settings = settings,
                     timeSec = timeSec,
                     customPhotoTheme = customPhotoTheme,
-                    overrideTouchEffect = if (selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES) {
-                        settings.touchEffect
-                    } else {
-                        TouchTypingEffect.NONE
-                    },
+                    overrideTouchEffect = activePreviewTouchFx,
                     isInteractive = true,
-                    compact = true
+                    compact = true,
+                    externalTapTrigger = specialPreviewTapTrigger
                 )
 
                 Row(
@@ -589,6 +597,11 @@ fun EffectsScreen(
                             else -> "Default Black"
                         }
                         val engineLabel = when {
+                            selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES &&
+                                selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS &&
+                                previewedSpecialEffect != null &&
+                                previewedSpecialEffect != settings.touchEffect ->
+                                "Previewing: ${previewedSpecialEffect!!.shortLabel}"
                             settings.effect != RgbEffect.NORMAL_DEFAULT && settings.touchEffect != TouchTypingEffect.NONE ->
                                 "${settings.touchEffect.shortLabel} + ${settings.effect.shortLabel}"
                             settings.touchEffect != TouchTypingEffect.NONE -> settings.touchEffect.shortLabel
@@ -742,10 +755,29 @@ fun EffectsScreen(
                         timeProvider = { timeSec },
                         selectedCategory = selectedTouchCategory,
                         filteredEffects = filteredTouchEffects,
-                        onSelectCategory = { selectedTouchCatName = it.name },
-                        onTurnOffTouch = onClearAnimationsPreservingBackdrop,
+                        specialCardPulseStarts = specialCardPulseStarts,
+                        onSelectCategory = { cat ->
+                            selectedTouchCatName = cat.name
+                            if (cat != TouchEffectCategory.SPECIAL_EFFECTS) {
+                                previewedSpecialEffect = null
+                            }
+                        },
+                        onTurnOffTouch = {
+                            previewedSpecialEffect = null
+                            onClearAnimationsPreservingBackdrop()
+                        },
+                        onPreviewSpecialEffect = { fx ->
+                            previewedSpecialEffect = fx
+                            specialPreviewTapTrigger += 1
+                            specialCardPulseStarts = specialCardPulseStarts + (fx.id to timeSec)
+                        },
+                        onApplySpecialEffect = { fx ->
+                            // Free Special Effects: Apply directly to real keyboard with ZERO advertisements
+                            previewedSpecialEffect = null
+                            onSelectTouchEffect(fx)
+                        },
                         onQuickApplyTouchEffect = { fx ->
-                            if (fx == TouchTypingEffect.NONE) {
+                            if (fx == TouchTypingEffect.NONE || fx.isSpecialEffect) {
                                 onSelectTouchEffect(fx)
                             } else {
                                 val cat = MonetizationKeys.touchEffectCategory(fx)
@@ -764,7 +796,7 @@ fun EffectsScreen(
                             } else {
                                 MonetizationKeys.touchEffectCategory(fx)
                             }
-                            val unlocked = fx == TouchTypingEffect.NONE || resolvedVip ||
+                            val unlocked = fx == TouchTypingEffect.NONE || fx.isSpecialEffect || resolvedVip ||
                                 onGetItemClaimState(MonetizationKeys.touchEffectKey(fx), cat, settings.touchEffect == fx).isUnlocked
                             customizerTarget = CustomizerTarget(
                                 title = fx.displayName,
@@ -1784,8 +1816,11 @@ private fun LazyListScope.touchResponsesLuxuryItems(
     timeProvider: () -> Float,
     selectedCategory: TouchEffectCategory,
     filteredEffects: List<TouchTypingEffect>,
+    specialCardPulseStarts: Map<String, Float>,
     onSelectCategory: (TouchEffectCategory) -> Unit,
     onTurnOffTouch: () -> Unit,
+    onPreviewSpecialEffect: (TouchTypingEffect) -> Unit,
+    onApplySpecialEffect: (TouchTypingEffect) -> Unit,
     onQuickApplyTouchEffect: (TouchTypingEffect) -> Unit,
     onOpenTouchCustomizer: (TouchTypingEffect) -> Unit
 ) {
@@ -1844,7 +1879,8 @@ private fun LazyListScope.touchResponsesLuxuryItems(
                             shape = RoundedCornerShape(999.dp)
                         )
                         .clickable { onSelectCategory(cat) }
-                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .testTag("touch_category_tab_${cat.id}"),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
@@ -1857,6 +1893,35 @@ private fun LazyListScope.touchResponsesLuxuryItems(
                 }
             }
         }
+    }
+
+    if (selectedCategory == TouchEffectCategory.SPECIAL_EFFECTS) {
+        item(key = "special_effects_header") {
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SectionTitle(title = "Special Effects (${filteredEffects.size} Free)")
+                Text(
+                    text = "Preview on the sample key or Apply directly to your keyboard — no ads or unlocks required.",
+                    fontFamily = PlusJakartaSansFamily,
+                    fontSize = 11.5.sp,
+                    color = TextSecondary
+                )
+            }
+        }
+        items(
+            items = filteredEffects,
+            key = { fx -> "special_fx_${fx.id}" }
+        ) { fx ->
+            SpecialTouchEffectCard(
+                effect = fx,
+                isApplied = settings.touchEffect == fx,
+                timeProvider = timeProvider,
+                previewPulseStartSec = specialCardPulseStarts[fx.id],
+                onPreview = { onPreviewSpecialEffect(fx) },
+                onApply = { onApplySpecialEffect(fx) },
+                modifier = Modifier.testTag("special_effect_card_${fx.id}")
+            )
+        }
+        return
     }
 
     val touchRows = filteredEffects.chunked(2)

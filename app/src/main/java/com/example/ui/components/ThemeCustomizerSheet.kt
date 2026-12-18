@@ -36,12 +36,14 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -162,11 +164,18 @@ fun FullMiniKeyboardPreview(
     forceDefaultBlack: Boolean = false,
     isInteractive: Boolean = false,
     compact: Boolean = false,
+    externalTapTrigger: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     var lastTapRowCol by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var lastTapTimeSec by remember { mutableFloatStateOf(-10f) }
+    LaunchedEffect(externalTapTrigger) {
+        if (externalTapTrigger > 0) {
+            lastTapRowCol = 1 to 4
+            lastTapTimeSec = timeSec
+        }
+    }
     val tapAgeSec = if (lastTapRowCol != null) (timeSec - lastTapTimeSec).coerceAtLeast(0f) else null
 
     val effectiveSettings = remember(settings, overrideEffect, overrideTouchEffect, overridePalette, showKeyBorders) {
@@ -507,10 +516,39 @@ fun FullMiniKeyboardPreview(
                             else -> Color(0xE6FFFFFF)
                         }
 
+                        val isExplicitTappedKey = lastTapRowCol == (rowIdx to colIdx) && tapAgeSec != null && tapAgeSec in 0f..0.46f
+                        val keyDeformModifier = if (isExplicitTappedKey && tapAgeSec != null) {
+                            when (overrideTouchEffect.visualStyle) {
+                                com.example.model.TouchEffectVisualStyle.SOFT_SPRING -> {
+                                    val t = (tapAgeSec / 0.36f).coerceIn(0f, 1f)
+                                    val s = (1f - 0.10f * kotlin.math.exp(-6.2f * t) * kotlin.math.cos(11.5f * t)).coerceIn(0.88f, 1.05f)
+                                    Modifier.graphicsLayer(scaleX = s, scaleY = s)
+                                }
+                                com.example.model.TouchEffectVisualStyle.LIQUID_GLASS_PRESS -> {
+                                    val t = (tapAgeSec / 0.28f).coerceIn(0f, 1f)
+                                    val s = if (t < 0.25f) 0.94f else 0.94f + 0.06f * ((t - 0.25f) / 0.75f)
+                                    Modifier.graphicsLayer(scaleX = s, scaleY = s)
+                                }
+                                com.example.model.TouchEffectVisualStyle.JELLY_FLEX -> {
+                                    val t = (tapAgeSec / 0.44f).coerceIn(0f, 1f)
+                                    val env = kotlin.math.exp(-5.4f * t)
+                                    val wave = kotlin.math.cos(14f * t)
+                                    Modifier.graphicsLayer(
+                                        scaleX = (1f + 0.07f * env * wave).coerceIn(0.90f, 1.10f),
+                                        scaleY = (1f - 0.12f * env * wave).coerceIn(0.85f, 1.10f)
+                                    )
+                                }
+                                else -> Modifier
+                            }
+                        } else {
+                            Modifier
+                        }
+
                         Box(
                             modifier = Modifier
                                 .weight(if (isWideMod) 1.45f else 1f)
                                 .height(keyHeight)
+                                .then(keyDeformModifier)
                                 .then(
                                     if (showDropShadow && !compact) {
                                         Modifier.shadow(

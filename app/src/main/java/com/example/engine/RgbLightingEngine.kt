@@ -587,6 +587,91 @@ object RgbLightingEngine {
                     else -> Color.Transparent
                 }
             }
+
+            TouchEffectVisualStyle.AURORA_RIPPLE -> {
+                val dist = hypot((nx - targetNx) * 1.15f, (ny - targetNy) * 0.85f)
+                val radius = frac * 0.65f
+                val ring = exp(-((dist - radius) * (dist - radius)) / 0.019f)
+                val energy = (ring * (1f - frac * 0.65f)).coerceIn(0f, 1f)
+                when {
+                    dr == 0 && dc == 0 -> lerp(primary, secondary, 0.45f)
+                        .copy(alpha = (0.36f + fade * 0.48f) * glowIntensity)
+                    energy > 0.07f -> lerp(primary, secondary, (dist * 1.4f).coerceIn(0f, 1f))
+                        .copy(alpha = (energy * 0.85f * glowIntensity).coerceIn(0f, 1f))
+                    else -> Color.Transparent
+                }
+            }
+
+            TouchEffectVisualStyle.LIQUID_GLASS_PRESS -> {
+                if (dr == 0 && dc == 0) {
+                    lerp(Color(0xFF7DD3FC), Color.White, fade * 0.65f)
+                        .copy(alpha = (0.30f + fade * 0.55f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.JELLY_FLEX -> {
+                if (dr == 0 && dc == 0) {
+                    lerp(primary, secondary, ((sin(frac * 10f) + 1f) * 0.5f))
+                        .copy(alpha = (0.28f + fade * 0.48f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.ELECTRIC_TRACE -> {
+                if (dr == 0 && dc == 0) {
+                    lerp(Color(0xFF00E5FF), Color.White, fade * 0.55f)
+                        .copy(alpha = (0.45f + fade * 0.50f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.INK_BLOOM -> {
+                if (dr == 0 && dc == 0) {
+                    lerp(primary, secondary, frac)
+                        .copy(alpha = (0.42f + fade * 0.52f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.HOLO_PRISM -> {
+                if (dr == 0 && dc == 0) {
+                    val wave = ((sin((nx + frac) * 6.28f) + 1f) * 0.5f)
+                    lerp(Color(0xFF00F5D4), Color(0xFFF472B6), wave)
+                        .copy(alpha = (0.40f + fade * 0.50f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.MAGNETIC_ORBIT -> {
+                when {
+                    dr == 0 && dc == 0 -> primary.copy(alpha = (0.32f + fade * 0.45f) * glowIntensity)
+                    dr <= 1 && dc <= 1 -> {
+                        val angle = atan2((row - curRow).toDouble(), (col - curCol).toDouble()).toFloat()
+                        val orbit = ((sin(angle * 2f + timeSec * 4.2f) + 1f) * 0.5f)
+                        lerp(primary, secondary, orbit)
+                            .copy(alpha = (orbit * fade * 0.72f * glowIntensity).coerceIn(0f, 1f))
+                    }
+                    else -> Color.Transparent
+                }
+            }
+
+            TouchEffectVisualStyle.EMBER_GLOW -> {
+                if (dr == 0 && dc == 0) {
+                    lerp(primary, secondary, fade)
+                        .copy(alpha = (0.40f + fade * 0.52f) * glowIntensity)
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.SOFT_SPRING -> {
+                if (dr == 0 && dc == 0) {
+                    Color(0xFF4E5056).copy(alpha = (0.28f + fade * 0.30f))
+                } else Color.Transparent
+            }
+
+            TouchEffectVisualStyle.PIXEL_BURST -> {
+                when {
+                    dr == 0 && dc == 0 -> lerp(primary, secondary, 0.35f)
+                        .copy(alpha = (0.40f + fade * 0.50f) * glowIntensity)
+                    dr <= 1 && dc <= 1 -> secondary.copy(alpha = (fade * 0.46f * glowIntensity).coerceIn(0f, 1f))
+                    else -> Color.Transparent
+                }
+            }
         }
     }
 

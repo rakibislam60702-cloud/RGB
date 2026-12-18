@@ -1,70 +1,54 @@
 {
   "voiceProfile": {
-    "language": "bn-IN / bn-BD (West Bengal natural colloquial Bengali)",
-    "gender": "Female",
-    "personality": "Friendly, warm, cheerful, slightly smiling, natural human cadence, clear diction without rushing or clipping sentence endings, no background music",
-    "supportedExtensions": [".mp3", ".wav", ".ogg", ".m4a"],
-    "bundleDirectories": [
-      "app/src/main/assets/voice_guide/<clipId>.mp3 (or .wav/.ogg/.m4a)",
-      "app/src/main/res/raw/<clipId>.mp3 (alternative)"
-    ],
-    "fallback": "Offline Android Bengali Text-to-Speech (preferring female Bengali voice, rate 0.92f, pitch 1.06f) when local audio files are not present."
+    "sourceAsset": "Zara keyboard..1.mp3 (user final approved Bengali recording)",
+    "language": "bn-BD / en (Recorded natural Bengali human voice)",
+    "mode": "SINGLE_RECORDED_VOICE_ONLY",
+    "ttsDisabled": true,
+    "ttsFallback": "NONE - If an audio file is missing, show the written instruction silently without playing any synthetic or secondary voice.",
+    "assetDirectory": "app/src/main/assets/voice_guide/"
   },
-  "clips": [
+  "steps": [
     {
-      "clipId": "zara_voice_welcome",
-      "stage": "Welcome Banner -> NEXT button tapped",
-      "script": "চলো, তোমার Zara Keyboard-টা সেটআপ করে নিই। আমি তোমাকে একদম সহজ করে দেখিয়ে দিচ্ছি!"
+      "stepNumber": 1,
+      "stepId": "WELCOME",
+      "fileName": "welcome.mp3",
+      "stage": "Welcome to Zara Keyboard",
+      "script": "Welcome to Zara Keyboard."
     },
     {
-      "clipId": "zara_voice_keyboard_setup",
-      "stage": "Guided Setup Step 1 (Enable Zara Keyboard)",
-      "script": "এবার তোমার Zara Keyboard-টাকে চালু করে নাও। আমি দেখিয়ে দিচ্ছি কীভাবে করতে হবে!"
+      "stepNumber": 2,
+      "stepId": "ENABLE_KEYBOARD",
+      "fileName": "enable_keyboard.mp3",
+      "stage": "Enable Zara Keyboard (Keyboard List & Default)",
+      "script": "ধাপ এক। জারা কিবোর্ড চালু করো। প্রথমে এনেবল জারা কিবোর্ড অপশনে ট্যাপ করো। এরপর কিবোর্ড লিস্ট অ্যান্ড ডিফল্ট পেজ খুলবে। সেখানে জারা কিবোর্ডের পাশের সুইচটি অন করে দাও।"
     },
     {
-      "clipId": "zara_voice_keyboard_activate",
-      "stage": "Guided Setup Step 2 (Activate / Select Zara Keyboard)",
-      "script": "দারুণ! এবার Zara Keyboard-টা Active করে দাও। তাহলেই আমরা এগিয়ে যেতে পারব!"
+      "stepNumber": 3,
+      "stepId": "ACTIVATE_KEYBOARD",
+      "fileName": "activate_keyboard.mp3",
+      "stage": "Activate Zara Keyboard (Default Keyboard Picker)",
+      "script": "ধাপ দুই। জারা কিবোর্ড নির্বাচন করো। এবার অ্যাপে ফিরে এসে অ্যাক্টিভেট জারা কিবোর্ড অপশনে ট্যাপ করো। ডিফল্ট কিবোর্ডের তালিকা থেকে জারা কিবোর্ড নির্বাচন করে দাও।"
     },
     {
-      "clipId": "zara_voice_return_settings",
-      "stage": "Returning from Android Input Method Settings",
-      "script": "এই তো! ফিরে এসেছো? চলো, এবার পরের কাজটা করে ফেলি!"
+      "stepNumber": 4,
+      "stepId": "SETUP_COMPLETE",
+      "fileName": "setup_complete.mp3",
+      "stage": "Setup Complete Confirmation",
+      "script": "ধাপ তিন। সেটআপ সম্পূর্ণ করো। দারুন! তোমার জারা কিবোর্ড এখন ব্যবহারের জন্য প্রস্তুত।"
     },
     {
-      "clipId": "zara_voice_wrong_1",
-      "stage": "Wrong Area Tap (Prompt 1)",
-      "script": "আরে আরে! এখানে নয়, একটু ভালো করে দেখো। ওই যে গোল করে দেখাচ্ছি, সেখানে ক্লিক করো!"
+      "stepNumber": 5,
+      "stepId": "START_USING",
+      "fileName": "start_using.mp3",
+      "stage": "Start Using Zara Keyboard",
+      "script": "ধাপ চার। ব্যবহার শুরু করো। স্টার্ট ইউজিং জারা কিবোর্ড বাটনে ট্যাপ করে কিবোর্ড ব্যবহার শুরু করো।"
     },
     {
-      "clipId": "zara_voice_wrong_2",
-      "stage": "Wrong Area Tap (Prompt 2 - Alternating)",
-      "script": "উফ! একটু এদিকে দেখো তো! তোমাকে যে জায়গাটা দেখাচ্ছি, ওখানেই ক্লিক করতে হবে!"
-    },
-    {
-      "clipId": "zara_voice_wrong_3",
-      "stage": "Wrong Area Tap (Prompt 3 - Alternating)",
-      "script": "হিহি! ভুল হয়ে গেছে! আবার চেষ্টা করো, ঠিক জায়গাটা দেখিয়ে দিচ্ছি!"
-    },
-    {
-      "clipId": "zara_voice_correct",
-      "stage": "Correct Target Tapped -> Before Next Step",
-      "script": "এই তো! একদম ঠিক করেছো! এবার পরের ধাপে যাই!"
-    },
-    {
-      "clipId": "zara_voice_effects",
-      "stage": "Guided Setup Step 3 (Effects Tab)",
-      "script": "এবার Effects-এ একটু দেখে নাও। বেশ মজার কিছু জিনিস আছে!"
-    },
-    {
-      "clipId": "zara_voice_themes",
-      "stage": "Guided Setup Step 4 (Themes Section)",
-      "script": "আর এবার Themes! নিজের পছন্দমতো সাজিয়ে নাও!"
-    },
-    {
-      "clipId": "zara_voice_completion",
-      "stage": "Setup Completion Screen",
-      "script": "ব্যস! সব হয়ে গেছে! এবার আরামে তোমার Zara Keyboard ব্যবহার করো!"
+      "stepNumber": 6,
+      "stepId": "EFFECTS",
+      "fileName": "effects.mp3",
+      "stage": "Effects & Customization",
+      "script": "আর হ্যাঁ, জারা কিবোর্ডের এফেক্টস সেকশনে আরও অনেক সুন্দর সুন্দর অপশন রয়েছে। সময় করে সেগুলোও ঘুরে দেখতে পারো।"
     }
   ]
 }

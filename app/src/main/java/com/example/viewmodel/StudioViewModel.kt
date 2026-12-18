@@ -57,6 +57,13 @@ import com.example.engine.MultilingualSuggestionEngine
 import com.example.engine.SmartDeletionTracker
 import com.example.engine.SmartWordPredictor
 import com.example.engine.StylishFontEngine
+import com.example.engine.VoiceGuideAudioManager
+import com.example.engine.VoiceGuideEngine
+import com.example.engine.VoiceGuideProgressManager
+import com.example.engine.VoiceGuideStep
+import com.example.engine.VoiceGuideStepManager
+import com.example.engine.VoiceGuideUIController
+import com.example.engine.VoiceGuideUiModel
 import com.example.keyboard.ShiftState
 import com.example.model.AppUiLanguage
 import com.example.model.EmojiSkinTone
@@ -360,9 +367,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             (onboardingPrefs?.getBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, false) ?: false)
     }.getOrDefault(false)
 
-    private val _onboardingStage = MutableStateFlow(
-        if (initialSetupCompleted) ZaraOnboardingStage.NONE else ZaraOnboardingStage.WELCOME
+    private val voiceGuideProgressManager = VoiceGuideProgressManager(application)
+    private val voiceGuideEngine = VoiceGuideEngine(
+        stepManager = VoiceGuideStepManager(),
+        audioManager = VoiceGuideAudioManager(application),
+        progressManager = voiceGuideProgressManager
     )
+    val voiceGuideUIController = VoiceGuideUIController(
+        engine = voiceGuideEngine,
+        scope = viewModelScope
+    )
+    val voiceGuideUiState: StateFlow<VoiceGuideUiModel> = voiceGuideUIController.uiState
+
+    private val _onboardingStage = MutableStateFlow(ZaraOnboardingStage.NONE)
     val onboardingStage: StateFlow<ZaraOnboardingStage> = _onboardingStage.asStateFlow()
 
     private val _isGuideReplayMode = MutableStateFlow(false)
@@ -622,7 +639,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun isTouchEffectAllowed(fx: TouchTypingEffect, state: LicenseUiState = licenseState.value): Boolean {
-        if (fx == TouchTypingEffect.NONE) return true
+        if (fx == TouchTypingEffect.NONE || fx.isSpecialEffect) return true
         return state.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect) ||
             isEffectiveVip.value ||
             monetizationEngine?.isSectionItemUnlocked(
@@ -1055,47 +1072,39 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun advanceFromWelcomeToGuidedSetup() {
-        pendingExternalFlow = ExternalSettingsFlowType.NONE
-        _tourStepIndex.value = 0
-        _onboardingStage.value = ZaraOnboardingStage.GUIDED_SETUP
-    }
-
-    fun openFullOnboardingGuide() {
-        finalVipBannerJob?.cancel()
-        _showFinalVipBanner.value = false
-        pendingExternalFlow = ExternalSettingsFlowType.NONE
-        _tourStepIndex.value = 0
-        _isGuideReplayMode.value = true
-        _onboardingStage.value = ZaraOnboardingStage.WELCOME
-    }
-
-    fun replayFeatureTour() {
-        finalVipBannerJob?.cancel()
-        _showFinalVipBanner.value = false
-        pendingExternalFlow = ExternalSettingsFlowType.NONE
-        _tourStepIndex.value = 0
-        _isGuideReplayMode.value = true
-        _onboardingStage.value = ZaraOnboardingStage.GUIDED_SETUP
-    }
-
-    fun notifyLaunchingExternalSystemUi(flowType: ExternalSettingsFlowType) {
-        if (_onboardingStage.value == ZaraOnboardingStage.GUIDED_SETUP) {
-            pendingExternalFlow = flowType
-            externalFlowLaunchedAtMs = System.currentTimeMillis()
+    fun startSmartVoiceGuideOnFirstLaunchIfNeeded() {
+        if (initialSetupCompleted || voiceGuideProgressManager.isGuideCompleted()) {
+            return
         }
+        voiceGuideUIController.startOnFirstLaunchIfNeeded()
     }
 
-    fun consumeExternalSystemUiReturn(
+    fun openSmartVoiceGuide() {
+        finalVipBannerJob?.cancel()
+        _showFinalVipBanner.value = false
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        _onboardingStage.value = ZaraOnboardingStage.NONE
+        _isGuideReplayMode.value = true
+        voiceGuideUIController.startGuide(forceRestart = true)
+    }
+
+    fun onSmartVoiceGuideExternalLaunch(flowType: ExternalSettingsFlowType) {
+        if (!voiceGuideEngine.state.value.isGuideOpen) return
+        pendingExternalFlow = flowType
+        externalFlowLaunchedAtMs = System.currentTimeMillis()
+        voiceGuideEngine.notifyLaunchingExternalSystemSetup(flowType)
+    }
+
+    fun onSmartVoiceGuideExternalReturn(
         isActivityResume: Boolean,
         windowHadLostFocus: Boolean
-    ): ExternalReturnResolution? {
-        if (_onboardingStage.value != ZaraOnboardingStage.GUIDED_SETUP) {
+    ) {
+        if (!voiceGuideEngine.state.value.isGuideOpen) {
             pendingExternalFlow = ExternalSettingsFlowType.NONE
-            return null
+            return
         }
         val activeFlow = pendingExternalFlow
-        if (activeFlow == ExternalSettingsFlowType.NONE) return null
+        if (activeFlow == ExternalSettingsFlowType.NONE) return
 
         val elapsedMs = System.currentTimeMillis() - externalFlowLaunchedAtMs
         val readyToResolve = when (activeFlow) {
@@ -1103,70 +1112,63 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             ExternalSettingsFlowType.IME_PICKER -> isActivityResume || windowHadLostFocus || elapsedMs >= 250L
             ExternalSettingsFlowType.NONE -> false
         }
-        if (!readyToResolve) return null
+        if (!readyToResolve) return
 
         pendingExternalFlow = ExternalSettingsFlowType.NONE
-        val resolution = resolveExternalSettingsReturn(
-            currentStepIndex = _tourStepIndex.value,
-            flowType = activeFlow,
-            imeStatus = _imeStatus.value
-        ) ?: return null
-        _tourStepIndex.value = resolution.nextStepIndex
-        return resolution
+        voiceGuideUIController.onExternalSystemSetupReturned(_imeStatus.value)
     }
 
-    /**
-     * Handles real target activation during GUIDED_SETUP.
-     * Step 0 (ENABLE_KEYBOARD) and Step 1 (SELECT_KEYBOARD) await system UI return via
-     * `consumeExternalSystemUiReturn` rather than advancing blindly on button tap.
-     * Returns pair of (primary, optional followUp) voice script to play when advancing inline.
-     */
-    fun onTourTargetTapped(tappedTarget: FeatureTourTarget): Pair<BanglaGuideScript, BanglaGuideScript?>? {
-        if (_onboardingStage.value != ZaraOnboardingStage.GUIDED_SETUP) return null
-        val steps = buildInteractiveTourSteps(_imeStatus.value)
-        val safeIdx = _tourStepIndex.value.coerceIn(0, steps.lastIndex)
-        if (steps[safeIdx].target != tappedTarget) return null
-
-        // Steps 0 & 1 wait for external Android Settings / IME Picker return
-        if (tappedTarget == FeatureTourTarget.ENABLE_KEYBOARD ||
-            tappedTarget == FeatureTourTarget.SELECT_KEYBOARD
-        ) {
-            return null
-        }
-
-        val outcome = resolveTourTapOutcome(
-            steps = steps,
-            currentStepIndex = safeIdx,
-            tappedTarget = tappedTarget
-        ) ?: return null
-
-        return if (outcome.isCompleted) {
+    fun continueSmartVoiceGuide() {
+        val wasLastStep = voiceGuideEngine.state.value.currentStep == VoiceGuideStep.EFFECTS
+        voiceGuideUIController.onContinueClicked()
+        if (wasLastStep) {
             markOnboardingPersistedCompleted()
-            _tourStepIndex.value = 0
             _isGuideReplayMode.value = false
-            _onboardingStage.value = ZaraOnboardingStage.COMPLETION
-            null
-        } else {
-            _tourStepIndex.value = outcome.nextStepIndex
-            val nextVoice = steps[outcome.nextStepIndex].voiceScript
-            BanglaGuideScript.CORRECT_TARGET to nextVoice
         }
+    }
+
+    fun skipOrCloseSmartVoiceGuide() {
+        pendingExternalFlow = ExternalSettingsFlowType.NONE
+        markOnboardingPersistedCompleted()
+        _isGuideReplayMode.value = false
+        _onboardingStage.value = ZaraOnboardingStage.NONE
+        voiceGuideUIController.onSkipOrCloseClicked()
+    }
+
+    fun advanceFromWelcomeToGuidedSetup() {
+        voiceGuideUIController.onContinueClicked()
+    }
+
+    fun openFullOnboardingGuide() {
+        openSmartVoiceGuide()
+    }
+
+    fun replayFeatureTour() {
+        openSmartVoiceGuide()
+    }
+
+    fun notifyLaunchingExternalSystemUi(flowType: ExternalSettingsFlowType) {
+        onSmartVoiceGuideExternalLaunch(flowType)
+    }
+
+    fun consumeExternalSystemUiReturn(
+        isActivityResume: Boolean,
+        windowHadLostFocus: Boolean
+    ): ExternalReturnResolution? {
+        onSmartVoiceGuideExternalReturn(isActivityResume, windowHadLostFocus)
+        return null
+    }
+
+    fun onTourTargetTapped(tappedTarget: FeatureTourTarget): Pair<BanglaGuideScript, BanglaGuideScript?>? {
+        return null
     }
 
     fun skipOrCloseFeatureTour() {
-        pendingExternalFlow = ExternalSettingsFlowType.NONE
-        markOnboardingPersistedCompleted()
-        _tourStepIndex.value = 0
-        _isGuideReplayMode.value = false
-        _onboardingStage.value = ZaraOnboardingStage.NONE
+        skipOrCloseSmartVoiceGuide()
     }
 
     fun completeGuidedCompletionScreen() {
-        pendingExternalFlow = ExternalSettingsFlowType.NONE
-        markOnboardingPersistedCompleted()
-        _tourStepIndex.value = 0
-        _isGuideReplayMode.value = false
-        _onboardingStage.value = ZaraOnboardingStage.NONE
+        skipOrCloseSmartVoiceGuide()
     }
 
     fun setAppUiLanguage(language: AppUiLanguage) {
@@ -1741,9 +1743,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 if (settings.value.effect != RgbEffect.NORMAL_DEFAULT) {
                     repository?.updateEffect(RgbEffect.NORMAL_DEFAULT)
                 }
-                customBackgroundManager?.selectPreset(
-                    BannerPresetCatalog.defaultBannerForTouchEffect(touchEffect)
-                )
+                if (!touchEffect.isSpecialEffect) {
+                    customBackgroundManager?.selectPreset(
+                        BannerPresetCatalog.defaultBannerForTouchEffect(touchEffect)
+                    )
+                }
             }
         }
     }
@@ -2210,6 +2214,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         debouncedCloudPrefSyncJob?.cancel()
         cloudFirestoreRepository?.detachAllListeners()
         feedbackEngine?.release()
+        voiceGuideUIController.release()
     }
 
     companion object {

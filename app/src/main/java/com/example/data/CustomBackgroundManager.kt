@@ -362,10 +362,21 @@ object BannerPresetCatalog {
                 TouchEffectVisualStyle.GRAVITY_IMPLOSION -> PRESET_GALAXY_NEBULA
                 TouchEffectVisualStyle.CHRONO_ORBIT -> PRESET_AURORA_LIGHTS
                 TouchEffectVisualStyle.GLITCH_PULSE -> PRESET_NEON_CYBER
+                TouchEffectVisualStyle.AURORA_RIPPLE,
+                TouchEffectVisualStyle.MAGNETIC_ORBIT -> PRESET_AURORA_LIGHTS
+                TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+                TouchEffectVisualStyle.ELECTRIC_TRACE -> PRESET_THUNDER_STORM
+                TouchEffectVisualStyle.JELLY_FLEX,
+                TouchEffectVisualStyle.INK_BLOOM,
+                TouchEffectVisualStyle.HOLO_PRISM -> PRESET_ABSTRACT_RGB
+                TouchEffectVisualStyle.EMBER_GLOW -> PRESET_CYBER_DRAGON_FIRE
+                TouchEffectVisualStyle.PIXEL_BURST -> PRESET_NEON_CYBER
+                TouchEffectVisualStyle.SOFT_SPRING -> PRESET_DARK_CARBON
                 TouchEffectVisualStyle.RADIAL_SHOCKWAVE -> when (touchEffect.category) {
                     TouchEffectCategory.QUANTUM_SPACE -> PRESET_GALAXY_NEBULA
                     TouchEffectCategory.PLASMA_ELEMENTAL -> PRESET_SUNSET_GLOW
                     TouchEffectCategory.PRISM_CHRONO -> PRESET_SAKURA_NIGHT
+                    TouchEffectCategory.SPECIAL_EFFECTS -> PRESET_AURORA_LIGHTS
                     else -> PRESET_CUTE_CARTOON
                 }
                 TouchEffectVisualStyle.NEURAL_SYNAPSE -> PRESET_NEON_CYBER

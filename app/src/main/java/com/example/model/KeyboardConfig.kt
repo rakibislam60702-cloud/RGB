@@ -5,6 +5,7 @@ import androidx.compose.ui.graphics.Color
 
 enum class TouchEffectCategory(val id: String, val label: String) {
     ALL("all", "✨ All (208)"),
+    SPECIAL_EFFECTS("special", "🌟 Special Effects"),
     AI_NEURAL("ai", "🧠 AI & Neural"),
     QUANTUM_SPACE("quantum", "🌌 Quantum & Space"),
     CYBER_LASER("cyber", "⚡ Cyber & Laser"),
@@ -23,11 +24,21 @@ enum class TouchEffectVisualStyle {
     CHRONO_ORBIT,
     COMET_STREAK,
     FROST_CRYSTAL,
-    GLITCH_PULSE
+    GLITCH_PULSE,
+    AURORA_RIPPLE,
+    LIQUID_GLASS_PRESS,
+    JELLY_FLEX,
+    ELECTRIC_TRACE,
+    INK_BLOOM,
+    HOLO_PRISM,
+    MAGNETIC_ORBIT,
+    EMBER_GLOW,
+    SOFT_SPRING,
+    PIXEL_BURST
 }
 
 /**
- * 56 Original AI & Physics Touch-Reactive Typing Effects + NONE (Off/Clean).
+ * 208 AI & Physics Touch-Reactive Typing Effects + 10 Free Special Effects + NONE (Off/Clean).
  * Layer cleanly on top of any active Background Theme, Banner, or Ambient RGB Animation.
  */
 enum class TouchTypingEffect(
@@ -40,7 +51,8 @@ enum class TouchTypingEffect(
     val visualStyle: TouchEffectVisualStyle = TouchEffectVisualStyle.NEURAL_SYNAPSE,
     val primaryHex: Long = 0xFF00F0FF,
     val secondaryHex: Long = 0xFFFF2A85,
-    val isVipEffect: Boolean = true
+    val isVipEffect: Boolean = true,
+    val isSpecialEffect: Boolean = false
 ) {
     NONE(
         id = "touch_none",
@@ -2370,15 +2382,153 @@ enum class TouchTypingEffect(
         visualStyle = TouchEffectVisualStyle.CHRONO_ORBIT,
         primaryHex = 0xFF7DD3FC,
         secondaryHex = 0xFFC4B5FD
+    ),
+
+    // --- 🌟 SPECIAL TOUCH RESPONSE EFFECTS PACK (10 Free Original Evaluation FX) ---
+    SPECIAL_AURORA_RIPPLE(
+        id = "special_aurora_ripple",
+        displayName = "Aurora Ripple",
+        shortLabel = "Aurora Ripple",
+        badge = "Free",
+        description = "Blue-purple glowing ripple expands smoothly in energy rings from the pressed key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFF8B5CF6,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_LIQUID_GLASS_PRESS(
+        id = "special_liquid_glass_press",
+        displayName = "Liquid Glass Press",
+        shortLabel = "Liquid Glass",
+        badge = "Free",
+        description = "Key dips gently like liquid glass while a glossy reflection sweeps across.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFFE0F2FE,
+        secondaryHex = 0xFF7DD3FC,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_JELLY_FLEX(
+        id = "special_jelly_flex",
+        displayName = "Jelly Flex",
+        shortLabel = "Jelly Flex",
+        badge = "Free",
+        description = "Soft jelly squash-and-stretch flexes on press and rebounds with damped spring motion.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.JELLY_FLEX,
+        primaryHex = 0xFFF472B6,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_ELECTRIC_TRACE(
+        id = "special_electric_trace",
+        displayName = "Electric Trace",
+        shortLabel = "Electric Trace",
+        badge = "Free",
+        description = "Clean, controlled cyan electric lines trace rapidly inside the pressed key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00E5FF,
+        secondaryHex = 0xFFE0FBFC,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_INK_BLOOM(
+        id = "special_ink_bloom",
+        displayName = "Ink Bloom",
+        shortLabel = "Ink Bloom",
+        badge = "Free",
+        description = "Colorful watercolor ink glow blooms smoothly inside the key and dissolves cleanly.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.INK_BLOOM,
+        primaryHex = 0xFFFF2A85,
+        secondaryHex = 0xFF7B2FFF,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_HOLO_PRISM(
+        id = "special_holo_prism",
+        displayName = "Holo Prism",
+        shortLabel = "Holo Prism",
+        badge = "Free",
+        description = "Iridescent rainbow highlight sweeps cleanly across the pressed keycap.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.HOLO_PRISM,
+        primaryHex = 0xFF00F5D4,
+        secondaryHex = 0xFFF472B6,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_MAGNETIC_ORBIT(
+        id = "special_magnetic_orbit",
+        displayName = "Magnetic Orbit",
+        shortLabel = "Magnetic Orbit",
+        badge = "Free",
+        description = "Small luminous particles orbit gracefully around the pressed key and fade away.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.MAGNETIC_ORBIT,
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFFC084FC,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_EMBER_GLOW(
+        id = "special_ember_glow",
+        displayName = "Ember Glow",
+        shortLabel = "Ember Glow",
+        badge = "Free",
+        description = "Warm amber and golden glow fills the key with subtle drifting motes.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF9E00,
+        secondaryHex = 0xFFFFD166,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_SOFT_SPRING(
+        id = "special_soft_spring",
+        displayName = "Soft Spring",
+        shortLabel = "Soft Spring",
+        badge = "Free",
+        description = "Key smoothly scales down on tap and springs back cleanly with zero extra lights.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.SOFT_SPRING,
+        primaryHex = 0xFF94A3B8,
+        secondaryHex = 0xFFCBD5E1,
+        isVipEffect = false,
+        isSpecialEffect = true
+    ),
+    SPECIAL_PIXEL_BURST(
+        id = "special_pixel_burst",
+        displayName = "Pixel Burst",
+        shortLabel = "Pixel Burst",
+        badge = "Free",
+        description = "Crisp digital square pixels burst briefly from the pressed key and fade away.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.PIXEL_BURST,
+        primaryHex = 0xFF00F5D4,
+        secondaryHex = 0xFFFACC15,
+        isVipEffect = false,
+        isSpecialEffect = true
     );
 
     companion object {
         val activeEffects: List<TouchTypingEffect>
-            get() = entries.filter { it != NONE }
+            get() = entries.filter { it != NONE && !it.isSpecialEffect }
+
+        val specialEffects: List<TouchTypingEffect>
+            get() = entries.filter { it.isSpecialEffect }
 
         fun byCategory(category: TouchEffectCategory): List<TouchTypingEffect> {
-            return if (category == TouchEffectCategory.ALL) activeEffects
-            else activeEffects.filter { it.category == category }
+            return when (category) {
+                TouchEffectCategory.ALL -> activeEffects
+                TouchEffectCategory.SPECIAL_EFFECTS -> specialEffects
+                else -> activeEffects.filter { it.category == category }
+            }
         }
 
         fun fromSavedName(name: String?): TouchTypingEffect {

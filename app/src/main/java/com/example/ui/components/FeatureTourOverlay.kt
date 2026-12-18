@@ -731,7 +731,7 @@ internal fun OnboardingTopRightSkipButton(
 }
 
 @Composable
-private fun CurvedGuideArrowCanvas(
+internal fun CurvedGuideArrowCanvas(
     glowAlpha: Float,
     modifier: Modifier = Modifier
 ) {

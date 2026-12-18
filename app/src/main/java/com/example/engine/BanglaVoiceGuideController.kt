@@ -3,16 +3,9 @@ package com.example.engine
 import android.content.Context
 import android.media.AudioAttributes
 import android.media.MediaPlayer
-import android.net.Uri
-import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
-import android.speech.tts.Voice
 import androidx.compose.runtime.Immutable
-import java.net.URLEncoder
-import java.util.Locale
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -131,34 +124,9 @@ internal class WrongClickSpeechSelector(
     }
 }
 
-internal fun selectBestFemaleBengaliVoice(voices: Collection<Voice>): Voice? {
-    val bengaliVoices = voices.filter { voice ->
-        voice.locale?.language.equals("bn", ignoreCase = true)
-    }
-    if (bengaliVoices.isEmpty()) return null
-
-    fun scoreVoice(voice: Voice): Int {
-        val name = voice.name.lowercase(Locale.US)
-        var score = 0
-        if (!voice.isNetworkConnectionRequired) score += 100
-        if (voice.locale?.country.equals("IN", ignoreCase = true)) score += 35
-        else if (voice.locale?.country.equals("BD", ignoreCase = true)) score += 25
-        if ("female" in name || "woman" in name) score += 80
-        // Common Google TTS Bengali female voice identifiers
-        if ("-ban" in name || "-bna" in name || "-bnf" in name || "-bnd" in name || "-sfg" in name) {
-            score += 45
-        }
-        if ("male" in name && "female" !in name) score -= 70
-        score += (5 - voice.latency.coerceIn(1, 5))
-        return score
-    }
-
-    return bengaliVoices.maxByOrNull(::scoreVoice)
-}
-
 @Immutable
 data class VoiceGuideState(
-    val isReady: Boolean = false,
+    val isReady: Boolean = true,
     val isSpeaking: Boolean = false,
     val isMuted: Boolean = false,
     val activeScript: BanglaGuideScript? = null,
@@ -166,35 +134,25 @@ data class VoiceGuideState(
 )
 
 /**
- * Natural Conversational Bengali Voice Guide Controller:
- * - Prefers pre-generated local audio assets in `res/raw/` if bundled.
- * - Falls back to Android offline Bengali TextToSpeech (selecting a warm female Bengali voice
- *   where available) and clean MediaPlayer fallback if device lacks Bengali TTS packs.
- * - Enforces strict single-channel playback (stops active audio before starting a new line)
- *   and optional sequential chaining for settings-return / step transitions.
+ * Legacy helper preserved for binary compatibility.
+ * Google TTS and Android TextToSpeech are disabled — only local bundled audio assets
+ * are permitted if invoked; otherwise stays silent without synthetic voice generation.
  */
 class BanglaVoiceGuideController(
     context: Context
-) : TextToSpeech.OnInitListener {
-
+) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val mainHandler = Handler(Looper.getMainLooper())
     private val wrongClickSelector = WrongClickSpeechSelector()
 
-    private var tts: TextToSpeech? = null
     private var mediaPlayer: MediaPlayer? = null
-    private var isInitialized: Boolean = false
-    private var hasOfflineBengaliTts: Boolean = false
-    private var pendingScript: BanglaGuideScript? = null
-    private var pendingFollowUpScript: BanglaGuideScript? = null
     private var queuedFollowUpScript: BanglaGuideScript? = null
-    private var onlineChunkQueue: ArrayDeque<String> = ArrayDeque()
     private var playbackGeneration: Int = 0
 
     private val _state = MutableStateFlow(
         VoiceGuideState(
-            isReady = false,
+            isReady = true,
             isSpeaking = false,
             isMuted = prefs.getBoolean(KEY_MUTED, false),
             activeScript = null,
@@ -202,145 +160,6 @@ class BanglaVoiceGuideController(
         )
     )
     val state: StateFlow<VoiceGuideState> = _state.asStateFlow()
-
-    init {
-        val created = runCatching {
-            TextToSpeech(appContext, this)
-        }.getOrNull()
-
-        if (created != null) {
-            tts = created
-        } else {
-            isInitialized = true
-            hasOfflineBengaliTts = false
-            _state.value = _state.value.copy(isReady = true, usingOnlineFallback = true)
-        }
-    }
-
-    override fun onInit(status: Int) {
-        isInitialized = true
-        val engine = tts
-        var bengaliAvailable = false
-
-        if (status == TextToSpeech.SUCCESS && engine != null) {
-            val localesToTry = listOf(
-                Locale("bn", "IN"),
-                Locale("bn", "BD"),
-                Locale("bn")
-            )
-            for (locale in localesToTry) {
-                val res = runCatching { engine.setLanguage(locale) }
-                    .getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
-                if (res != TextToSpeech.LANG_MISSING_DATA && res != TextToSpeech.LANG_NOT_SUPPORTED) {
-                    bengaliAvailable = true
-                    break
-                }
-            }
-
-            if (bengaliAvailable) {
-                runCatching {
-                    val preferredVoice = engine.voices?.let(::selectBestFemaleBengaliVoice)
-                    if (preferredVoice != null) {
-                        engine.voice = preferredVoice
-                    }
-                }
-                engine.setSpeechRate(0.92f)
-                engine.setPitch(1.06f)
-                engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                    override fun onStart(utteranceId: String?) {
-                        val (baseId, gen) = parseUtteranceToken(utteranceId)
-                        mainHandler.post {
-                            if (gen != null && !generationMatches(gen)) return@post
-                            val script = BanglaGuideScript.entries.firstOrNull { it.utteranceId == baseId }
-                            if (script != null) {
-                                _state.value = _state.value.copy(isSpeaking = true, activeScript = script)
-                            }
-                        }
-                    }
-
-                    override fun onDone(utteranceId: String?) {
-                        val (baseId, gen) = parseUtteranceToken(utteranceId)
-                        mainHandler.postDelayed({
-                            if (gen != null && !generationMatches(gen)) return@postDelayed
-                            handlePlaybackSegmentFinished(expectedUtteranceId = baseId)
-                        }, 110L)
-                    }
-
-                    @Deprecated("Deprecated in Java")
-                    override fun onError(utteranceId: String?) {
-                        val (baseId, gen) = parseUtteranceToken(utteranceId)
-                        mainHandler.post {
-                            if (gen != null && !generationMatches(gen)) return@post
-                            val failedScript = BanglaGuideScript.entries.firstOrNull { it.utteranceId == baseId }
-                            fallbackToOnlineIfPossible(failedScript)
-                        }
-                    }
-
-                    override fun onError(utteranceId: String?, errorCode: Int) {
-                        val (baseId, gen) = parseUtteranceToken(utteranceId)
-                        mainHandler.post {
-                            if (gen != null && !generationMatches(gen)) return@post
-                            val failedScript = BanglaGuideScript.entries.firstOrNull { it.utteranceId == baseId }
-                            fallbackToOnlineIfPossible(failedScript)
-                        }
-                    }
-
-                    override fun onStop(utteranceId: String?, interrupted: Boolean) {
-                        if (!interrupted) return
-                        val (_, gen) = parseUtteranceToken(utteranceId)
-                        mainHandler.post {
-                            if (gen != null && !generationMatches(gen)) return@post
-                            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-                        }
-                    }
-                })
-            }
-        }
-
-        hasOfflineBengaliTts = bengaliAvailable
-        _state.value = _state.value.copy(
-            isReady = true,
-            usingOnlineFallback = !bengaliAvailable
-        )
-
-        val queued = pendingScript
-        val queuedFollowUp = pendingFollowUpScript
-        pendingScript = null
-        pendingFollowUpScript = null
-        if (queued != null && !_state.value.isMuted) {
-            speakNow(queued, followUp = queuedFollowUp)
-        }
-    }
-
-    private fun handlePlaybackSegmentFinished(expectedUtteranceId: String?) {
-        val currentActive = _state.value.activeScript
-        if (expectedUtteranceId != null &&
-            currentActive != null &&
-            currentActive.utteranceId != expectedUtteranceId
-        ) {
-            return
-        }
-        val next = queuedFollowUpScript
-        queuedFollowUpScript = null
-        if (next != null && !_state.value.isMuted) {
-            speakNow(next, followUp = null)
-        } else {
-            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-        }
-    }
-
-    private fun fallbackToOnlineIfPossible(script: BanglaGuideScript?) {
-        mainHandler.post {
-            hasOfflineBengaliTts = false
-            _state.value = _state.value.copy(usingOnlineFallback = true)
-            if (script != null && !_state.value.isMuted) {
-                speakViaOnlineMediaPlayer(script, followUp = queuedFollowUpScript)
-            } else {
-                queuedFollowUpScript = null
-                _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-            }
-        }
-    }
 
     fun speak(
         script: BanglaGuideScript,
@@ -351,17 +170,15 @@ class BanglaVoiceGuideController(
             setMuted(false)
         }
         if (_state.value.isMuted) return
-
         if (!script.isWrongClick) {
             wrongClickSelector.reset()
         }
-
-        if (!isInitialized) {
-            pendingScript = script
-            pendingFollowUpScript = followUp
-            return
+        stopInternal()
+        queuedFollowUpScript = followUp
+        if (!playBundledAssetAudio(script)) {
+            queuedFollowUpScript = null
+            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
         }
-        speakNow(script, followUp = followUp)
     }
 
     fun replay(script: BanglaGuideScript) {
@@ -381,33 +198,6 @@ class BanglaVoiceGuideController(
 
     fun resetWrongClickHistory() {
         wrongClickSelector.reset()
-    }
-
-    private fun speakNow(script: BanglaGuideScript, followUp: BanglaGuideScript?) {
-        stopInternal(clearPending = true)
-        queuedFollowUpScript = followUp
-
-        if (playBundledAssetAudio(script)) {
-            return
-        }
-
-        val rawResId = runCatching {
-            appContext.resources.getIdentifier(script.rawResName, "raw", appContext.packageName)
-        }.getOrDefault(0)
-        if (rawResId != 0 && playBundledRawAudio(script, rawResId)) {
-            return
-        }
-
-        if (hasOfflineBengaliTts && tts != null) {
-            val spokeOffline = speakOfflineInternal(script)
-            if (!spokeOffline) {
-                hasOfflineBengaliTts = false
-                _state.value = _state.value.copy(usingOnlineFallback = true)
-                speakViaOnlineMediaPlayer(script, followUp = followUp)
-            }
-        } else {
-            speakViaOnlineMediaPlayer(script, followUp = followUp)
-        }
     }
 
     private fun playBundledAssetAudio(script: BanglaGuideScript): Boolean {
@@ -432,13 +222,19 @@ class BanglaVoiceGuideController(
                     )
                 }
                 player.setOnCompletionListener {
-                    if (generationMatches(gen)) {
+                    if (gen == playbackGeneration) {
                         releaseMediaPlayerInstance()
-                        handlePlaybackSegmentFinished(expectedUtteranceId = script.utteranceId)
+                        val next = queuedFollowUpScript
+                        queuedFollowUpScript = null
+                        if (next != null && !_state.value.isMuted) {
+                            speak(next, forceUnmute = false, followUp = null)
+                        } else {
+                            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
+                        }
                     }
                 }
                 player.setOnErrorListener { _, _, _ ->
-                    if (generationMatches(gen)) {
+                    if (gen == playbackGeneration) {
                         releaseMediaPlayerInstance()
                         queuedFollowUpScript = null
                         _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
@@ -455,230 +251,20 @@ class BanglaVoiceGuideController(
                 true
             }.getOrDefault(false)
 
-            if (started) {
-                return true
-            }
+            if (started) return true
             releaseMediaPlayerInstance()
         }
         return false
     }
 
-    private fun playBundledRawAudio(script: BanglaGuideScript, rawResId: Int): Boolean {
-        val gen = ++playbackGeneration
-        val player = runCatching { MediaPlayer.create(appContext, rawResId) }.getOrNull() ?: return false
-        mediaPlayer = player
-        val started = runCatching {
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .build()
-            )
-            player.setOnCompletionListener {
-                if (generationMatches(gen)) {
-                    releaseMediaPlayerInstance()
-                    handlePlaybackSegmentFinished(expectedUtteranceId = script.utteranceId)
-                }
-            }
-            player.setOnErrorListener { _, _, _ ->
-                if (generationMatches(gen)) {
-                    releaseMediaPlayerInstance()
-                    queuedFollowUpScript = null
-                    _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-                }
-                true
-            }
-            _state.value = _state.value.copy(
-                isSpeaking = true,
-                activeScript = script,
-                usingOnlineFallback = false
-            )
-            player.start()
-            true
-        }.getOrDefault(false)
-
-        if (!started) {
-            releaseMediaPlayerInstance()
-        }
-        return started
-    }
-
-    private fun parseUtteranceToken(utteranceId: String?): Pair<String?, Int?> {
-        if (utteranceId.isNullOrBlank()) return null to null
-        val idx = utteranceId.lastIndexOf('#')
-        if (idx < 0) return utteranceId to null
-        val base = utteranceId.substring(0, idx)
-        val gen = utteranceId.substring(idx + 1).toIntOrNull()
-        return base to gen
-    }
-
-    private fun speakOfflineInternal(script: BanglaGuideScript): Boolean {
-        val engine = tts ?: return false
-        val gen = ++playbackGeneration
-        val utteranceToken = "${script.utteranceId}#$gen"
-        val params = Bundle().apply {
-            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceToken)
-        }
-        return runCatching {
-            engine.stop()
-            val textWithBreath = "${script.speechSafeText}।"
-                .replace("।।", "।")
-                .replace("!।", "!")
-                .replace("?।", "?")
-            val result = engine.speak(
-                textWithBreath,
-                TextToSpeech.QUEUE_FLUSH,
-                params,
-                utteranceToken
-            )
-            if (result == TextToSpeech.SUCCESS) {
-                _state.value = _state.value.copy(isSpeaking = true, activeScript = script)
-                true
-            } else {
-                false
-            }
-        }.getOrDefault(false)
-    }
-
-    private fun speakViaOnlineMediaPlayer(
-        script: BanglaGuideScript,
-        followUp: BanglaGuideScript?
-    ) {
-        runCatching { tts?.stop() }
-        stopOnlinePlayerOnly()
-        queuedFollowUpScript = followUp
-
-        val chunks = splitIntoTtsChunks(script.speechSafeText)
-        if (chunks.isEmpty()) {
-            handlePlaybackSegmentFinished(expectedUtteranceId = script.utteranceId)
-            return
-        }
-
-        onlineChunkQueue = ArrayDeque(chunks)
-        val gen = ++playbackGeneration
-        _state.value = _state.value.copy(
-            isSpeaking = true,
-            activeScript = script,
-            usingOnlineFallback = true
-        )
-        playNextOnlineChunk(gen, script)
-    }
-
-    private fun playNextOnlineChunk(generation: Int, script: BanglaGuideScript) {
-        if (!generationMatches(generation) || _state.value.isMuted) {
-            stopOnlinePlayerOnly()
-            queuedFollowUpScript = null
-            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-            return
-        }
-
-        val nextText = onlineChunkQueue.removeFirstOrNull()
-        if (nextText == null) {
-            handlePlaybackSegmentFinished(expectedUtteranceId = script.utteranceId)
-            return
-        }
-
-        val encoded = runCatching { URLEncoder.encode(nextText, "UTF-8") }.getOrNull()
-        if (encoded.isNullOrBlank()) {
-            playNextOnlineChunk(generation, script)
-            return
-        }
-
-        val ttsUrl = "https://translate.google.com/translate_tts?ie=UTF-8&tl=bn&client=tw-ob&q=$encoded"
-        releaseMediaPlayerInstance()
-        val player = MediaPlayer()
-        mediaPlayer = player
-
-        val started = runCatching {
-            player.setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                    .setUsage(AudioAttributes.USAGE_ASSISTANCE_ACCESSIBILITY)
-                    .build()
-            )
-            player.setDataSource(
-                appContext,
-                Uri.parse(ttsUrl),
-                mapOf("User-Agent" to "Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36")
-            )
-            player.setOnPreparedListener { mp ->
-                if (generationMatches(generation) && !_state.value.isMuted) {
-                    runCatching { mp.start() }
-                } else {
-                    releaseMediaPlayerInstance()
-                }
-            }
-            player.setOnCompletionListener {
-                if (generationMatches(generation)) {
-                    playNextOnlineChunk(generation, script)
-                }
-            }
-            player.setOnErrorListener { _, _, _ ->
-                if (generationMatches(generation)) {
-                    stopOnlinePlayerOnly()
-                    queuedFollowUpScript = null
-                    _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-                }
-                true
-            }
-            player.prepareAsync()
-            true
-        }.getOrDefault(false)
-
-        if (!started) {
-            stopOnlinePlayerOnly()
-            queuedFollowUpScript = null
-            _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
-        }
-    }
-
-    private fun generationMatches(generation: Int): Boolean = generation == playbackGeneration
-
-    private fun splitIntoTtsChunks(text: String, maxLen: Int = 175): List<String> {
-        val sentences = text.split("।", "!", "?")
-            .map { it.trim() }
-            .filter { it.isNotEmpty() }
-
-        val result = mutableListOf<String>()
-        for (sentence in sentences) {
-            if (sentence.length <= maxLen) {
-                result.add(sentence)
-            } else {
-                var current = StringBuilder()
-                for (word in sentence.split(" ")) {
-                    if (current.length + word.length + 1 > maxLen && current.isNotEmpty()) {
-                        result.add(current.toString().trim())
-                        current = StringBuilder()
-                    }
-                    if (current.isNotEmpty()) current.append(' ')
-                    current.append(word)
-                }
-                if (current.isNotEmpty()) {
-                    result.add(current.toString().trim())
-                }
-            }
-        }
-        return result
-    }
-
     fun stopSpeaking() {
-        stopInternal(clearPending = true)
+        stopInternal()
         _state.value = _state.value.copy(isSpeaking = false, activeScript = null)
     }
 
-    private fun stopInternal(clearPending: Boolean) {
-        if (clearPending) {
-            pendingScript = null
-            pendingFollowUpScript = null
-        }
+    private fun stopInternal() {
         queuedFollowUpScript = null
         playbackGeneration++
-        runCatching { tts?.stop() }
-        stopOnlinePlayerOnly()
-    }
-
-    private fun stopOnlinePlayerOnly() {
-        onlineChunkQueue.clear()
         releaseMediaPlayerInstance()
     }
 
@@ -696,20 +282,13 @@ class BanglaVoiceGuideController(
 
     fun setMuted(muted: Boolean) {
         prefs.edit().putBoolean(KEY_MUTED, muted).apply()
-        if (muted) {
-            stopSpeaking()
-        }
+        if (muted) stopSpeaking()
         _state.value = _state.value.copy(isMuted = muted)
     }
 
     fun release() {
-        stopInternal(clearPending = true)
+        stopInternal()
         mainHandler.removeCallbacksAndMessages(null)
-        runCatching {
-            tts?.stop()
-            tts?.shutdown()
-        }
-        tts = null
     }
 
     companion object {

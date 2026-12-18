@@ -37,6 +37,7 @@ import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.CalculatorKeypadLayout
 import com.example.engine.RgbLightingEngine
 import com.example.engine.StylishFontEngine
+import com.example.keyboard.AdaptiveKeyboardLayoutMetrics
 import com.example.keyboard.KeyboardLayoutData
 import com.example.model.DynamicKeyboardLayout
 import com.example.model.KeyboardSettings
@@ -84,7 +85,13 @@ class RgbKeyboardView @JvmOverloads constructor(
     var onSpaceCursorSessionChanged: ((active: Boolean, touchX: Float, viewWidthPx: Float, density: Float) -> Unit)? = null
     var onSpaceCursorDragPosition: ((touchX: Float, viewWidthPx: Float, density: Float, uptimeMs: Long) -> Unit)? = null
     var onNumberPadChanged: ((Boolean) -> Unit)? = null
+    var onSymbolsModeChanged: ((Boolean) -> Unit)? = null
     var allowTopOverflow: Boolean = true
+
+    private var adaptiveKeyGapXDp: Float? = null
+    private var adaptiveKeyGapYDp: Float? = null
+    private var adaptiveDeckPadTopDp: Float? = null
+    private var adaptiveDeckPadBottomDp: Float? = null
 
     private enum class ShiftMode { OFF, ONCE, CAPS_LOCK }
 
@@ -417,6 +424,8 @@ class RgbKeyboardView @JvmOverloads constructor(
     private val bubbleRect = RectF()
     private val effectOverlayPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val diamondPath = Path()
+    private val specialTouchRenderer = SpecialTouchEffectsRenderer(density)
+    private val specialKeyTransform = SpecialTouchEffectsRenderer.KeyVisualTransform()
 
     init {
         if (!isInEditMode && cachedBengaliTypeface == null) {
@@ -593,6 +602,7 @@ class RgbKeyboardView @JvmOverloads constructor(
         spaceCursorAnimProgress = 0f
         pressedKeyBox = null
         pressedEmoji = null
+        specialTouchRenderer.clearAll()
         backspaceTapDetector.reset()
         handler.removeCallbacks(deleteRunnable)
         handler.removeCallbacks(longPressRunnable)
@@ -832,14 +842,38 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     fun isEmojiModeOpen(): Boolean = isEmojiMode
 
+    fun isSymbolsOpen(): Boolean = isSymbols
+
+    fun applyAdaptiveLayoutMetrics(metrics: AdaptiveKeyboardLayoutMetrics) {
+        val showNumChanged = metrics.layoutSpec.hasNumberRow != settings.showNumberRow
+        val changed = adaptiveKeyGapXDp != metrics.keyGapXDp ||
+            adaptiveKeyGapYDp != metrics.keyGapYDp ||
+            adaptiveDeckPadTopDp != metrics.deckPadTopDp ||
+            adaptiveDeckPadBottomDp != metrics.deckPadBottomDp ||
+            showNumChanged
+        adaptiveKeyGapXDp = metrics.keyGapXDp
+        adaptiveKeyGapYDp = metrics.keyGapYDp
+        adaptiveDeckPadTopDp = metrics.deckPadTopDp
+        adaptiveDeckPadBottomDp = metrics.deckPadBottomDp
+        if (changed) {
+            rebuildKeyBoxes()
+            invalidate()
+        }
+    }
+
     fun updateSettings(newSettings: KeyboardSettings) {
         val speedChanged = newSettings.animationSpeed != settings.animationSpeed
         val paletteChanged = newSettings.palette != settings.palette
         val fontChanged = newSettings.englishFontId != settings.englishFontId ||
             newSettings.bengaliFontId != settings.bengaliFontId
+        val numberRowChanged = newSettings.showNumberRow != settings.showNumberRow
+        val touchChanged = newSettings.touchEffect != settings.touchEffect
         settings = newSettings
 
         if (paletteChanged) cachedPaletteOrdinal = -1
+        if (touchChanged) {
+            specialTouchRenderer.clearAll()
+        }
         if (speedChanged) {
             val targetDuration = (3500f / newSettings.animationSpeed.coerceIn(0.2f, 2.5f)).toLong()
             rgbAnimator.duration = targetDuration.coerceIn(900L, 14000L)
@@ -852,7 +886,7 @@ class RgbKeyboardView @JvmOverloads constructor(
         // Always verify dynamic JSON layout matches the requested activeLanguageId (handles fresh downloads too)
         val prevLangId = activeLanguageId
         setActiveLanguage(newSettings.activeLanguageId)
-        if (fontChanged && prevLangId == activeLanguageId) {
+        if ((fontChanged || numberRowChanged) && prevLangId == activeLanguageId) {
             rebuildKeyBoxes()
         }
         post {
@@ -870,6 +904,11 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     private fun hasActiveVisualEffects(): Boolean {
         if (touchResponseBlocked || !vipVisualsEnabled) return false
+        if (settings.touchEffect.isSpecialEffect &&
+            specialTouchRenderer.hasActiveAnimations(settings.touchEffect.visualStyle, SystemClock.uptimeMillis())
+        ) {
+            return true
+        }
         val snap = particleSnapshotRef.get()
         return pressedKeyBox != null ||
             snap.glows.isNotEmpty() ||
@@ -886,18 +925,34 @@ class RgbKeyboardView @JvmOverloads constructor(
         return CalculatorKeypadLayout.buildRows(activeLanguageId)
     }
 
+    private fun currentNumberRow(): List<String>? {
+        if (!settings.showNumberRow || isNumberPad || isSymbols) return null
+        val dyn = activeDynamicLayout
+        return if (dyn != null && dyn.topRowHints.isNotEmpty()) {
+            if (activeLanguageId == LanguageCatalog.BANGLISH_ID) enTopRowHints else dyn.topRowHints
+        } else {
+            enTopRowHints
+        }
+    }
+
     private fun currentRows(): List<List<String>> {
         if (isNumberPad) return numberPadRows()
         if (isSymbols) return symRows
-        val dyn = activeDynamicLayout ?: return enRows
-        return when {
-            isShifted -> dyn.shiftRows
-            isKarBarActive && dyn.karBar.isNotEmpty() && dyn.rows.isNotEmpty() -> {
-                // Dynamic Kar / Matra vowel-bar morphs Row 0 right after typing a consonant!
-                listOf(dyn.karBar) + dyn.rows.drop(1)
+        val dyn = activeDynamicLayout
+        val baseRows = if (dyn == null) {
+            enRows
+        } else {
+            when {
+                isShifted -> dyn.shiftRows
+                isKarBarActive && dyn.karBar.isNotEmpty() && dyn.rows.isNotEmpty() -> {
+                    // Dynamic Kar / Matra vowel-bar morphs Row 0 right after typing a consonant!
+                    listOf(dyn.karBar) + dyn.rows.drop(1)
+                }
+                else -> dyn.rows
             }
-            else -> dyn.rows
         }
+        val numRow = currentNumberRow() ?: return baseRows
+        return listOf(numRow) + baseRows
     }
 
     private fun rebuildKeyBoxes() {
@@ -907,39 +962,46 @@ class RgbKeyboardView @JvmOverloads constructor(
         val rows = currentRows()
         if (rows.isEmpty()) return
 
+        val hasDedicatedNumRow = currentNumberRow() != null
+        val baseAlphaRowsCount = if (hasDedicatedNumRow) (rows.size - 1).coerceAtLeast(1) else rows.size
         val isFiveRow = !isNumberPad && rows.size >= 5
         val isCompactVertical = (height.toFloat() / density) < (if (isFiveRow) 175f else 155f)
-        val gapX = (when {
+        val gapX = (adaptiveKeyGapXDp ?: when {
             isNumberPad -> 5.2f
             isFiveRow -> 3.2f
             else -> 4.4f
         }) * density
-        val gapY = (when {
+        val gapY = (adaptiveKeyGapYDp ?: when {
             isCompactVertical && isFiveRow -> 3.0f
             isCompactVertical -> 4.0f
             isNumberPad -> 5.0f
             isFiveRow -> 4.0f
             else -> 5.5f
         }) * density
-        val padTop = (if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
-        val padBottom = (if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
+        val padTop = (adaptiveDeckPadTopDp ?: if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
+        val padBottom = (adaptiveDeckPadBottomDp ?: if (isFiveRow || isCompactVertical) 2.0f else 2.5f) * density
         val usableH = (height.toFloat() - padTop - padBottom - gapY * (rows.size - 1)).coerceAtLeast(1f)
         val rowH = usableH / rows.size
 
         val dyn = activeDynamicLayout
         val isEnglish = dyn == null
+        val firstAlphaRowIndex = if (hasDedicatedNumRow) 1 else 0
 
         var curY = padTop
         rows.forEachIndexed { rIndex, row ->
             // Gboard symmetric inset for 9-key home rows (English ASDF or Urdu 9-key row)
-            val useHomeRowInset = !isNumberPad && !isSymbols && rIndex == 1 && row.size == 9 && rows.size == 4
+            val useHomeRowInset = !isNumberPad && !isSymbols &&
+                rIndex == firstAlphaRowIndex + 1 &&
+                row.size == 9 &&
+                baseAlphaRowsCount == 4
             val sideInset = if (useHomeRowInset) (width * 0.048f) else 0f
 
             val totalWeight = row.sumOf { keyWeight(it, isFiveRow, isNumberPad).toDouble() }.toFloat().coerceAtLeast(1f)
             val totalGapX = gapX * (row.size + 1) + sideInset * 2f
             val usableW = (width.toFloat() - totalGapX).coerceAtLeast(1f)
 
-            val isRowKarBar = !isNumberPad && !isSymbols && !isShifted && isKarBarActive && rIndex == 0 && dyn != null && dyn.karBar.isNotEmpty()
+            val isRowKarBar = !isNumberPad && !isSymbols && !isShifted && isKarBarActive &&
+                rIndex == firstAlphaRowIndex && dyn != null && dyn.karBar.isNotEmpty()
 
             var curX = gapX + sideInset
             row.forEachIndexed { cIndex, rawKey ->
@@ -984,11 +1046,11 @@ class RgbKeyboardView @JvmOverloads constructor(
                         subLabel = "+="
                         longPressOut = CalculatorKeypadLayout.KEY_TO_NUMPAD
                     }
-                    !isSymbols && rIndex == 0 && isEnglish && cIndex < enTopRowHints.size -> {
+                    !hasDedicatedNumRow && !isSymbols && rIndex == firstAlphaRowIndex && isEnglish && cIndex < enTopRowHints.size -> {
                         subLabel = enTopRowHints[cIndex]
                         longPressOut = enTopRowHints[cIndex]
                     }
-                    !isSymbols && rIndex == 0 && !isShifted && !isRowKarBar && dyn != null && cIndex < dyn.topRowHints.size -> {
+                    !hasDedicatedNumRow && !isSymbols && rIndex == firstAlphaRowIndex && !isShifted && !isRowKarBar && dyn != null && cIndex < dyn.topRowHints.size -> {
                         subLabel = dyn.topRowHints[cIndex]
                         longPressOut = dyn.topRowHints[cIndex]
                     }
@@ -1155,6 +1217,24 @@ class RgbKeyboardView @JvmOverloads constructor(
             } else {
                 box.rect
             }
+            if (allowTouchLayer && settings.touchEffect.isSpecialEffect) {
+                specialTouchRenderer.computeKeyTransform(box.id, settings.touchEffect, nowMs, specialKeyTransform)
+            } else {
+                specialKeyTransform.reset()
+            }
+            val saveCount = if (specialKeyTransform.hasTransform) {
+                val sc = canvas.save()
+                canvas.translate(rect.centerX(), rect.centerY())
+                canvas.scale(specialKeyTransform.scaleX, specialKeyTransform.scaleY)
+                if (specialKeyTransform.skewX != 0f) {
+                    canvas.skew(specialKeyTransform.skewX, 0f)
+                }
+                canvas.translate(-rect.centerX(), -rect.centerY())
+                sc
+            } else {
+                -1
+            }
+            try {
             val isPressed = pressedKeyBox?.id == box.id
             val visualPressed = isPressed && !touchResponseBlocked
             var glowEntry: ActiveKeyGlow? = null
@@ -1178,6 +1258,17 @@ class RgbKeyboardView @JvmOverloads constructor(
 
             if (box.rawKey == "ENTER") {
                 drawGboardCircularActionKey(canvas, box, isPressed, directGlow, hasCustomPhoto, activeKbTheme)
+                if (allowTouchLayer && settings.touchEffect.isSpecialEffect) {
+                    specialTouchRenderer.drawInsideKeycap(
+                        canvas = canvas,
+                        rect = rect,
+                        cornerRadius = min(rect.width(), rect.height()) * 0.5f,
+                        keyId = box.id,
+                        effect = settings.touchEffect,
+                        glowIntensity = settings.glowIntensity,
+                        nowMs = nowMs
+                    )
+                }
                 continue
             }
 
@@ -1577,6 +1668,18 @@ class RgbKeyboardView @JvmOverloads constructor(
                             canvas.drawCircle(ox, oy, 2.6f * density, effectOverlayPaint)
                         }
                     }
+
+                    else -> if (settings.touchEffect.isSpecialEffect) {
+                        specialTouchRenderer.drawInsideKeycap(
+                            canvas = canvas,
+                            rect = rect,
+                            cornerRadius = cornerRadius,
+                            keyId = box.id,
+                            effect = settings.touchEffect,
+                            glowIntensity = settings.glowIntensity,
+                            nowMs = nowMs
+                        )
+                    }
                 }
             }
 
@@ -1739,6 +1842,11 @@ class RgbKeyboardView @JvmOverloads constructor(
             val textY = rect.centerY() + yShift - (textPaint.descent() + textPaint.ascent()) / 2f
             val labelToDraw = if (spaceCursorShowing) "↔  Cursor" else box.displayLabel
             canvas.drawText(labelToDraw, rect.centerX(), textY, textPaint)
+            } finally {
+                if (saveCount >= 0) {
+                    canvas.restoreToCount(saveCount)
+                }
+            }
         }
         textPaint.textSkewX = 0f
         textPaint.letterSpacing = 0f
@@ -1775,14 +1883,19 @@ class RgbKeyboardView @JvmOverloads constructor(
                 TouchEffectVisualStyle.GRAVITY_IMPLOSION -> drawShockwaveRings(canvas, renderShockwaves, nowMs, implode = true)
                 TouchEffectVisualStyle.RISING_EMBER -> drawMagmaEmberSparks(canvas, renderEmbers, nowMs)
                 TouchEffectVisualStyle.COMET_STREAK -> drawCometKeyTrail(canvas, renderCometPoints, nowMs)
-                else -> Unit
+                else -> if (settings.touchEffect.isSpecialEffect) {
+                    specialTouchRenderer.drawOverlays(canvas, settings.touchEffect, settings.glowIntensity, nowMs)
+                }
             }
             if (renderTrails.size >= 2) {
                 drawGlideTrail(canvas, renderTrails, nowMs)
             }
         }
 
-        if (!touchResponseBlocked && renderGlows.isNotEmpty()) {
+        if (!touchResponseBlocked &&
+            renderGlows.isNotEmpty() &&
+            settings.touchEffect != TouchTypingEffect.SPECIAL_SOFT_SPRING
+        ) {
             drawRisingSparkBubbles(
                 canvas = canvas,
                 renderGlows = renderGlows,
@@ -2938,6 +3051,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                 committedOnDown = false
                 longPressTriggered = false
                 releaseCurrentGlow(nowMs)
+                specialTouchRenderer.onCancelAll(nowMs)
                 pressedKeyBox = null
                 val wasSpaceCursor = isSpaceCursorMode || isSpaceDragging
                 isSpaceDragging = false
@@ -2958,6 +3072,22 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     private fun activateKeyGlow(box: KeyBox, nowMs: Long) {
         if (touchResponseBlocked) return
+        val activeTouchMode = settings.touchEffect
+        val allowTouchFx = vipVisualsEnabled && activeTouchMode != TouchTypingEffect.NONE
+        if (allowTouchFx && activeTouchMode.isSpecialEffect) {
+            val specialRadius = maxOf(7f * density, settings.keyCornerRadiusDp * density).coerceIn(7f * density, 10f * density)
+            specialTouchRenderer.onKeyDown(
+                keyId = box.id,
+                left = box.rect.left,
+                top = box.rect.top,
+                right = box.rect.right,
+                bottom = box.rect.bottom,
+                cornerRadius = specialRadius,
+                rowIndex = box.rowIndex,
+                colIndex = box.colIndex,
+                nowMs = nowMs
+            )
+        }
         val showPopup = !isModifierKey(box.rawKey) && box.rawKey != "SPACE" && box.rawKey != "GLOBE"
         val newGlow = ActiveKeyGlow(
             keyId = box.id,
@@ -2972,8 +3102,6 @@ class RgbKeyboardView @JvmOverloads constructor(
         )
         val cx = box.rect.centerX()
         val cy = box.rect.centerY()
-        val activeTouchMode = settings.touchEffect
-        val allowTouchFx = vipVisualsEnabled && activeTouchMode != TouchTypingEffect.NONE
         val fxPrimary = androidx.compose.ui.graphics.Color(activeTouchMode.primaryHex).toArgb()
         val fxSecondary = androidx.compose.ui.graphics.Color(activeTouchMode.secondaryHex).toArgb()
 
@@ -2984,7 +3112,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                         activeGlows.removeAt(i)
                     }
                 }
-                if (vipVisualsEnabled || showPopup) {
+                if ((vipVisualsEnabled || showPopup) && activeTouchMode != TouchTypingEffect.SPECIAL_SOFT_SPRING) {
                     activeGlows.add(newGlow)
                 }
 
@@ -3059,6 +3187,7 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     private fun scheduleParticlePrune(nowMs: Long) {
         lastParticlePruneMs = nowMs
+        specialTouchRenderer.pruneExpired(settings.touchEffect.visualStyle, nowMs)
         particleScope.launch {
             val changed: Boolean
             synchronized(particleStateLock) {
@@ -3084,6 +3213,7 @@ class RgbKeyboardView @JvmOverloads constructor(
     }
 
     private fun clearAllParticlesAsync() {
+        specialTouchRenderer.clearAll()
         particleScope.launch {
             synchronized(particleStateLock) {
                 activeGlows.clear()
@@ -3167,6 +3297,7 @@ class RgbKeyboardView @JvmOverloads constructor(
     private fun releaseCurrentGlow(nowMs: Long) {
         if (touchResponseBlocked) return
         val activeId = pressedKeyBox?.id ?: return
+        specialTouchRenderer.onKeyRelease(activeId, nowMs)
         val allowFade = vipVisualsEnabled
         particleScope.launch {
             synchronized(particleStateLock) {
@@ -3285,38 +3416,46 @@ class RgbKeyboardView @JvmOverloads constructor(
             }
             key == CalculatorKeypadLayout.KEY_TO_ALPHA -> {
                 val changed = isNumberPad
+                val symChanged = isSymbols
                 isNumberPad = false
                 isSymbols = false
                 isKarBarActive = false
                 rebuildKeyBoxes()
                 if (changed) onNumberPadChanged?.invoke(false)
+                if (symChanged) onSymbolsModeChanged?.invoke(false)
             }
             key == CalculatorKeypadLayout.KEY_TO_SYMBOLS -> {
                 val changed = isNumberPad
+                val symChanged = !isSymbols
                 isNumberPad = false
                 isSymbols = true
                 isKarBarActive = false
                 rebuildKeyBoxes()
                 if (changed) onNumberPadChanged?.invoke(false)
+                if (symChanged) onSymbolsModeChanged?.invoke(true)
             }
             key == CalculatorKeypadLayout.KEY_LEGACY_NUM_SPACE -> {
                 onKeyAction?.invoke(" ")
             }
             isSymbolSwitchKey(key) -> {
                 val changed = isNumberPad
+                val symChanged = !isSymbols
                 isNumberPad = false
                 isSymbols = true
                 isKarBarActive = false
                 rebuildKeyBoxes()
                 if (changed) onNumberPadChanged?.invoke(false)
+                if (symChanged) onSymbolsModeChanged?.invoke(true)
             }
             key == "ABC" || key == "=\\<" -> {
                 val changed = isNumberPad
+                val symChanged = isSymbols
                 isNumberPad = false
                 isSymbols = false
                 isKarBarActive = false
                 rebuildKeyBoxes()
                 if (changed) onNumberPadChanged?.invoke(false)
+                if (symChanged) onSymbolsModeChanged?.invoke(false)
             }
             key == "GLOBE" -> {
                 isKarBarActive = false

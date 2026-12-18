@@ -117,8 +117,7 @@ import com.example.model.LocalAppStrings
 import com.example.model.appStringsFor
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import com.example.engine.BanglaGuideScript
-import com.example.engine.BanglaVoiceGuideController
+import com.example.engine.VoiceGuideStep
 import com.example.ui.components.DirectEntryGateScreen
 import com.example.ui.components.ExternalSettingsFlowType
 import com.example.ui.components.FeatureTourCoordinates
@@ -126,13 +125,10 @@ import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FinalLifetimeVipAutoBanner
 import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.LifetimeUnlockScreen
-import com.example.ui.components.MinimalCurvedArrowTourOverlay
 import com.example.ui.components.RakibNeonPermissionDialog
+import com.example.ui.components.SmartVoiceGuideOverlay
 import com.example.ui.components.StartupSecurityGate
-import com.example.ui.components.StartupSetupStepper
 import com.example.ui.components.StudioEffectsCategory
-import com.example.ui.components.ZaraOnboardingStage
-import com.example.ui.components.buildInteractiveTourSteps
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.screens.DeviceInfoScreen
 import com.example.ui.screens.EffectsScreen
@@ -526,35 +522,18 @@ private fun AuthenticatedStudioContent(
     val latestScreenshotClip by viewModel.latestScreenshotClip.collectAsStateWithLifecycle()
     val downloadedThemeIds by viewModel.downloadedThemeIds.collectAsStateWithLifecycle()
     val downloadingThemeIds by viewModel.downloadingThemeIds.collectAsStateWithLifecycle()
-    val onboardingStage by viewModel.onboardingStage.collectAsStateWithLifecycle()
-    val tourStepIndex by viewModel.tourStepIndex.collectAsStateWithLifecycle()
-    val showFeatureTour = onboardingStage == ZaraOnboardingStage.GUIDED_SETUP
+    val voiceGuideUiModel by viewModel.voiceGuideUiState.collectAsStateWithLifecycle()
+    val showFeatureTour = voiceGuideUiModel.isVisible
     val showFinalVipBanner by viewModel.showFinalVipBanner.collectAsStateWithLifecycle()
     val startupRecoveryMessage by viewModel.startupRecoveryMessage.collectAsStateWithLifecycle()
     val featureTourCoordinates = remember { FeatureTourCoordinates() }
     var activeTourTarget by remember { mutableStateOf<FeatureTourTarget?>(null) }
 
-    val voiceController = remember(context) { BanglaVoiceGuideController(context) }
-    val voiceState by voiceController.state.collectAsStateWithLifecycle()
-    DisposableEffect(voiceController) {
-        onDispose { voiceController.release() }
-    }
-
-    var suppressAutoVoiceForStep by remember { mutableIntStateOf(-1) }
     var sawFocusLossSinceExternalLaunch by remember { mutableStateOf(false) }
-    var wrongHintBannerText by remember { mutableStateOf<String?>(null) }
-    var wrongTapPulseTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(windowFocusLostTick) {
         if (windowFocusLostTick > 0) {
             sawFocusLossSinceExternalLaunch = true
-        }
-    }
-
-    LaunchedEffect(wrongTapPulseTick) {
-        if (wrongTapPulseTick > 0) {
-            kotlinx.coroutines.delay(2_600L)
-            wrongHintBannerText = null
         }
     }
 
@@ -591,48 +570,30 @@ private fun AuthenticatedStudioContent(
         { viewModel.preloadAdForActivity(context.findActivity()) }
     }
 
-    LaunchedEffect(onboardingStage, tourStepIndex, licenseState.isServerVerified) {
-        if (!licenseState.isServerVerified) return@LaunchedEffect
-        wrongHintBannerText = null
-        voiceController.resetWrongClickHistory()
+    LaunchedEffect(licenseState.isServerVerified) {
+        if (licenseState.isServerVerified) {
+            viewModel.startSmartVoiceGuideOnFirstLaunchIfNeeded()
+        }
+    }
 
-        when (onboardingStage) {
-            ZaraOnboardingStage.WELCOME -> {
-                suppressAutoVoiceForStep = -1
-                voiceController.stopSpeaking()
-            }
-            ZaraOnboardingStage.GUIDED_SETUP -> {
-                val steps = buildInteractiveTourSteps(imeStatus)
-                val safeIdx = tourStepIndex.coerceIn(0, steps.lastIndex)
-                val step = steps[safeIdx]
-                when (step.target) {
-                    FeatureTourTarget.ENABLE_KEYBOARD,
-                    FeatureTourTarget.SELECT_KEYBOARD -> {
-                        if (currentTab != StudioTab.STUDIO) {
-                            currentTab = StudioTab.STUDIO
-                        }
-                    }
-                    FeatureTourTarget.EFFECTS_THEMES_TAB -> {
-                        if (currentTab != StudioTab.EFFECTS) {
-                            currentTab = StudioTab.EFFECTS
-                        }
-                    }
-                    else -> Unit
-                }
-                if (suppressAutoVoiceForStep == safeIdx) {
-                    suppressAutoVoiceForStep = -1
-                } else {
-                    voiceController.speak(step.voiceScript, forceUnmute = false)
+    LaunchedEffect(voiceGuideUiModel.isVisible, voiceGuideUiModel.step) {
+        if (!voiceGuideUiModel.isVisible) {
+            activeTourTarget = null
+            return@LaunchedEffect
+        }
+        when (voiceGuideUiModel.step) {
+            VoiceGuideStep.ENABLE_KEYBOARD,
+            VoiceGuideStep.ACTIVATE_KEYBOARD -> {
+                if (currentTab != StudioTab.STUDIO) {
+                    currentTab = StudioTab.STUDIO
                 }
             }
-            ZaraOnboardingStage.COMPLETION -> {
-                suppressAutoVoiceForStep = -1
-                voiceController.speak(BanglaGuideScript.COMPLETE, forceUnmute = false)
+            VoiceGuideStep.EFFECTS -> {
+                if (currentTab != StudioTab.EFFECTS) {
+                    currentTab = StudioTab.EFFECTS
+                }
             }
-            ZaraOnboardingStage.NONE -> {
-                suppressAutoVoiceForStep = -1
-                voiceController.stopSpeaking()
-            }
+            else -> Unit
         }
     }
 
@@ -713,8 +674,7 @@ private fun AuthenticatedStudioContent(
     }
 
     BackHandler(enabled = showFeatureTour) {
-        voiceController.stopSpeaking()
-        viewModel.skipOrCloseFeatureTour()
+        viewModel.skipOrCloseSmartVoiceGuide()
     }
 
     BackHandler(enabled = showVipUnlockModal) {
@@ -730,31 +690,21 @@ private fun AuthenticatedStudioContent(
         if (windowFocusTick > 0) {
             viewModel.refreshImeStatus()
             viewModel.refreshLicenseState()
-            val returnResolution = viewModel.consumeExternalSystemUiReturn(
+            viewModel.onSmartVoiceGuideExternalReturn(
                 isActivityResume = false,
                 windowHadLostFocus = sawFocusLossSinceExternalLaunch
             )
-            if (returnResolution != null) {
-                sawFocusLossSinceExternalLaunch = false
-                suppressAutoVoiceForStep = returnResolution.nextStepIndex
-                if (licenseState.isServerVerified) {
-                    voiceController.speak(
-                        script = returnResolution.primaryScript,
-                        forceUnmute = false,
-                        followUp = returnResolution.followUpScript
-                    )
-                }
-            }
+            sawFocusLossSinceExternalLaunch = false
         }
     }
 
-    // Automatically re-check Android IME status, license, languages, permissions, and onboarding resume return
+    // Automatically re-check Android IME status, license, languages, permissions, and Voice Guide lifecycle
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE,
                 Lifecycle.Event.ON_STOP -> {
-                    voiceController.stopSpeaking()
+                    viewModel.voiceGuideUIController.onLifecyclePaused()
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.refreshImeStatus()
@@ -767,21 +717,12 @@ private fun AuthenticatedStudioContent(
                     if (com.example.permissions.KeyboardPermissionHelper.hasScreenshotDetectionPermission(context)) {
                         showScreenshotPermissionDialog = false
                     }
-                    val returnResolution = viewModel.consumeExternalSystemUiReturn(
+                    viewModel.voiceGuideUIController.onLifecycleResumed()
+                    viewModel.onSmartVoiceGuideExternalReturn(
                         isActivityResume = true,
                         windowHadLostFocus = sawFocusLossSinceExternalLaunch
                     )
-                    if (returnResolution != null) {
-                        sawFocusLossSinceExternalLaunch = false
-                        suppressAutoVoiceForStep = returnResolution.nextStepIndex
-                        if (licenseState.isServerVerified) {
-                            voiceController.speak(
-                                script = returnResolution.primaryScript,
-                                forceUnmute = false,
-                                followUp = returnResolution.followUpScript
-                            )
-                        }
-                    }
+                    sawFocusLossSinceExternalLaunch = false
                 }
                 else -> Unit
             }
@@ -791,9 +732,8 @@ private fun AuthenticatedStudioContent(
     }
 
     val openImeSettings: () -> Unit = {
-        voiceController.stopSpeaking()
         sawFocusLossSinceExternalLaunch = false
-        viewModel.notifyLaunchingExternalSystemUi(ExternalSettingsFlowType.IME_SETTINGS)
+        viewModel.onSmartVoiceGuideExternalLaunch(ExternalSettingsFlowType.IME_SETTINGS)
         runCatching {
             val intent = Intent(Settings.ACTION_INPUT_METHOD_SETTINGS).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -803,24 +743,13 @@ private fun AuthenticatedStudioContent(
     }
 
     val showImePicker: () -> Unit = {
-        voiceController.stopSpeaking()
         sawFocusLossSinceExternalLaunch = false
-        viewModel.notifyLaunchingExternalSystemUi(ExternalSettingsFlowType.IME_PICKER)
+        viewModel.onSmartVoiceGuideExternalLaunch(ExternalSettingsFlowType.IME_PICKER)
         com.example.data.FullAndFinalKeyboardEngine.openInputMethodPicker(context)
         viewModel.refreshImeStatus()
     }
 
-    val handleTourTargetTap: (FeatureTourTarget) -> Unit = { target ->
-        val voicePair = viewModel.onTourTargetTapped(target)
-        if (voicePair != null) {
-            suppressAutoVoiceForStep = viewModel.tourStepIndex.value
-            voiceController.speak(
-                script = voicePair.first,
-                forceUnmute = false,
-                followUp = voicePair.second
-            )
-        }
-    }
+    val handleTourTargetTap: (FeatureTourTarget) -> Unit = { _ -> }
 
     CompositionLocalProvider(LocalAppStrings provides appStrings) {
         BoxWithConstraints(
@@ -1189,79 +1118,29 @@ private fun AuthenticatedStudioContent(
                     onRetry = viewModel::retryServerVerification
                 )
             } else {
-                // Stage 1 & Stage 3: Full-Screen Welcome & Completion Screens
-                if (onboardingStage == ZaraOnboardingStage.WELCOME || onboardingStage == ZaraOnboardingStage.COMPLETION) {
-                    StartupSetupStepper(
-                        stage = onboardingStage,
+                // Smart Voice Guide Engine 6-step synchronized flow (recorded MP3 voice only, zero TTS)
+                if (voiceGuideUiModel.isVisible && !showVipUnlockModal) {
+                    SmartVoiceGuideOverlay(
+                        uiModel = voiceGuideUiModel,
                         imeStatus = imeStatus,
-                        isVoiceSpeaking = voiceState.isSpeaking,
-                        onWelcomeNext = {
-                            currentTab = StudioTab.STUDIO
-                            suppressAutoVoiceForStep = 0
-                            viewModel.advanceFromWelcomeToGuidedSetup()
-                            voiceController.speak(
-                                script = BanglaGuideScript.WELCOME,
-                                forceUnmute = false,
-                                followUp = BanglaGuideScript.STEP_1
-                            )
-                        },
-                        onReplayVoice = {
-                            val script = if (onboardingStage == ZaraOnboardingStage.WELCOME) {
-                                BanglaGuideScript.WELCOME
-                            } else {
-                                BanglaGuideScript.COMPLETE
-                            }
-                            voiceController.replay(script)
-                        },
-                        onStopVoice = {
-                            voiceController.stopSpeaking()
-                        },
-                        onDoneCompletion = {
-                            voiceController.stopSpeaking()
-                            viewModel.completeGuidedCompletionScreen()
-                        },
-                        onSkip = {
-                            voiceController.stopSpeaking()
-                            viewModel.skipOrCloseFeatureTour()
-                        }
-                    )
-                }
-
-                // Stage 2: Interactive Circular-Spotlight & Curved-Arrow Guided Setup
-                if (onboardingStage == ZaraOnboardingStage.GUIDED_SETUP && !showVipUnlockModal) {
-                    val guideSteps = remember(imeStatus.isEnabled, imeStatus.isSelected) {
-                        buildInteractiveTourSteps(imeStatus)
-                    }
-                    val activeGuideStep = guideSteps[tourStepIndex.coerceIn(0, guideSteps.lastIndex)]
-                    MinimalCurvedArrowTourOverlay(
                         coordinates = featureTourCoordinates,
-                        imeStatus = imeStatus,
-                        currentStepIndex = tourStepIndex,
-                        isVoiceSpeaking = voiceState.isSpeaking,
-                        wrongHintBannerText = wrongHintBannerText,
-                        wrongTapPulseTick = wrongTapPulseTick,
                         onActiveTargetChanged = { target ->
                             activeTourTarget = target
                         },
-                        onWrongAreaTapped = {
-                            wrongTapPulseTick++
-                            val spokenScript = voiceController.speakWrongClickPrompt()
-                            if (spokenScript != null) {
-                                wrongHintBannerText = spokenScript.bengaliText
-                            } else if (wrongHintBannerText == null) {
-                                wrongHintBannerText = BanglaGuideScript.WRONG_CLICK_1.bengaliText
-                            }
+                        onReplayClick = {
+                            viewModel.voiceGuideUIController.onReplayClicked()
                         },
-                        onReplayVoice = {
-                            wrongHintBannerText = null
-                            voiceController.replay(activeGuideStep.voiceScript)
+                        onContinueClick = {
+                            viewModel.continueSmartVoiceGuide()
                         },
-                        onStopVoice = {
-                            voiceController.stopSpeaking()
+                        onStepPrimaryActionClick = {
+                            viewModel.voiceGuideUIController.onActionButtonClicked(
+                                onOpenImeSettings = openImeSettings,
+                                onShowImePicker = showImePicker
+                            )
                         },
-                        onSkipOrClose = {
-                            voiceController.stopSpeaking()
-                            viewModel.skipOrCloseFeatureTour()
+                        onSkipClick = {
+                            viewModel.skipOrCloseSmartVoiceGuide()
                         }
                     )
                 }

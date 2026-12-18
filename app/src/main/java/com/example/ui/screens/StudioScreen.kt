@@ -1100,6 +1100,10 @@ fun StudioScreen(
                 settings.activeLanguageId == "hi" ||
                 settings.activeLanguageId == LanguageCatalog.BANGLISH_ID
             )
+        val previewRowCount = when {
+            isNumberPadOpen -> 4
+            else -> ((if (isFiveRowLayout) 5 else 4) + if (settings.showNumberRow) 1 else 0).coerceIn(4, 6)
+        }
         val dm = context.resources.displayMetrics
         val screenDensity = dm.density.coerceAtLeast(1f)
         val screenWidthDp = dm.widthPixels / screenDensity
@@ -1107,16 +1111,20 @@ fun StudioScreen(
         val playgroundMetrics = remember(
             screenWidthDp,
             screenHeightDp,
-            isFiveRowLayout,
+            previewRowCount,
             isNumberPadOpen,
-            settings.heightPreset
+            settings.heightPreset,
+            settings.activeLanguageId,
+            settings.showNumberRow
         ) {
             ResponsiveKeyboardMetrics.calculate(
                 screenWidthDp = screenWidthDp,
                 screenHeightDp = screenHeightDp,
-                rowCount = if (isFiveRowLayout) 5 else 4,
+                rowCount = previewRowCount,
                 heightPreset = settings.heightPreset,
-                isNumberPad = isNumberPadOpen
+                isNumberPad = isNumberPadOpen,
+                languageId = settings.activeLanguageId,
+                hasNumberRow = settings.showNumberRow
             )
         }
         val deckHeightDp = playgroundMetrics.deckHeightDp.dp

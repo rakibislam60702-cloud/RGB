@@ -69,9 +69,11 @@ object MonetizationKeys {
     const val AI_HUB_ITEM_ID = "ai_hub"
     const val BANGLISH_ITEM_ID = LanguageCatalog.BANGLISH_ID
 
-    fun touchEffectCategory(fx: TouchTypingEffect): SectionCategory =
-        if (fx == TouchTypingEffect.TOUCH_SHOCKWAVE_RING) SectionCategory.TRIAL_TOUCH_EFFECT
-        else SectionCategory.TOUCH_EFFECT
+    fun touchEffectCategory(fx: TouchTypingEffect): SectionCategory = when {
+        fx.isSpecialEffect -> SectionCategory.CUSTOM_BACKGROUND
+        fx == TouchTypingEffect.TOUCH_SHOCKWAVE_RING -> SectionCategory.TRIAL_TOUCH_EFFECT
+        else -> SectionCategory.TOUCH_EFFECT
+    }
 
     fun touchEffectKey(fx: TouchTypingEffect): String = fx.id
     fun studioThemeKey(themeId: Int): String = "kb_theme_$themeId"
