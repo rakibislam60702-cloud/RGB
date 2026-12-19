@@ -30,6 +30,7 @@ import android.text.TextUtils
 import android.text.style.BackgroundColorSpan
 import android.text.style.ForegroundColorSpan
 import android.text.style.StyleSpan
+import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.KeyEvent
@@ -104,6 +105,8 @@ import com.example.engine.prediction.InputPrivacyGuard
 import com.example.ime.ImeKeyboardSettingsController
 import com.example.keyboard.AdaptiveKeyboardLayoutMetrics
 import com.example.keyboard.ImeEnvironmentMeasurement
+import com.example.keyboard.InternalHeightDistributionPlan
+import com.example.keyboard.InternalKeyboardHeightDistributor
 import com.example.keyboard.LanguageLayoutMeasurementEngine
 import com.example.keyboard.LanguageLayoutSpec
 import com.example.keyboard.ResponsiveKeyboardMetrics
@@ -351,6 +354,8 @@ class RgbKeyboardService : InputMethodService() {
     private var latestRootWindowInsets: WindowInsetsCompat? = null
     private var lastAdaptiveMetrics: AdaptiveKeyboardLayoutMetrics? = null
     private var lastAdaptiveFingerprint: Int? = null
+    private var lastHeightDistributionPlan: InternalHeightDistributionPlan? = null
+    private var lastHeightDiagnosticSignature: String? = null
     private var isApplyingAdaptiveLayout: Boolean = false
     private val imeRootLayoutChangeListener = View.OnLayoutChangeListener { _, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom ->
         if (isApplyingAdaptiveLayout) return@OnLayoutChangeListener
@@ -360,6 +365,7 @@ class RgbKeyboardService : InputMethodService() {
             imeRootView?.post {
                 if (isTypingWindowVisible || imeRootView != null) {
                     updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
+                    logKeyboardHeightDiagnosticsIfChanged()
                 }
             }
         }
@@ -1600,6 +1606,8 @@ class RgbKeyboardService : InputMethodService() {
         latestRootWindowInsets = null
         lastAdaptiveMetrics = null
         lastAdaptiveFingerprint = null
+        lastHeightDistributionPlan = null
+        lastHeightDiagnosticSignature = null
         imeKeyboardContainer = null
         topBarContainer = null
         minimalToolbarRow = null
@@ -1804,6 +1812,7 @@ class RgbKeyboardService : InputMethodService() {
             stopStickerPulseAnimation()
         }
         updateToolbarTints()
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
         if (mode == OverlayMode.NONE) {
             refreshSuggestions(immediate = true)
         }
@@ -2004,6 +2013,7 @@ class RgbKeyboardService : InputMethodService() {
         keyboardView?.visibility = View.VISIBLE
         refreshEmojiSearchViews()
         updateToolbarTints()
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
     }
 
     private fun handleEmojiSearchKeyInput(key: String) {
@@ -2340,6 +2350,7 @@ class RgbKeyboardService : InputMethodService() {
             voiceBar?.setOnClickListener(null)
             voiceBar?.visibility = View.GONE
             updateToolbarTints()
+            updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
         }
     }
 
@@ -2377,6 +2388,7 @@ class RgbKeyboardService : InputMethodService() {
                 voiceBar?.visibility = View.GONE
             }
         }
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
     }
 
     /**
@@ -2409,6 +2421,7 @@ class RgbKeyboardService : InputMethodService() {
             }
             com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED -> Unit
         }
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
     }
 
     private fun launchAudioPermissionRequest() {
@@ -3361,6 +3374,7 @@ class RgbKeyboardService : InputMethodService() {
         keyboardView?.visibility = View.VISIBLE
         refreshStickerSearchDraftViews()
         updateToolbarTints()
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
     }
 
     private fun handleStickerSearchKeyInput(key: String) {
@@ -4172,6 +4186,7 @@ class RgbKeyboardService : InputMethodService() {
         keyboardView?.visibility = View.VISIBLE
         refreshAiTopicDraftViews()
         updateToolbarTints()
+        updateKeyboardHeightForLanguage(currentSettings.activeLanguageId)
     }
 
     private fun handleAiTopicKeyInput(key: String) {
@@ -4944,6 +4959,40 @@ class RgbKeyboardService : InputMethodService() {
         return resolveAdaptiveLayoutMetrics(langId).toResponsiveMetrics()
     }
 
+    private fun resolveAlreadyConsumedBottomInsetPx(
+        container: View?,
+        reportedBottomInsetPx: Int
+    ): Int {
+        if (reportedBottomInsetPx <= 0) return 0
+        val decor = window?.window?.decorView
+        if (container != null && decor != null && decor.height > 0 && container.height > 0 && container.isShown) {
+            val containerLoc = IntArray(2)
+            container.getLocationInWindow(containerLoc)
+            val containerBottomInWindow = containerLoc[1] + container.height
+            val spaceBelowInWindow = (decor.height - containerBottomInWindow).coerceAtLeast(0)
+
+            var ancestorBottomReservedPx = 0
+            var cur = container.parent as? View
+            while (cur != null && cur !== decor) {
+                ancestorBottomReservedPx += cur.paddingBottom.coerceAtLeast(0)
+                cur = cur.parent as? View
+            }
+            ancestorBottomReservedPx += decor.paddingBottom.coerceAtLeast(0)
+
+            val totalConsumed = maxOf(spaceBelowInWindow, ancestorBottomReservedPx)
+            return totalConsumed.coerceIn(0, reportedBottomInsetPx)
+        }
+        // Pre-layout: on API < 35 this IME does not disable decorFitsSystemWindows, so SoftInputWindow
+        // positions the input frame above the navigation bar and already consumes the bottom inset.
+        return if (Build.VERSION.SDK_INT < 35) reportedBottomInsetPx else 0
+    }
+
+    private fun resolveVisibleInlineBarHeightPx(inlineBarPx: Int): Int {
+        val hasVisibleInlineBar = listOf(voiceBar, aiTopicTypingBar, stickerSearchTypingBar, emojiSearchTypingBar)
+            .any { it?.visibility == View.VISIBLE }
+        return if (hasVisibleInlineBar) inlineBarPx else 0
+    }
+
     private fun updateKeyboardHeightForLanguage(langId: String) {
         val adaptive = resolveAdaptiveLayoutMetrics(langId)
         val metrics = adaptive.toResponsiveMetrics()
@@ -4951,33 +5000,68 @@ class RgbKeyboardService : InputMethodService() {
         lastKeyboardMetrics = metrics
 
         val density = resources.displayMetrics.density
-        baseImeBottomPadPx = (metrics.containerBottomPaddingDp * density).toInt()
+        val container = imeKeyboardContainer
+        val inlineBarPx = (metrics.inlineActionBarHeightDp * density).toInt()
+        val visibleInlineBarPx = resolveVisibleInlineBarHeightPx(inlineBarPx)
+        val alreadyConsumedInsetPx = resolveAlreadyConsumedBottomInsetPx(
+            container = container,
+            reportedBottomInsetPx = adaptive.environment.effectiveBottomInsetPx
+        )
+        val isAiHubActive = activeOverlay == OverlayMode.AI_HUB
+        val plan = InternalKeyboardHeightDistributor.distribute(
+            adaptive = adaptive,
+            density = density,
+            alreadyConsumedBottomInsetPx = alreadyConsumedInsetPx,
+            visibleInlineBarHeightPx = visibleInlineBarPx,
+            isAiHubActive = isAiHubActive
+        )
+        lastHeightDistributionPlan = plan
+        baseImeBottomPadPx = plan.effectiveBottomPadPx
 
         val desiredLeft = adaptive.desiredContainerLeftPaddingPx
         val desiredRight = adaptive.desiredContainerRightPaddingPx
-        val desiredBottom = adaptive.desiredContainerBottomPaddingPx
+        val desiredBottom = plan.effectiveBottomPadPx
 
-        val container = imeKeyboardContainer
         val containerPaddingMatches = container == null || (
             container.paddingLeft == desiredLeft &&
                 container.paddingRight == desiredRight &&
                 container.paddingBottom == desiredBottom
             )
-        val targetPx = (metrics.deckHeightDp * density).toInt()
-        val keyboardHeightMatches = keyboardView?.layoutParams?.height == targetPx
-        if (lastAdaptiveFingerprint == adaptive.layoutFingerprint && containerPaddingMatches && keyboardHeightMatches) {
+        val containerHeightMatches = container == null || container.layoutParams?.height == plan.targetContainerHeightPx
+        val kbLp = keyboardView?.layoutParams as? LinearLayout.LayoutParams
+        val keyboardFlexMatches = kbLp != null && kbLp.height == 0 && kbLp.weight == 1f
+
+        var combinedFingerprint = adaptive.layoutFingerprint
+        combinedFingerprint = 31 * combinedFingerprint + plan.targetContainerHeightPx
+        combinedFingerprint = 31 * combinedFingerprint + plan.distributedDeckHeightPx
+        combinedFingerprint = 31 * combinedFingerprint + plan.effectiveBottomPadPx
+        combinedFingerprint = 31 * combinedFingerprint + plan.visibleInlineBarHeightPx
+        combinedFingerprint = 31 * combinedFingerprint + plan.alreadyConsumedBottomInsetPx
+        combinedFingerprint = 31 * combinedFingerprint + if (isAiHubActive) 1 else 0
+
+        if (lastAdaptiveFingerprint == combinedFingerprint &&
+            containerPaddingMatches &&
+            containerHeightMatches &&
+            keyboardFlexMatches
+        ) {
             keyboardView?.applyAdaptiveLayoutMetrics(adaptive)
             return
         }
-        lastAdaptiveFingerprint = adaptive.layoutFingerprint
+        lastAdaptiveFingerprint = combinedFingerprint
 
         isApplyingAdaptiveLayout = true
         try {
             if (container != null && !containerPaddingMatches) {
                 container.setPadding(desiredLeft, 0, desiredRight, desiredBottom)
             }
+            if (container != null && !containerHeightMatches) {
+                container.layoutParams?.let { lp ->
+                    lp.height = plan.targetContainerHeightPx
+                    container.layoutParams = lp
+                }
+            }
 
-            val toolbarPx = (metrics.toolbarHeightDp * density).toInt()
+            val toolbarPx = plan.toolbarHeightPx
             topBarContainer?.layoutParams?.let { lp ->
                 if (lp.height != toolbarPx) {
                     lp.height = toolbarPx
@@ -5001,7 +5085,6 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
 
-            val inlineBarPx = (metrics.inlineActionBarHeightDp * density).toInt()
             listOf(voiceBar, aiTopicTypingBar, stickerSearchTypingBar, emojiSearchTypingBar).forEach { bar ->
                 bar?.layoutParams?.let { lp ->
                     if (lp.height != inlineBarPx) {
@@ -5027,24 +5110,58 @@ class RgbKeyboardService : InputMethodService() {
                 }
             }
 
-            listOf(keyboardView, clipboardPanel, emojiPanel, stickerPanel, keyboardSettingsPanel, trialLockPanel).forEach { view ->
-                val lp = view?.layoutParams
-                if (lp != null && lp.height != targetPx) {
-                    lp.height = targetPx
+            listOf(
+                keyboardView,
+                clipboardPanel,
+                emojiPanel,
+                stickerPanel,
+                keyboardSettingsPanel,
+                trialLockPanel,
+                aiHubPanel
+            ).forEach { view ->
+                val lp = view?.layoutParams as? LinearLayout.LayoutParams
+                if (lp != null && (lp.height != 0 || lp.weight != 1f)) {
+                    lp.height = 0
+                    lp.weight = 1f
                     view.layoutParams = lp
-                }
-            }
-            val aiHubPx = (metrics.aiHubHeightDp * density).toInt()
-            aiHubPanel?.layoutParams?.let { lp ->
-                if (lp.height != aiHubPx) {
-                    lp.height = aiHubPx
-                    aiHubPanel?.layoutParams = lp
                 }
             }
 
             keyboardView?.applyAdaptiveLayoutMetrics(adaptive)
+            container?.post { logKeyboardHeightDiagnosticsIfChanged() }
         } finally {
             isApplyingAdaptiveLayout = false
+        }
+    }
+
+    private fun logKeyboardHeightDiagnosticsIfChanged() {
+        val adaptive = lastAdaptiveMetrics ?: return
+        val plan = lastHeightDistributionPlan ?: return
+        val container = imeKeyboardContainer ?: return
+        val kb = keyboardView ?: return
+        val rowReport = kb.measureInternalRowsReport()
+        val measuredInlineBarH = listOfNotNull(voiceBar, aiTopicTypingBar, stickerSearchTypingBar, emojiSearchTypingBar)
+            .filter { it.visibility == View.VISIBLE }
+            .sumOf { it.height.coerceAtLeast(0) }
+        val internalDeckPadPx = ((adaptive.deckPadTopDp + adaptive.deckPadBottomDp) * resources.displayMetrics.density).toInt()
+        val snapshot = InternalKeyboardHeightDistributor.buildDiagnosticSnapshot(
+            languageId = currentSettings.activeLanguageId,
+            rowCount = rowReport.rowCount,
+            density = resources.displayMetrics.density,
+            plan = plan,
+            measuredImeContainerHeightPx = container.height,
+            measuredToolbarHeightPx = topBarContainer?.height ?: 0,
+            measuredInlineBarHeightPx = measuredInlineBarH,
+            measuredDeckHeightPx = kb.height,
+            measuredKeyRowsTotalHeightPx = rowReport.keyRowsTotalHeightPx,
+            measuredBottomRowHeightPx = rowReport.bottomRowHeightPx,
+            decorHeightPx = window?.window?.decorView?.height ?: 0,
+            deckInternalPaddingPx = internalDeckPadPx
+        )
+        val logLine = snapshot.toLogLine()
+        if (logLine != lastHeightDiagnosticSignature) {
+            lastHeightDiagnosticSignature = logLine
+            Log.i("ZaraKeyboardHeightDiag", logLine)
         }
     }
 

@@ -1004,10 +1004,15 @@ class RgbKeyboardView @JvmOverloads constructor(
                 rIndex == firstAlphaRowIndex && dyn != null && dyn.karBar.isNotEmpty()
 
             var curX = gapX + sideInset
+            val rowBottom = if (rIndex == rows.lastIndex) {
+                (height.toFloat() - padBottom).coerceAtLeast(curY + 1f)
+            } else {
+                curY + rowH
+            }
             row.forEachIndexed { cIndex, rawKey ->
                 val weight = keyWeight(rawKey, isFiveRow, isNumberPad)
                 val keyW = usableW * (weight / totalWeight)
-                val rect = RectF(curX, curY, curX + keyW, curY + rowH)
+                val rect = RectF(curX, curY, curX + keyW, rowBottom)
                 val keyId = "${activeLanguageId}_${if (isNumberPad) "num" else "kb"}_${rIndex}_${cIndex}_$rawKey"
 
                 val activeFontId = StylishFontEngine.defaultFontIdForLanguage(activeLanguageId)
@@ -1090,8 +1095,46 @@ class RgbKeyboardView @JvmOverloads constructor(
                 )
                 curX += keyW + gapX
             }
-            curY += rowH + gapY
+            curY = rowBottom + gapY
         }
+    }
+
+    data class KeyRowMeasurementReport(
+        val rowCount: Int,
+        val keyRowsTotalHeightPx: Int,
+        val bottomRowHeightPx: Int,
+        val unusedDeckVerticalSpacePx: Int
+    )
+
+    fun measureInternalRowsReport(): KeyRowMeasurementReport {
+        if (keyBoxes.isEmpty() || height <= 0) {
+            return KeyRowMeasurementReport(
+                rowCount = currentRows().size,
+                keyRowsTotalHeightPx = 0,
+                bottomRowHeightPx = 0,
+                unusedDeckVerticalSpacePx = height.coerceAtLeast(0)
+            )
+        }
+        val minTop = keyBoxes.minOf { it.rect.top }
+        val maxBottom = keyBoxes.maxOf { it.rect.bottom }
+        val maxRowIdx = keyBoxes.maxOf { it.rowIndex }
+        val bottomRowBoxes = keyBoxes.filter { it.rowIndex == maxRowIdx }
+        val bottomRowH = if (bottomRowBoxes.isNotEmpty()) {
+            (bottomRowBoxes.maxOf { it.rect.bottom } - bottomRowBoxes.minOf { it.rect.top }).toInt().coerceAtLeast(0)
+        } else {
+            0
+        }
+        val totalSpan = (maxBottom - minTop).toInt().coerceAtLeast(0)
+        val padBottomPx = ((adaptiveDeckPadBottomDp ?: 2.0f) * density).toInt()
+        val padTopPx = ((adaptiveDeckPadTopDp ?: 2.0f) * density).toInt()
+        val expectedSpan = (height - padTopPx - padBottomPx).coerceAtLeast(0)
+        val unused = (expectedSpan - totalSpan).coerceAtLeast(0)
+        return KeyRowMeasurementReport(
+            rowCount = maxRowIdx + 1,
+            keyRowsTotalHeightPx = totalSpan,
+            bottomRowHeightPx = bottomRowH,
+            unusedDeckVerticalSpacePx = unused
+        )
     }
 
     private fun ensureSweepShader(): SweepGradient {

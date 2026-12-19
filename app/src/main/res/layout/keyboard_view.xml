@@ -550,7 +550,8 @@
     <LinearLayout
         android:id="@+id/clipboardPanel"
         android:layout_width="match_parent"
-        android:layout_height="194dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#0B0D21"
         android:orientation="vertical"
         android:padding="8dp"
@@ -665,7 +666,8 @@
     <LinearLayout
         android:id="@+id/aiHubPanel"
         android:layout_width="match_parent"
-        android:layout_height="236dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#0B0D21"
         android:orientation="vertical"
         android:padding="8dp"
@@ -767,7 +769,8 @@
     <LinearLayout
         android:id="@+id/emojiPanel"
         android:layout_width="match_parent"
-        android:layout_height="194dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#050814"
         android:orientation="vertical"
         android:paddingHorizontal="8dp"
@@ -952,7 +955,8 @@
     <LinearLayout
         android:id="@+id/keyboardSettingsPanel"
         android:layout_width="match_parent"
-        android:layout_height="194dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#050814"
         android:orientation="vertical"
         android:paddingHorizontal="8dp"
@@ -1021,7 +1025,8 @@
     <LinearLayout
         android:id="@+id/stickerPanel"
         android:layout_width="match_parent"
-        android:layout_height="194dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#0B0D21"
         android:orientation="vertical"
         android:paddingHorizontal="8dp"
@@ -1277,13 +1282,15 @@
     <com.example.rgbkeyboard.RgbKeyboardView
         android:id="@+id/rgbKeyboardView"
         android:layout_width="match_parent"
-        android:layout_height="194dp" />
+        android:layout_height="0dp"
+        android:layout_weight="1" />
 
     <!-- Bengali 5-Minute Trial Expired Lock Overlay inside System IME -->
     <LinearLayout
         android:id="@+id/trialLockPanel"
         android:layout_width="match_parent"
-        android:layout_height="194dp"
+        android:layout_height="0dp"
+        android:layout_weight="1"
         android:background="#0B0D21"
         android:gravity="center"
         android:orientation="vertical"
