@@ -208,9 +208,11 @@ class KeyboardVisualStateTest {
     }
 
     @Test
-    fun typingSoundDefaultsToMechanicalBrownAt75PercentVolumeWithSilentDelete() {
+    fun typingSoundDefaultsToSilentOffAt75PercentVolumeWithSilentDelete() {
         val defaults = KeyboardSettings()
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaults.switchSound)
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.DEFAULT_PROFILE)
+        assertEquals(SwitchSoundProfile.SILENT, defaults.switchSound)
+        assertEquals(SwitchSoundProfile.MECHANICAL_BROWN, SwitchSoundProfile.DEFAULT_ENABLED_PROFILE)
         assertEquals(75f, defaults.soundVolumePercent, 0.01f)
         assertTrue(defaults.muteSoundOnDelete)
         assertTrue(SwitchSoundProfile.entries.contains(SwitchSoundProfile.MECHANICAL_BROWN))
@@ -218,6 +220,6 @@ class KeyboardVisualStateTest {
         assertEquals(50, SwitchSoundProfile.playableEntries.size)
         assertEquals("Mute / Off", SwitchSoundProfile.SILENT.displayName)
         assertEquals("Mechanical Brown", SwitchSoundProfile.MECHANICAL_BROWN.displayName)
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, SwitchSoundProfile.fromSavedName("COMPUTER_MECHANICAL"))
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.fromSavedName("COMPUTER_MECHANICAL"))
     }
 }

@@ -1280,7 +1280,53 @@ class KeyboardMonetizationEngine(
         }
 
         val rewardEarned = AtomicBoolean(false)
+        val rewardCredited = AtomicBoolean(false)
         val rewardHandled = AtomicBoolean(false)
+        var creditedUnlocked = false
+        var creditedMessage = "Watch the full ad to claim."
+
+        fun creditRewardOnce(): Pair<Boolean, String> {
+            val needed = rules.requiredAds(category)
+            val updatedCount = prefs.getInt("item_ads_$uniqueItemId", 0) + 1
+            return if (updatedCount >= needed) {
+                val days = rules.unlockDays(category)
+                val unlockedAt = trustedNowMillis()
+                if (category == SectionCategory.THEME) {
+                    saveThemeUnlockRecord(
+                        themeKey = uniqueItemId,
+                        unlockedAtMs = unlockedAt,
+                        durationDays = days
+                    )
+                } else {
+                    val expiry = unlockedAt + TimeUnit.DAYS.toMillis(days.toLong())
+                    prefs.edit()
+                        .putInt("item_ads_$uniqueItemId", 0)
+                        .putBoolean("trial_expired_$uniqueItemId", true)
+                        .putLong("item_until_$uniqueItemId", expiry)
+                        .apply()
+                }
+                syncClaimToCloudIfSignedIn(category)
+                when (category) {
+                    SectionCategory.TOUCH_EFFECT, SectionCategory.TRIAL_TOUCH_EFFECT -> {
+                        val touchCatalogId = TouchTypingEffect.activeEffects.indexOfFirst { it.id == uniqueItemId } + 1
+                        if (touchCatalogId > 0) {
+                            UniqueTouchEffectsCatalog.saveEffectUnlockAfterAd(appContext, touchCatalogId)
+                        }
+                        FinalProductionKeyboardSuite.onTouchResponseAdEarned(appContext) {}
+                        FullAndFinalKeyboardEngine.grantFreeBannerFromTouchAd(appContext) {}
+                        true to "Claimed for $days days! +1 Free Banner unlocked."
+                    }
+                    SectionCategory.THEME -> true to "Theme unlocked for $days days!"
+                    SectionCategory.SOUND_EFFECT -> true to "Typing sound unlocked for $days days!"
+                    else -> true to "Claimed for $days days!"
+                }
+            } else {
+                prefs.edit().putInt("item_ads_$uniqueItemId", updatedCount).apply()
+                syncClaimToCloudIfSignedIn(category)
+                false to "Ad $updatedCount/$needed complete. Watch ${needed - updatedCount} more."
+            }
+        }
+
         rewardedAd = null
         mainHandler.post {
             ad.fullScreenContentCallback = object : FullScreenContentCallback() {
@@ -1291,44 +1337,12 @@ class KeyboardMonetizationEngine(
                         dispatchResult(false, "Watch the full ad to claim.")
                         return
                     }
-                    val needed = rules.requiredAds(category)
-                    val updatedCount = prefs.getInt("item_ads_$uniqueItemId", 0) + 1
-                    if (updatedCount >= needed) {
-                        val days = rules.unlockDays(category)
-                        val unlockedAt = trustedNowMillis()
-                        if (category == SectionCategory.THEME) {
-                            saveThemeUnlockRecord(
-                                themeKey = uniqueItemId,
-                                unlockedAtMs = unlockedAt,
-                                durationDays = days
-                            )
-                        } else {
-                            val expiry = unlockedAt + TimeUnit.DAYS.toMillis(days.toLong())
-                            prefs.edit()
-                                .putInt("item_ads_$uniqueItemId", 0)
-                                .putBoolean("trial_expired_$uniqueItemId", true)
-                                .putLong("item_until_$uniqueItemId", expiry)
-                                .apply()
-                        }
-                        syncClaimToCloudIfSignedIn(category)
-                        if (category == SectionCategory.TOUCH_EFFECT || category == SectionCategory.TRIAL_TOUCH_EFFECT) {
-                            val touchCatalogId = TouchTypingEffect.activeEffects.indexOfFirst { it.id == uniqueItemId } + 1
-                            if (touchCatalogId > 0) {
-                                UniqueTouchEffectsCatalog.saveEffectUnlockAfterAd(appContext, touchCatalogId)
-                            }
-                            FinalProductionKeyboardSuite.onTouchResponseAdEarned(appContext) {}
-                            FullAndFinalKeyboardEngine.grantFreeBannerFromTouchAd(appContext) {}
-                            dispatchResult(true, "Claimed for $days days! +1 Free Banner unlocked.")
-                        } else if (category == SectionCategory.THEME) {
-                            dispatchResult(true, "Theme unlocked for $days days!")
-                        } else {
-                            dispatchResult(true, "Claimed for $days days!")
-                        }
-                    } else {
-                        prefs.edit().putInt("item_ads_$uniqueItemId", updatedCount).apply()
-                        syncClaimToCloudIfSignedIn(category)
-                        dispatchResult(false, "Ad $updatedCount/$needed complete. Watch ${needed - updatedCount} more.")
+                    if (rewardCredited.compareAndSet(false, true)) {
+                        val (ok, msg) = creditRewardOnce()
+                        creditedUnlocked = ok
+                        creditedMessage = msg
                     }
+                    dispatchResult(creditedUnlocked, creditedMessage)
                 }
 
                 override fun onAdFailedToShowFullScreenContent(error: AdError) {
@@ -1339,7 +1353,14 @@ class KeyboardMonetizationEngine(
             }
 
             runCatching {
-                ad.show(activity) { _ -> rewardEarned.set(true) }
+                ad.show(activity) { _ ->
+                    rewardEarned.set(true)
+                    if (category == SectionCategory.SOUND_EFFECT && rewardCredited.compareAndSet(false, true)) {
+                        val (ok, msg) = creditRewardOnce()
+                        creditedUnlocked = ok
+                        creditedMessage = msg
+                    }
+                }
             }.onFailure { err ->
                 if (rewardHandled.compareAndSet(false, true)) {
                     dispatchResult(false, err.localizedMessage ?: "Unable to play ad")

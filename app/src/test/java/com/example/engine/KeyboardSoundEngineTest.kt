@@ -161,12 +161,15 @@ class KeyboardSoundEngineTest {
     }
 
     @Test
-    fun legacySavedProfileNamesMigrateSafelyToDefaultProfile() {
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, SwitchSoundProfile.fromSavedName("COMPUTER_MECHANICAL"))
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, SwitchSoundProfile.fromSavedName("HOLY_PANDA_THOCK"))
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, SwitchSoundProfile.fromSavedName(null))
+    fun legacySavedProfileNamesMigrateSafelyToSilentDefaultOff() {
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.DEFAULT_PROFILE)
+        assertEquals(SwitchSoundProfile.MECHANICAL_BROWN, SwitchSoundProfile.DEFAULT_ENABLED_PROFILE)
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.fromSavedName("COMPUTER_MECHANICAL"))
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.fromSavedName("HOLY_PANDA_THOCK"))
+        assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.fromSavedName(null))
         assertEquals(SwitchSoundProfile.SILENT, SwitchSoundProfile.fromSavedName("SILENT"))
         assertEquals(SwitchSoundProfile.ZARA_SIGNATURE, SwitchSoundProfile.fromSavedName("zara_signature"))
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, KeyboardSettings().switchSound)
+        assertEquals(SwitchSoundProfile.SILENT, KeyboardSettings().switchSound)
+        assertFalse(SoundEventFilter.shouldPlaySound(KeySoundType.NORMAL, KeyboardSettings().switchSound, KeyboardSettings().soundVolumePercent))
     }
 }

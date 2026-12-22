@@ -4049,7 +4049,8 @@ enum class SwitchSoundProfile(
     val modifierAssetPath: String get() = "sounds/${id}_mod.wav"
 
     companion object {
-        val DEFAULT_PROFILE: SwitchSoundProfile = MECHANICAL_BROWN
+        val DEFAULT_PROFILE: SwitchSoundProfile = SILENT
+        val DEFAULT_ENABLED_PROFILE: SwitchSoundProfile = MECHANICAL_BROWN
 
         val playableEntries: List<SwitchSoundProfile>
             get() = entries.filter { it != SILENT }

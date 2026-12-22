@@ -33,10 +33,13 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
+import androidx.compose.material.icons.filled.Mic
+import androidx.compose.material.icons.filled.MicOff
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Verified
+import com.example.permissions.MicrophonePermissionManager
 import com.example.R
 import com.example.auth.AuthAccountSummary
 import com.example.auth.findActivity
@@ -183,6 +186,9 @@ fun SettingsScreen(
     },
     onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
     onPreloadRewardedAd: () -> Unit = {},
+    micPermissionState: MicrophonePermissionManager.MicPermissionState = MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT,
+    onRequestMicPermission: () -> Unit = {},
+    onOpenAppSettingsForMic: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalAppStrings.current
@@ -191,6 +197,12 @@ fun SettingsScreen(
     var copiedDeviceId by remember { mutableStateOf(false) }
     var learnedWordsCleared by remember { mutableStateOf(false) }
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
+
+    LaunchedEffect(resolvedVip) {
+        if (!resolvedVip) {
+            onPreloadRewardedAd()
+        }
+    }
 
     LaunchedEffect(copiedDeviceId) {
         if (copiedDeviceId) {
@@ -350,7 +362,11 @@ fun SettingsScreen(
                 val isSilent = settings.switchSound == SwitchSoundProfile.SILENT
                 Text(
                     text = if (isSilent) {
-                        "Sound muted · 50 studio-tuned keyboard sound profiles available in Feel tab"
+                        if (resolvedVip) {
+                            "Sound OFF (default) · Select a sound profile below to enable"
+                        } else {
+                            "Sound OFF by default · Watch a rewarded ad to unlock typing sound"
+                        }
                     } else {
                         "Active FX: ${settings.switchSound.displayName} · Volume ${settings.soundVolumePercent.toInt()}%"
                     },
@@ -369,8 +385,8 @@ fun SettingsScreen(
                     claimRefreshTick = claimRefreshTick,
                     onGetItemClaimState = onGetItemClaimState,
                     onClaimAndApply = onClaimAndApply,
-                    showAdControls = false,
-                    allProfilesFree = true,
+                    showAdControls = true,
+                    allProfilesFree = false,
                     onLockedProfileClick = null
                 )
 
@@ -421,6 +437,122 @@ fun SettingsScreen(
                         modifier = Modifier.testTag("settings_toggle_haptic")
                     )
                 }
+            }
+
+            // 2b. Microphone Permission Management
+            val micGranted = micPermissionState == MicrophonePermissionManager.MicPermissionState.GRANTED
+            val micPermanentlyDenied = micPermissionState == MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED
+            val micStatusLabel = when (micPermissionState) {
+                MicrophonePermissionManager.MicPermissionState.GRANTED -> "Allowed"
+                MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED -> "Permanently Denied / Open Phone Settings"
+                MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME,
+                MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT -> "Not Allowed"
+            }
+            val micStatusColor = when {
+                micGranted -> NeonEmerald
+                micPermanentlyDenied -> NeonAmber
+                else -> NeonCyan
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_mic_permission_card")
+            ) {
+            SettingsCard(
+                icon = if (micGranted) Icons.Filled.Mic else Icons.Filled.MicOff,
+                iconTint = micStatusColor,
+                title = "Microphone Permission",
+                bodyFont = bodyFont
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(GlassCardInner)
+                        .border(1.dp, micStatusColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "Status",
+                        fontFamily = bodyFont,
+                        fontSize = 12.5.sp,
+                        color = TextSecondary
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = micStatusLabel,
+                        fontFamily = bodyFont,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = micStatusColor,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("settings_mic_permission_status")
+                    )
+                }
+                Text(
+                    text = when (micPermissionState) {
+                        MicrophonePermissionManager.MicPermissionState.GRANTED ->
+                            "Voice Typing can use your microphone only while active. It stops immediately when you stop."
+                        MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                            "Microphone access is blocked in Android settings. Open Phone Settings and allow Microphone to use Voice Typing. Normal typing still works."
+                        MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                            "Previous one-time microphone permission expired or was revoked. Tap Allow to enable Voice Typing again."
+                        MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT ->
+                            "Allow Microphone permission to use Voice Typing. Used only during active Voice Typing — no Files & Media permissions required."
+                    },
+                    fontFamily = bodyFont,
+                    fontSize = 11.5.sp,
+                    color = TextSecondary
+                )
+                if (micPermanentlyDenied) {
+                    Button(
+                        onClick = onOpenAppSettingsForMic,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonAmber,
+                            contentColor = Color.Black
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_mic_open_settings_btn")
+                    ) {
+                        Text(
+                            text = "Open Phone Settings",
+                            fontFamily = bodyFont,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                } else if (!micGranted) {
+                    Button(
+                        onClick = onRequestMicPermission,
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeonCyan,
+                            contentColor = OnNeonCyan
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("settings_mic_allow_btn")
+                    ) {
+                        Text(
+                            text = "Allow",
+                            fontFamily = bodyFont,
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
             }
 
             // 3. Smart Auto-Suggestions & Auto-Learn

@@ -74,6 +74,7 @@ class KeyboardPreferencesRepository private constructor(
         val MUTE_SOUND_ON_DELETE = booleanPreferencesKey("mute_sound_on_delete")
         val SOUND_MIGRATION_V1 = booleanPreferencesKey("sound_default_migrated_v1")
         val SOUND_MIGRATION_V2 = booleanPreferencesKey("sound_pc_mech_migrated_v2")
+        val SOUND_DEFAULT_OFF_V3 = booleanPreferencesKey("sound_default_off_migrated_v3")
         val TRIAL_DEFAULTS_SEEDED_V1 = booleanPreferencesKey("trial_defaults_seeded_v1")
         val POST_TRIAL_REVERTED_V1 = booleanPreferencesKey("post_trial_reverted_v1")
     }
@@ -88,14 +89,14 @@ class KeyboardPreferencesRepository private constructor(
             val activeId = prefs[Keys.ACTIVE_LANGUAGE_ID]?.takeIf { it.isNotBlank() }
                 ?: LanguageCatalog.ENGLISH_ID
             val legacyLang = if (activeId == "bn") KeyboardLanguage.BENGALI else KeyboardLanguage.ENGLISH
-            val soundMigratedV2 = prefs[Keys.SOUND_MIGRATION_V2] == true
+            val soundDefaultOffV3 = prefs[Keys.SOUND_DEFAULT_OFF_V3] == true
             val rawSavedSound = prefs[Keys.SWITCH_SOUND]?.let { name ->
                 SwitchSoundProfile.fromSavedName(name)
             }
-            val resolvedSound = if (soundMigratedV2) {
-                rawSavedSound ?: SwitchSoundProfile.DEFAULT_PROFILE
+            val resolvedSound = if (soundDefaultOffV3) {
+                rawSavedSound ?: SwitchSoundProfile.SILENT
             } else {
-                rawSavedSound?.takeIf { it != SwitchSoundProfile.SILENT } ?: SwitchSoundProfile.DEFAULT_PROFILE
+                SwitchSoundProfile.SILENT
             }
 
             KeyboardSettings(
@@ -408,6 +409,7 @@ class KeyboardPreferencesRepository private constructor(
             prefs[Keys.SWITCH_SOUND] = profile.name
             prefs[Keys.SOUND_MIGRATION_V1] = true
             prefs[Keys.SOUND_MIGRATION_V2] = true
+            prefs[Keys.SOUND_DEFAULT_OFF_V3] = true
         }
     }
 
@@ -428,20 +430,26 @@ class KeyboardPreferencesRepository private constructor(
 
     suspend fun ensureSoundDefaultMigrated() {
         context.rgbKeyboardDataStore.edit { prefs ->
-            val rawExisting = prefs[Keys.SWITCH_SOUND]
-            val existingKnown = rawExisting?.let { name ->
-                SwitchSoundProfile.entries.find { it.name == name || it.id.equals(name, ignoreCase = true) }
-            }
-            if (prefs[Keys.SOUND_MIGRATION_V2] != true || (rawExisting != null && existingKnown == null)) {
-                val targetSound = existingKnown?.takeIf { it != SwitchSoundProfile.SILENT }
-                    ?: SwitchSoundProfile.DEFAULT_PROFILE
-                prefs[Keys.SWITCH_SOUND] = targetSound.name
+            if (prefs[Keys.SOUND_DEFAULT_OFF_V3] != true) {
+                prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.SILENT.name
                 if (!prefs.contains(Keys.SOUND_VOLUME_PERCENT)) {
                     prefs[Keys.SOUND_VOLUME_PERCENT] = 75f
                 }
                 prefs[Keys.MUTE_SOUND_ON_DELETE] = true
                 prefs[Keys.SOUND_MIGRATION_V1] = true
                 prefs[Keys.SOUND_MIGRATION_V2] = true
+                prefs[Keys.SOUND_DEFAULT_OFF_V3] = true
+                persistSnapshotToSyncCache(
+                    getCachedSettingsSnapshot().copy(switchSound = SwitchSoundProfile.SILENT)
+                )
+            } else {
+                val rawExisting = prefs[Keys.SWITCH_SOUND]
+                val existingKnown = rawExisting?.let { name ->
+                    SwitchSoundProfile.entries.find { it.name == name || it.id.equals(name, ignoreCase = true) }
+                }
+                if (rawExisting == null || existingKnown == null) {
+                    prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.SILENT.name
+                }
             }
         }
     }
@@ -623,7 +631,7 @@ class KeyboardPreferencesRepository private constructor(
 
     suspend fun resetDefaults() {
         val defaults = KeyboardSettings(
-            switchSound = SwitchSoundProfile.DEFAULT_PROFILE,
+            switchSound = SwitchSoundProfile.SILENT,
             soundVolumePercent = 75f,
             muteSoundOnDelete = true,
             personalLearningEnabled = true
@@ -632,12 +640,13 @@ class KeyboardPreferencesRepository private constructor(
         persistSnapshotToSyncCache(defaults)
         context.rgbKeyboardDataStore.edit { prefs ->
             prefs.clear()
-            prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.DEFAULT_PROFILE.name
+            prefs[Keys.SWITCH_SOUND] = SwitchSoundProfile.SILENT.name
             prefs[Keys.SOUND_VOLUME_PERCENT] = 75f
             prefs[Keys.MUTE_SOUND_ON_DELETE] = true
             prefs[Keys.PERSONAL_LEARNING_ENABLED] = true
             prefs[Keys.SOUND_MIGRATION_V1] = true
             prefs[Keys.SOUND_MIGRATION_V2] = true
+            prefs[Keys.SOUND_DEFAULT_OFF_V3] = true
         }
     }
 

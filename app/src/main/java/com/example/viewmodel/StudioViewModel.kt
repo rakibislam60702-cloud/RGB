@@ -2479,11 +2479,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         private const val PREFS_UI_LANGUAGE = "ai_keyboard_ui_lang_prefs"
         private const val KEY_APP_UI_LANGUAGE = "app_ui_language"
         val SETTINGS_FREE_SOUND_PROFILES: Set<SwitchSoundProfile> = setOf(
-            SwitchSoundProfile.SILENT,
-            SwitchSoundProfile.MECHANICAL_BLUE,
-            SwitchSoundProfile.MECHANICAL_BROWN,
-            SwitchSoundProfile.LAPTOP_PREMIUM,
-            SwitchSoundProfile.ZARA_SIGNATURE
+            SwitchSoundProfile.SILENT
         )
     }
 }

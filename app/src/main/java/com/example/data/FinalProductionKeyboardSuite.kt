@@ -255,7 +255,7 @@ object FinalProductionKeyboardSuite {
         val appContext = context.applicationContext ?: context
         val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return KeyboardQuickSettings(
-            soundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, true),
+            soundEnabled = prefs.getBoolean(KEY_SOUND_ENABLED, false),
             soundVolume = prefs.getInt(KEY_SOUND_VOLUME, 70).coerceIn(0, 100),
             vibrationEnabled = prefs.getBoolean(KEY_VIBRATION_ENABLED, true),
             numberRowEnabled = prefs.getBoolean(KEY_NUMBER_ROW_ENABLED, false),

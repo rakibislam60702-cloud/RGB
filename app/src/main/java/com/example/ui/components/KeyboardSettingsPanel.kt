@@ -331,7 +331,7 @@ fun KeyboardSettingsPanel(
                     checked = isSoundOn,
                     onCheckedChange = { enabled ->
                         onSelectSwitchSound(
-                            if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
+                            if (enabled) SwitchSoundProfile.DEFAULT_ENABLED_PROFILE else SwitchSoundProfile.SILENT
                         )
                     },
                     testTag = "kb_set_sound_toggle"

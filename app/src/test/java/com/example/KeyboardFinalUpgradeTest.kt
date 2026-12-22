@@ -119,9 +119,9 @@ class KeyboardFinalUpgradeTest {
     }
 
     @Test
-    fun `sound catalog has exact 50 premium profiles with mechanical brown default`() {
+    fun `sound catalog has exact 50 premium profiles with silent default`() {
         val defaults = KeyboardSettings()
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaults.switchSound)
+        assertEquals(SwitchSoundProfile.SILENT, defaults.switchSound)
         assertEquals(75f, defaults.soundVolumePercent, 0.01f)
         assertTrue(defaults.muteSoundOnDelete)
         assertEquals(
@@ -189,7 +189,7 @@ class KeyboardFinalUpgradeTest {
         assertEquals(RgbEffect.NORMAL_DEFAULT, defaultSettings.effect)
         assertEquals(TouchTypingEffect.TOUCH_SHOCKWAVE_RING, defaultSettings.touchEffect)
         assertTrue(defaultSettings.showKeyBorders)
-        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaultSettings.switchSound)
+        assertEquals(SwitchSoundProfile.SILENT, defaultSettings.switchSound)
         assertEquals(75f, defaultSettings.soundVolumePercent, 0.01f)
         assertTrue(defaultSettings.muteSoundOnDelete)
     }

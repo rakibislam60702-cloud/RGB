@@ -260,6 +260,7 @@ class MainActivity : ComponentActivity() {
     private var requestScreenshotPermissionTrigger by mutableIntStateOf(0)
     private var showMicDeniedSettingsTrigger by mutableIntStateOf(0)
     private var showScreenshotDeniedSettingsTrigger by mutableIntStateOf(0)
+    private var micPermissionRefreshTick by mutableIntStateOf(0)
 
     // MainActivity extends ComponentActivity (does not host Fragments); transitive fragment 1.1.0 is unused.
     @SuppressLint("InvalidFragmentVersionForActivityResult")
@@ -267,6 +268,7 @@ class MainActivity : ComponentActivity() {
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         val state = com.example.permissions.MicrophonePermissionManager.onPermissionResult(this, granted)
+        micPermissionRefreshTick++
         if (state == com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED) {
             showMicDeniedSettingsTrigger++
         }
@@ -314,9 +316,14 @@ class MainActivity : ComponentActivity() {
                     requestScreenshotPermissionTrigger = requestScreenshotPermissionTrigger,
                     showMicDeniedSettingsTrigger = showMicDeniedSettingsTrigger,
                     showScreenshotDeniedSettingsTrigger = showScreenshotDeniedSettingsTrigger,
+                    micPermissionRefreshTick = micPermissionRefreshTick,
                     onRequestSystemAudioPermission = {
-                        com.example.permissions.MicrophonePermissionManager.onPromptStarted(this)
-                        audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        if (!com.example.permissions.MicrophonePermissionManager.hasPermission(this)) {
+                            com.example.permissions.MicrophonePermissionManager.onPromptStarted(this)
+                            audioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                        } else {
+                            micPermissionRefreshTick++
+                        }
                     },
                     onRequestSystemScreenshotPermission = {
                         screenshotPermissionLauncher.launch(
@@ -404,6 +411,7 @@ fun ProRgbKeyboardApp(
     requestScreenshotPermissionTrigger: Int = 0,
     showMicDeniedSettingsTrigger: Int = 0,
     showScreenshotDeniedSettingsTrigger: Int = 0,
+    micPermissionRefreshTick: Int = 0,
     onRequestSystemAudioPermission: () -> Unit = {},
     onRequestSystemScreenshotPermission: () -> Unit = {},
     authViewModel: AuthViewModel = viewModel(),
@@ -454,6 +462,7 @@ fun ProRgbKeyboardApp(
                 requestScreenshotPermissionTrigger = requestScreenshotPermissionTrigger,
                 showMicDeniedSettingsTrigger = showMicDeniedSettingsTrigger,
                 showScreenshotDeniedSettingsTrigger = showScreenshotDeniedSettingsTrigger,
+                micPermissionRefreshTick = micPermissionRefreshTick,
                 onRequestSystemAudioPermission = onRequestSystemAudioPermission,
                 onRequestSystemScreenshotPermission = onRequestSystemScreenshotPermission,
                 viewModel = studioViewModel
@@ -478,6 +487,7 @@ private fun AuthenticatedStudioContent(
     requestScreenshotPermissionTrigger: Int,
     showMicDeniedSettingsTrigger: Int,
     showScreenshotDeniedSettingsTrigger: Int,
+    micPermissionRefreshTick: Int,
     onRequestSystemAudioPermission: () -> Unit,
     onRequestSystemScreenshotPermission: () -> Unit,
     viewModel: StudioViewModel
@@ -553,8 +563,16 @@ private fun AuthenticatedStudioContent(
     var showVipRequiredDialog by rememberSaveable { mutableStateOf(false) }
     var showMicPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var micPermissionRequiresSettings by rememberSaveable { mutableStateOf(false) }
+    var localMicResumeTick by remember { mutableIntStateOf(0) }
     var showScreenshotPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var screenshotPermissionRequiresSettings by rememberSaveable { mutableStateOf(false) }
+
+    val currentMicPermissionState = remember(micPermissionRefreshTick, localMicResumeTick, windowFocusTick, context) {
+        com.example.permissions.MicrophonePermissionManager.evaluateState(
+            context,
+            context.findActivity()
+        )
+    }
 
     val claimAndApply: (String, SectionCategory, () -> Unit) -> Unit = remember(viewModel, context) {
         { itemId, category, onUnlocked ->
@@ -728,6 +746,7 @@ private fun AuthenticatedStudioContent(
                     viewModel.syncDeviceInfoOnResume()
                     viewModel.refreshClipboard()
                     viewModel.refreshDownloadedLanguages()
+                    localMicResumeTick++
                     if (com.example.permissions.MicrophonePermissionManager.hasPermission(context)) {
                         showMicPermissionDialog = false
                     }
@@ -911,7 +930,26 @@ private fun AuthenticatedStudioContent(
                             onClaimAndApply = claimAndApply,
                             onPreloadRewardedAd = preloadRewardedAd,
                             onOpenIntroFeatureGuide = { viewModel.openFullOnboardingGuide() },
-                            onStartInteractiveTour = viewModel::replayFeatureTour
+                            onStartInteractiveTour = viewModel::replayFeatureTour,
+                            micPermissionState = currentMicPermissionState,
+                            onRequestMicPermission = {
+                                val live = com.example.permissions.MicrophonePermissionManager.evaluateState(
+                                    context,
+                                    context.findActivity()
+                                )
+                                when (live) {
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED ->
+                                        localMicResumeTick++
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                                        com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT,
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                                        onRequestSystemAudioPermission()
+                                }
+                            },
+                            onOpenAppSettingsForMic = {
+                                com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
+                            }
                         )
                     }
                 }
@@ -1122,7 +1160,26 @@ private fun AuthenticatedStudioContent(
                             onClaimAndApply = claimAndApply,
                             onPreloadRewardedAd = preloadRewardedAd,
                             onOpenIntroFeatureGuide = { viewModel.openFullOnboardingGuide() },
-                            onStartInteractiveTour = viewModel::replayFeatureTour
+                            onStartInteractiveTour = viewModel::replayFeatureTour,
+                            micPermissionState = currentMicPermissionState,
+                            onRequestMicPermission = {
+                                val live = com.example.permissions.MicrophonePermissionManager.evaluateState(
+                                    context,
+                                    context.findActivity()
+                                )
+                                when (live) {
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED ->
+                                        localMicResumeTick++
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
+                                        com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT,
+                                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
+                                        onRequestSystemAudioPermission()
+                                }
+                            },
+                            onOpenAppSettingsForMic = {
+                                com.example.permissions.MicrophonePermissionManager.openAppSettings(context)
+                            }
                         )
                     }
                 }
@@ -1564,7 +1621,11 @@ private fun TabContent(
     onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
     onPreloadRewardedAd: () -> Unit = {},
     onOpenIntroFeatureGuide: () -> Unit = {},
-    onStartInteractiveTour: () -> Unit = {}
+    onStartInteractiveTour: () -> Unit = {},
+    micPermissionState: com.example.permissions.MicrophonePermissionManager.MicPermissionState =
+        com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT,
+    onRequestMicPermission: () -> Unit = {},
+    onOpenAppSettingsForMic: () -> Unit = {}
 ) {
     val hasPreviousThemeBackup by viewModel.hasPreviousThemeBackup.collectAsStateWithLifecycle()
     val downloadedBackgroundIds by viewModel.downloadedBackgroundIds.collectAsStateWithLifecycle()
@@ -1823,7 +1884,10 @@ private fun TabContent(
                 claimRefreshTick = claimRefreshTick,
                 onGetItemClaimState = onGetItemClaimState,
                 onClaimAndApply = onClaimAndApply,
-                onPreloadRewardedAd = onPreloadRewardedAd
+                onPreloadRewardedAd = onPreloadRewardedAd,
+                micPermissionState = micPermissionState,
+                onRequestMicPermission = onRequestMicPermission,
+                onOpenAppSettingsForMic = onOpenAppSettingsForMic
             )
 
             StudioTab.DEVICE_INFO -> DeviceInfoScreen(

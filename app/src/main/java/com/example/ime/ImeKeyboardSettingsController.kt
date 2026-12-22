@@ -13,7 +13,10 @@ import android.widget.SeekBar
 import android.widget.TextView
 import com.example.data.ClipboardHistoryManager
 import com.example.data.FinalProductionKeyboardSuite
+import com.example.data.KeyboardMonetizationEngine
 import com.example.data.KeyboardPreferencesRepository
+import com.example.data.MonetizationKeys
+import com.example.data.SectionCategory
 import com.example.emoji.EmojiUsageManager
 import com.example.engine.MechanicalFeedbackEngine
 import com.example.engine.OnlineVoiceTypingController
@@ -54,7 +57,29 @@ class ImeKeyboardSettingsController(
     private var statusEmojiCleared = false
     private var statusClipboardCleared = false
     private var statusLearnedWordsCleared = false
+    private var statusSoundUnlockRequired = false
     private var latestSettings = KeyboardSettings()
+
+    private fun isSoundProfileUnlocked(profile: SwitchSoundProfile): Boolean {
+        if (profile == SwitchSoundProfile.SILENT) return true
+        return runCatching {
+            val engine = KeyboardMonetizationEngine.getInstance(context)
+            engine.isUserVip() || engine.isSectionItemUnlocked(
+                uniqueItemId = MonetizationKeys.soundProfileKey(profile),
+                category = SectionCategory.SOUND_EFFECT
+            )
+        }.getOrDefault(false)
+    }
+
+    private fun firstUnlockedSoundProfile(): SwitchSoundProfile? {
+        val candidates = listOf(
+            SwitchSoundProfile.DEFAULT_ENABLED_PROFILE,
+            SwitchSoundProfile.MECHANICAL_BLUE,
+            SwitchSoundProfile.LAPTOP_PREMIUM,
+            SwitchSoundProfile.ZARA_SIGNATURE
+        )
+        return candidates.firstOrNull { isSoundProfileUnlocked(it) }
+    }
 
     private val bgDeep = Color.parseColor("#050814")
     private val cardBg = Color.parseColor("#0B1226")
@@ -90,16 +115,30 @@ class ImeKeyboardSettingsController(
                 color = cyanBright
             )
             addToggleRow(card, "Quick Sound", soundOnTop) { enabled ->
-                val target = if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
-                FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
-                feedbackEngine.preloadProfile(target)
-                feedbackEngine.triggerSwitchAudition(
-                    profile = target,
-                    hapticEnabled = latestSettings.hapticEnabled,
-                    hapticStrength = latestSettings.hapticStrength,
-                    volumePercent = latestSettings.soundVolumePercent
-                )
-                persistAsync { preferencesRepository.updateSwitchSound(target) }
+                if (!enabled) {
+                    statusSoundUnlockRequired = false
+                    FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = false)
+                    persistAsync { preferencesRepository.updateSwitchSound(SwitchSoundProfile.SILENT) }
+                } else {
+                    val unlockedTarget = firstUnlockedSoundProfile()
+                    if (unlockedTarget != null) {
+                        statusSoundUnlockRequired = false
+                        FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = true)
+                        feedbackEngine.preloadProfile(unlockedTarget)
+                        feedbackEngine.triggerSwitchAudition(
+                            profile = unlockedTarget,
+                            hapticEnabled = latestSettings.hapticEnabled,
+                            hapticStrength = latestSettings.hapticStrength,
+                            volumePercent = latestSettings.soundVolumePercent
+                        )
+                        persistAsync { preferencesRepository.updateSwitchSound(unlockedTarget) }
+                    } else {
+                        statusSoundUnlockRequired = true
+                        FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = false)
+                        onClosePanel()
+                        onRequestLanguagesSetup()
+                    }
+                }
             }
             addToggleRow(card, "Quick Vibration", settings.hapticEnabled) { enabled ->
                 FinalProductionKeyboardSuite.updateQuickSettings(context, vibrationEnabled = enabled)
@@ -141,16 +180,30 @@ class ImeKeyboardSettingsController(
         addSectionCard("Key Sound") { card ->
             val soundOn = settings.switchSound != SwitchSoundProfile.SILENT
             addToggleRow(card, "Keypress Sound Effects", soundOn) { enabled ->
-                val target = if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
-                FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
-                feedbackEngine.preloadProfile(target)
-                feedbackEngine.triggerSwitchAudition(
-                    profile = target,
-                    hapticEnabled = latestSettings.hapticEnabled,
-                    hapticStrength = latestSettings.hapticStrength,
-                    volumePercent = latestSettings.soundVolumePercent
-                )
-                persistAsync { preferencesRepository.updateSwitchSound(target) }
+                if (!enabled) {
+                    statusSoundUnlockRequired = false
+                    FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = false)
+                    persistAsync { preferencesRepository.updateSwitchSound(SwitchSoundProfile.SILENT) }
+                } else {
+                    val unlockedTarget = firstUnlockedSoundProfile()
+                    if (unlockedTarget != null) {
+                        statusSoundUnlockRequired = false
+                        FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = true)
+                        feedbackEngine.preloadProfile(unlockedTarget)
+                        feedbackEngine.triggerSwitchAudition(
+                            profile = unlockedTarget,
+                            hapticEnabled = latestSettings.hapticEnabled,
+                            hapticStrength = latestSettings.hapticStrength,
+                            volumePercent = latestSettings.soundVolumePercent
+                        )
+                        persistAsync { preferencesRepository.updateSwitchSound(unlockedTarget) }
+                    } else {
+                        statusSoundUnlockRequired = true
+                        FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = false)
+                        onClosePanel()
+                        onRequestLanguagesSetup()
+                    }
+                }
             }
             addChipStrip(
                 card = card,
@@ -163,6 +216,14 @@ class ImeKeyboardSettingsController(
                 ),
                 selected = settings.switchSound
             ) { profile ->
+                if (profile != SwitchSoundProfile.SILENT && !isSoundProfileUnlocked(profile)) {
+                    statusSoundUnlockRequired = true
+                    FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = false)
+                    onClosePanel()
+                    onRequestLanguagesSetup()
+                    return@addChipStrip
+                }
+                statusSoundUnlockRequired = false
                 FinalProductionKeyboardSuite.updateQuickSettings(
                     context,
                     soundEnabled = profile != SwitchSoundProfile.SILENT
@@ -175,6 +236,13 @@ class ImeKeyboardSettingsController(
                     volumePercent = latestSettings.soundVolumePercent
                 )
                 persistAsync { preferencesRepository.updateSwitchSound(profile) }
+            }
+            if (statusSoundUnlockRequired || (!soundOn && firstUnlockedSoundProfile() == null)) {
+                addSubLabel(
+                    card,
+                    "Sound is OFF by default. Watch a rewarded ad in App Settings to unlock.",
+                    color = Color.parseColor("#FFB300")
+                )
             }
             addSoundVolumeRow(card, soundOn, settings.soundVolumePercent)
             addSubLabel(card, "Backspace / Delete is always silent in every profile.", color = Color.parseColor("#34D399"))
@@ -295,13 +363,12 @@ class ImeKeyboardSettingsController(
                 card,
                 when (micState) {
                     com.example.permissions.MicrophonePermissionManager.MicPermissionState.GRANTED ->
-                        "Microphone Permission: Granted ✓"
+                        "Microphone Permission: Allowed ✓"
                     com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
-                        "Microphone Permission: Denied (Open App Settings)"
-                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
-                        "Microphone Permission: Expired / Revoked (Tap to Re-Allow)"
+                        "Microphone Permission: Permanently Denied / Open Phone Settings"
+                    com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME,
                     com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT ->
-                        "Microphone Permission: Needed for Voice Typing"
+                        "Microphone Permission: Not Allowed"
                 },
                 color = when {
                     micGranted -> Color.parseColor("#34D399")
@@ -314,10 +381,11 @@ class ImeKeyboardSettingsController(
                     card,
                     when (micState) {
                         com.example.permissions.MicrophonePermissionManager.MicPermissionState.PERMANENTLY_DENIED ->
-                            "Open App Settings for Microphone →"
-                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME ->
-                            "Allow Microphone Again →"
-                        else -> "Grant Microphone Permission →"
+                            "Open Phone Settings →"
+                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.REVOKED_ONE_TIME,
+                        com.example.permissions.MicrophonePermissionManager.MicPermissionState.NEEDS_PROMPT ->
+                            "Allow Microphone →"
+                        else -> "Allow Microphone →"
                     }
                 ) {
                     onRequestMicPermission()

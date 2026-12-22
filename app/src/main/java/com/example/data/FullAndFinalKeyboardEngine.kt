@@ -366,7 +366,7 @@ object FullAndFinalKeyboardEngine {
         val appCtx = context.applicationContext ?: context
         val prefs = appCtx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         return QuickSettingsState(
-            soundEnabled = prefs.getBoolean(KEY_SOUND_ON, true),
+            soundEnabled = prefs.getBoolean(KEY_SOUND_ON, false),
             volumePercent = prefs.getInt(KEY_SOUND_VOL, 75).coerceIn(0, 100),
             vibrationEnabled = prefs.getBoolean(KEY_VIBRATE_ON, true),
             numberRowEnabled = prefs.getBoolean(KEY_NUM_ROW_ON, false),

@@ -226,13 +226,9 @@ class SpecialEffectsDoubleAdAndSettingsTest {
     }
 
     @Test
-    fun settingsFreeSoundProfiles_includeAll5QuickProfiles_andStringsHaveNoVipUpsell() {
+    fun settingsFreeSoundProfiles_onlyIncludeSilent_andStringsHaveNoVipUpsell() {
         val expected = setOf(
-            SwitchSoundProfile.SILENT,
-            SwitchSoundProfile.MECHANICAL_BLUE,
-            SwitchSoundProfile.MECHANICAL_BROWN,
-            SwitchSoundProfile.LAPTOP_PREMIUM,
-            SwitchSoundProfile.ZARA_SIGNATURE
+            SwitchSoundProfile.SILENT
         )
         assertEquals(expected, StudioViewModel.SETTINGS_FREE_SOUND_PROFILES)
 
