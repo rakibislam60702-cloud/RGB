@@ -300,15 +300,10 @@ class OriginLauncherToolbarAnimator(
 ) {
     private val density = context.resources.displayMetrics.density
     private val capsuleDrawable = LauncherGlassCapsuleDrawable(density)
-    private val cornerIconDrawable = CornerLauncherIconDrawable()
+    private val launcherCornerPx = 10f * density
+    private val cornerIconDrawable = CornerLauncherIconDrawable(cornerRadiusPx = launcherCornerPx)
     private val clipRect = Rect()
     private val linearInterpolator = LinearInterpolator()
-
-    private val launcherCornerPx = 10f * density
-    private val cornerBgDrawable = CornerLauncherBgDrawable(
-        cornerRadiusPx = launcherCornerPx,
-        density = density
-    )
 
     var phase: LauncherAnimPhase = LauncherAnimPhase.CLOSED
         private set
@@ -318,19 +313,19 @@ class OriginLauncherToolbarAnimator(
 
     private var currentProgress: Float = 0f
     private var animator: ValueAnimator? = null
-    private var cornerRotationAnimator: ValueAnimator? = null
+    private var orbRotationAnimator: ValueAnimator? = null
     private var pendingPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var lastLauncherGlowApplied: Float = -1f
 
     private val attachStateListener = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(v: View) = Unit
         override fun onViewDetachedFromWindow(v: View) {
-            stopCornerRotationAnimation()
+            stopOrbRotationAnimation(resetToClosed = true)
         }
     }
 
     val isGridLoadingRunning: Boolean
-        get() = cornerRotationAnimator?.isRunning == true
+        get() = orbRotationAnimator?.isRunning == true
 
     init {
         topBar?.setBackgroundColor(Color.TRANSPARENT)
@@ -339,11 +334,12 @@ class OriginLauncherToolbarAnimator(
         topBarScroll?.background = capsuleDrawable
         topBarScroll?.clipToOutline = true
         btnLauncher?.setPadding(0, 0, 0, 0)
-        btnLauncher?.background = cornerBgDrawable
+        // Strictly no background gradient or extra shape in State 1 (Closed); State 2 renders its own dark rounded square.
+        btnLauncher?.background = null
         btnLauncher?.clearColorFilter()
         btnLauncher?.setImageDrawable(cornerIconDrawable)
         btnLauncher?.addOnAttachStateChangeListener(attachStateListener)
-        cornerIconDrawable.resetToStatic()
+        cornerIconDrawable.resetToClosedStatic()
         applyLauncherVisuals(glowProgress = 0f, scale = 1f)
     }
 
@@ -366,8 +362,9 @@ class OriginLauncherToolbarAnimator(
         if (scroll == null || row == null) {
             phase = if (open) LauncherAnimPhase.OPEN else LauncherAnimPhase.CLOSED
             currentProgress = if (open) 1f else 0f
+            cornerIconDrawable.setTransitionProgress(currentProgress)
             applyLauncherVisuals(if (open) 1f else 0f, 1f)
-            if (open) startCornerRotationAnimation() else stopCornerRotationAnimation()
+            if (open) startOrbRotationAnimation() else stopOrbRotationAnimation(resetToClosed = true)
             return
         }
 
@@ -379,9 +376,9 @@ class OriginLauncherToolbarAnimator(
                 scroll.scrollTo(0, 0)
                 applyFrame(1f)
                 scroll.clipBounds = null
-                startCornerRotationAnimation()
+                startOrbRotationAnimation()
             } else {
-                stopCornerRotationAnimation()
+                stopOrbRotationAnimation(resetToClosed = true)
                 applyFrame(0f)
                 finishClosedVisuals()
             }
@@ -391,7 +388,7 @@ class OriginLauncherToolbarAnimator(
         if (open) {
             phase = LauncherAnimPhase.OPENING
             scroll.visibility = View.VISIBLE
-            startCornerRotationAnimation()
+            startOrbRotationAnimation()
             if (currentProgress <= 0.005f) {
                 scroll.scrollTo(0, 0)
             }
@@ -423,8 +420,8 @@ class OriginLauncherToolbarAnimator(
                 startProgressAnimator(target = 1f, durationMs = OPEN_DURATION_MS)
             }
         } else {
-            // Stop corner rotation immediately on collapse and restore static 0° normal icon
-            stopCornerRotationAnimation()
+            // Stop orb rotation immediately on collapse; transition smoothly back to State 1 (Corners only)
+            stopOrbRotationAnimation(resetToClosed = false)
             phase = LauncherAnimPhase.CLOSING
             if (scroll.visibility != View.VISIBLE || currentProgress <= 0.005f) {
                 currentProgress = 0f
@@ -543,7 +540,7 @@ class OriginLauncherToolbarAnimator(
     }
 
     private fun finishClosedVisuals() {
-        stopCornerRotationAnimation()
+        stopOrbRotationAnimation(resetToClosed = true)
         val scroll = topBarScroll
         val row = topBar
         scroll?.clipBounds = null
@@ -570,14 +567,15 @@ class OriginLauncherToolbarAnimator(
         btn.scaleX = scale
         btn.scaleY = scale
 
+        cornerIconDrawable.setTransitionProgress(currentProgress)
+
         val clampedGlow = glowProgress.coerceIn(0f, 1f)
         if (kotlin.math.abs(clampedGlow - lastLauncherGlowApplied) < 0.01f) return
         lastLauncherGlowApplied = clampedGlow
 
-        // CornerLauncherBgDrawable and CornerLauncherIconDrawable manage exact reference colors & glow
+        // CornerLauncherIconDrawable renders exact State 1 (transparent + 4 white corners) and State 2 (dark orbital)
         btn.clearColorFilter()
-        cornerBgDrawable.setGlowProgress(clampedGlow)
-        btn.elevation = (4f * density) * clampedGlow
+        btn.elevation = if (currentProgress > 0.04f) (3.5f * density) * clampedGlow else 0f
     }
 
     private fun computeLauncherOriginInScroll(scroll: HorizontalScrollView): Float {
@@ -608,43 +606,47 @@ class OriginLauncherToolbarAnimator(
         }.getOrDefault(false)
     }
 
-    private fun startCornerRotationAnimation() {
+    private fun startOrbRotationAnimation() {
         if (!targetExpanded || isReducedMotionEnabled()) {
-            stopCornerRotationAnimation()
+            stopOrbRotationAnimation(resetToClosed = !targetExpanded)
             return
         }
-        // Single reusable infinite rotation animator — never create duplicate loops on rapid taps
-        if (cornerRotationAnimator?.isRunning == true) return
-        cornerRotationAnimator?.cancel()
-        cornerRotationAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
-            duration = CornerLauncherRotationState.FULL_ROTATION_DURATION_MS
+        // Single reusable infinite orb rotation animator — never create duplicate loops on rapid taps
+        if (orbRotationAnimator?.isRunning == true) return
+        orbRotationAnimator?.cancel()
+        orbRotationAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = LauncherDualIconState.ORB_ROTATION_DURATION_MS
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = linearInterpolator
             addUpdateListener { anim ->
                 if (!targetExpanded) {
-                    stopCornerRotationAnimation()
+                    stopOrbRotationAnimation(resetToClosed = false)
                     return@addUpdateListener
                 }
                 val degrees = anim.animatedValue as Float
-                cornerIconDrawable.setActiveRotation(degrees)
+                cornerIconDrawable.setOrbRotation(degrees)
             }
             start()
         }
     }
 
-    private fun stopCornerRotationAnimation() {
-        cornerRotationAnimator?.removeAllUpdateListeners()
-        cornerRotationAnimator?.cancel()
-        cornerRotationAnimator = null
-        cornerIconDrawable.resetToStatic()
+    private fun stopOrbRotationAnimation(resetToClosed: Boolean) {
+        orbRotationAnimator?.removeAllUpdateListeners()
+        orbRotationAnimator?.cancel()
+        orbRotationAnimator = null
+        if (resetToClosed) {
+            cornerIconDrawable.resetToClosedStatic()
+        } else {
+            cornerIconDrawable.stopOrbRotation()
+        }
     }
 
     fun detach() {
         cancelPendingPreDraw()
         animator?.cancel()
         animator = null
-        stopCornerRotationAnimation()
+        stopOrbRotationAnimation(resetToClosed = true)
         btnLauncher?.removeOnAttachStateChangeListener(attachStateListener)
     }
 
