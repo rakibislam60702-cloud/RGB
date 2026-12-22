@@ -15,7 +15,6 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.drawable.Drawable
-import android.graphics.drawable.GradientDrawable
 import android.provider.Settings
 import android.view.View
 import android.view.ViewGroup
@@ -23,7 +22,6 @@ import android.view.ViewTreeObserver
 import android.view.animation.LinearInterpolator
 import android.widget.HorizontalScrollView
 import android.widget.ImageButton
-import androidx.core.graphics.ColorUtils
 import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.pow
@@ -302,22 +300,15 @@ class OriginLauncherToolbarAnimator(
 ) {
     private val density = context.resources.displayMetrics.density
     private val capsuleDrawable = LauncherGlassCapsuleDrawable(density)
-    private val gridLoadingDrawable = GridLauncherLoadingDrawable()
+    private val cornerIconDrawable = CornerLauncherIconDrawable()
     private val clipRect = Rect()
     private val linearInterpolator = LinearInterpolator()
 
-    private val idleLauncherTint = Color.parseColor("#CBD5E1")
-    private val activeLauncherCyan = Color.parseColor("#00E5FF")
-    private val idleLauncherBg = Color.parseColor("#10141E")
-    private val activeLauncherBg = Color.parseColor("#13294B")
-    private val launcherStrokePx = (1.35f * density).toInt().coerceAtLeast(1)
     private val launcherCornerPx = 10f * density
-
-    private val launcherBgDrawable = GradientDrawable().apply {
-        shape = GradientDrawable.RECTANGLE
-        cornerRadius = launcherCornerPx
-        setColor(idleLauncherBg)
-    }
+    private val cornerBgDrawable = CornerLauncherBgDrawable(
+        cornerRadiusPx = launcherCornerPx,
+        density = density
+    )
 
     var phase: LauncherAnimPhase = LauncherAnimPhase.CLOSED
         private set
@@ -327,12 +318,19 @@ class OriginLauncherToolbarAnimator(
 
     private var currentProgress: Float = 0f
     private var animator: ValueAnimator? = null
-    private var gridLoadingAnimator: ValueAnimator? = null
+    private var cornerRotationAnimator: ValueAnimator? = null
     private var pendingPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var lastLauncherGlowApplied: Float = -1f
 
+    private val attachStateListener = object : View.OnAttachStateChangeListener {
+        override fun onViewAttachedToWindow(v: View) = Unit
+        override fun onViewDetachedFromWindow(v: View) {
+            stopCornerRotationAnimation()
+        }
+    }
+
     val isGridLoadingRunning: Boolean
-        get() = gridLoadingAnimator?.isRunning == true
+        get() = cornerRotationAnimator?.isRunning == true
 
     init {
         topBar?.setBackgroundColor(Color.TRANSPARENT)
@@ -340,10 +338,12 @@ class OriginLauncherToolbarAnimator(
         topBar?.elevation = 0f
         topBarScroll?.background = capsuleDrawable
         topBarScroll?.clipToOutline = true
-        btnLauncher?.background = launcherBgDrawable
+        btnLauncher?.setPadding(0, 0, 0, 0)
+        btnLauncher?.background = cornerBgDrawable
         btnLauncher?.clearColorFilter()
-        btnLauncher?.setImageDrawable(gridLoadingDrawable)
-        gridLoadingDrawable.resetToStatic()
+        btnLauncher?.setImageDrawable(cornerIconDrawable)
+        btnLauncher?.addOnAttachStateChangeListener(attachStateListener)
+        cornerIconDrawable.resetToStatic()
         applyLauncherVisuals(glowProgress = 0f, scale = 1f)
     }
 
@@ -367,7 +367,7 @@ class OriginLauncherToolbarAnimator(
             phase = if (open) LauncherAnimPhase.OPEN else LauncherAnimPhase.CLOSED
             currentProgress = if (open) 1f else 0f
             applyLauncherVisuals(if (open) 1f else 0f, 1f)
-            if (open) startGridLoadingAnimation() else stopGridLoadingAnimation()
+            if (open) startCornerRotationAnimation() else stopCornerRotationAnimation()
             return
         }
 
@@ -379,9 +379,9 @@ class OriginLauncherToolbarAnimator(
                 scroll.scrollTo(0, 0)
                 applyFrame(1f)
                 scroll.clipBounds = null
-                startGridLoadingAnimation()
+                startCornerRotationAnimation()
             } else {
-                stopGridLoadingAnimation()
+                stopCornerRotationAnimation()
                 applyFrame(0f)
                 finishClosedVisuals()
             }
@@ -391,7 +391,7 @@ class OriginLauncherToolbarAnimator(
         if (open) {
             phase = LauncherAnimPhase.OPENING
             scroll.visibility = View.VISIBLE
-            startGridLoadingAnimation()
+            startCornerRotationAnimation()
             if (currentProgress <= 0.005f) {
                 scroll.scrollTo(0, 0)
             }
@@ -423,8 +423,8 @@ class OriginLauncherToolbarAnimator(
                 startProgressAnimator(target = 1f, durationMs = OPEN_DURATION_MS)
             }
         } else {
-            // Stop the 3x3 grid loading loop immediately on collapse and restore static icon
-            stopGridLoadingAnimation()
+            // Stop corner rotation immediately on collapse and restore static 0° normal icon
+            stopCornerRotationAnimation()
             phase = LauncherAnimPhase.CLOSING
             if (scroll.visibility != View.VISIBLE || currentProgress <= 0.005f) {
                 currentProgress = 0f
@@ -543,7 +543,7 @@ class OriginLauncherToolbarAnimator(
     }
 
     private fun finishClosedVisuals() {
-        stopGridLoadingAnimation()
+        stopCornerRotationAnimation()
         val scroll = topBarScroll
         val row = topBar
         scroll?.clipBounds = null
@@ -574,21 +574,9 @@ class OriginLauncherToolbarAnimator(
         if (kotlin.math.abs(clampedGlow - lastLauncherGlowApplied) < 0.01f) return
         lastLauncherGlowApplied = clampedGlow
 
-        // GridLauncherLoadingDrawable manages its own static vs. glowing cyan-blue-purple colors
+        // CornerLauncherBgDrawable and CornerLauncherIconDrawable manage exact reference colors & glow
         btn.clearColorFilter()
-
-        val blendedBg = ColorUtils.blendARGB(idleLauncherBg, activeLauncherBg, clampedGlow)
-        launcherBgDrawable.setColor(blendedBg)
-
-        val strokeAlpha = (225f * clampedGlow).toInt().coerceIn(0, 225)
-        if (strokeAlpha > 4) {
-            launcherBgDrawable.setStroke(
-                launcherStrokePx,
-                ColorUtils.setAlphaComponent(activeLauncherCyan, strokeAlpha)
-            )
-        } else {
-            launcherBgDrawable.setStroke(0, Color.TRANSPARENT)
-        }
+        cornerBgDrawable.setGlowProgress(clampedGlow)
         btn.elevation = (4f * density) * clampedGlow
     }
 
@@ -620,43 +608,44 @@ class OriginLauncherToolbarAnimator(
         }.getOrDefault(false)
     }
 
-    private fun startGridLoadingAnimation() {
+    private fun startCornerRotationAnimation() {
         if (!targetExpanded || isReducedMotionEnabled()) {
-            stopGridLoadingAnimation()
+            stopCornerRotationAnimation()
             return
         }
-        // Single reusable infinite animator — never create duplicate loops on rapid taps
-        if (gridLoadingAnimator?.isRunning == true) return
-        gridLoadingAnimator?.cancel()
-        gridLoadingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
-            duration = GridLauncherMotionMath.CYCLE_DURATION_MS
+        // Single reusable infinite rotation animator — never create duplicate loops on rapid taps
+        if (cornerRotationAnimator?.isRunning == true) return
+        cornerRotationAnimator?.cancel()
+        cornerRotationAnimator = ValueAnimator.ofFloat(0f, 360f).apply {
+            duration = CornerLauncherRotationState.FULL_ROTATION_DURATION_MS
             repeatCount = ValueAnimator.INFINITE
             repeatMode = ValueAnimator.RESTART
             interpolator = linearInterpolator
             addUpdateListener { anim ->
                 if (!targetExpanded) {
-                    stopGridLoadingAnimation()
+                    stopCornerRotationAnimation()
                     return@addUpdateListener
                 }
-                val phaseValue = anim.animatedValue as Float
-                gridLoadingDrawable.setAnimatingPhase(phaseValue)
+                val degrees = anim.animatedValue as Float
+                cornerIconDrawable.setActiveRotation(degrees)
             }
             start()
         }
     }
 
-    private fun stopGridLoadingAnimation() {
-        gridLoadingAnimator?.removeAllUpdateListeners()
-        gridLoadingAnimator?.cancel()
-        gridLoadingAnimator = null
-        gridLoadingDrawable.resetToStatic()
+    private fun stopCornerRotationAnimation() {
+        cornerRotationAnimator?.removeAllUpdateListeners()
+        cornerRotationAnimator?.cancel()
+        cornerRotationAnimator = null
+        cornerIconDrawable.resetToStatic()
     }
 
     fun detach() {
         cancelPendingPreDraw()
         animator?.cancel()
         animator = null
-        stopGridLoadingAnimation()
+        stopCornerRotationAnimation()
+        btnLauncher?.removeOnAttachStateChangeListener(attachStateListener)
     }
 
     companion object {
