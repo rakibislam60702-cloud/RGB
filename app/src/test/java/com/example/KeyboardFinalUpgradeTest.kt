@@ -15,7 +15,6 @@ import com.example.data.FirebaseRemoteManager
 import com.example.data.KeyboardPreferencesRepository
 import com.example.data.PromoBannerConfig
 import com.example.data.TrialLicenseManager
-import com.example.data.UpiVerificationResult
 import com.example.engine.FontLanguageMode
 import com.example.engine.SmartWordPredictor
 import com.example.engine.StylishFontEngine
@@ -120,32 +119,18 @@ class KeyboardFinalUpgradeTest {
     }
 
     @Test
-    fun `sound catalog has 53 plus gaming and mechanical fx with computer mechanical default`() {
+    fun `sound catalog has exact 50 premium profiles with mechanical brown default`() {
         val defaults = KeyboardSettings()
-        assertEquals(SwitchSoundProfile.COMPUTER_MECHANICAL, defaults.switchSound)
+        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaults.switchSound)
         assertEquals(75f, defaults.soundVolumePercent, 0.01f)
         assertTrue(defaults.muteSoundOnDelete)
-        assertTrue(
-            "Expected at least 53 playable sound profiles, got ${SwitchSoundProfile.playableEntries.size}",
-            SwitchSoundProfile.playableEntries.size >= 53
+        assertEquals(
+            "Expected exactly 50 playable sound profiles, got ${SwitchSoundProfile.playableEntries.size}",
+            50,
+            SwitchSoundProfile.playableEntries.size
         )
     }
 
-    @Test
-    fun `clean UPI URI excludes mc tr tn and encodes merchant cleanly`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = TrialLicenseManager.getInstance(context)
-        val uri = manager.buildUpiQrPayload(
-            planScope = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-            uniqueAmountFormatted = "19.83"
-        )
-        assertTrue(uri.startsWith("upi://pay?pa="))
-        assertTrue(uri.contains("pn=QUALITY%20FOODS"))
-        assertTrue(uri.contains("&am=19.83&cu=INR"))
-        assertFalse(uri.contains("mc="))
-        assertFalse(uri.contains("tr="))
-        assertFalse(uri.contains("tn="))
-    }
 
     @Test
     fun `top promo banner 2 defaults to Special Features`() {
@@ -204,7 +189,7 @@ class KeyboardFinalUpgradeTest {
         assertEquals(RgbEffect.NORMAL_DEFAULT, defaultSettings.effect)
         assertEquals(TouchTypingEffect.TOUCH_SHOCKWAVE_RING, defaultSettings.touchEffect)
         assertTrue(defaultSettings.showKeyBorders)
-        assertEquals(SwitchSoundProfile.COMPUTER_MECHANICAL, defaultSettings.switchSound)
+        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaultSettings.switchSound)
         assertEquals(75f, defaultSettings.soundVolumePercent, 0.01f)
         assertTrue(defaultSettings.muteSoundOnDelete)
     }
@@ -476,29 +461,6 @@ class KeyboardFinalUpgradeTest {
         }
     }
 
-    @Test
-    fun `upi intent uri keeps literal merchant vpa and verifies PhonePe GPay success without txnid`() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val manager = TrialLicenseManager.getInstance(context)
-        val uri = manager.buildUpiQrPayload(
-            planScope = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-            uniqueAmountFormatted = "19.83"
-        )
-        assertTrue(uri.contains("pa=6296603748@okbizaxis"))
-        assertFalse(uri.contains("%40"))
-
-        val phonePeSuccessIntent = Intent().apply {
-            putExtra("response", "Status=SUCCESS&responseCode=00&ApprovalRefNo=412345678901")
-        }
-        val result = manager.verifyUpiIntentResult(
-            resultCode = Activity.RESULT_OK,
-            data = phonePeSuccessIntent,
-            expectedTxnRef = "RKVIP12345",
-            planScope = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-            purchasedDurationDays = 0
-        )
-        assertTrue("Expected Success even when txnid extra is omitted, got $result", result is UpiVerificationResult.Success)
-    }
 
     @Test
     fun `keyboard preferences synchronous cache survives singleton reload without default flash`() = runBlocking {

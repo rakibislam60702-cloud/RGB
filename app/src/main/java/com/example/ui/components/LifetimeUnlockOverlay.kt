@@ -1,904 +1,614 @@
 package com.example.ui.components
 
-import android.content.ActivityNotFoundException
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
-import android.graphics.Bitmap
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.data.FirebaseAppRules
-import com.example.data.LicenseUiState
-import com.example.data.RemoteAdminConfig
-import com.example.data.TrialLicenseManager
-import com.example.data.UpiVerificationResult
-import com.example.ui.theme.ActionLavenderBorder
-import com.example.ui.theme.ActionTextSoftWhite
-import com.example.ui.theme.FlagshipCyanMagentaBrush
-import com.example.ui.theme.FlagshipEmeraldCyanBrush
-import com.example.ui.theme.FlagshipGoldAmberBrush
-import com.example.ui.theme.FlagshipGoldCyanBrush
-import com.example.ui.theme.FlagshipHeroTitleBrush
-import com.example.ui.theme.GlassBorder
-import com.example.ui.theme.GlassCardInner
-import com.example.ui.theme.GlassCardSurface
+import com.example.data.FinalKeyboardAndAdsFix
+import com.example.data.SpecialEntitlementUiState
+import com.example.data.SpecialKeyActivationResult
+import com.example.data.SpecialKeyManager
 import com.example.ui.theme.JetBrainsMonoFamily
-import com.example.ui.theme.NeonAmber
-import com.example.ui.theme.NeonAmberContainer
-import com.example.ui.theme.NeonCyan
-import com.example.ui.theme.NeonCyanContainer
-import com.example.ui.theme.NeonEmerald
-import com.example.ui.theme.NeonEmeraldContainer
-import com.example.ui.theme.NotoSansBengaliFamily
-import com.example.ui.theme.OrbitronFamily
-import com.example.ui.theme.PillIceBlueBg
-import com.example.ui.theme.PillIceBlueBorder
-import com.example.ui.theme.PillIceBlueText
-import com.example.ui.theme.PillMutedGoldBg
-import com.example.ui.theme.PillMutedGoldBorder
-import com.example.ui.theme.PillMutedGoldText
-import com.example.ui.theme.PillVioletBg
-import com.example.ui.theme.PillVioletBorder
-import com.example.ui.theme.PillVioletText
 import com.example.ui.theme.PlusJakartaSansFamily
-import com.example.ui.theme.RakibNeonThemeTokens
-import com.example.ui.theme.RoyalIndigoActionButton
 import com.example.ui.theme.SpaceGroteskFamily
-import com.example.ui.theme.TextMuted
-import com.example.ui.theme.TextPrimary
-import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VipSatinPrimaryButton
-import com.example.ui.theme.luminousGlassCard
-import com.example.ui.theme.midnightNavyIndigoWallpaper
-import com.example.ui.theme.rememberNeonBorderBrush
-import com.example.ui.theme.vipButtonPress
-import com.google.zxing.BarcodeFormat
-import com.google.zxing.EncodeHintType
-import com.google.zxing.qrcode.QRCodeWriter
 
 @Composable
-fun LifetimeUnlockScreen(
-    licenseState: LicenseUiState,
-    generateDiscountedAmount: (baseAmountInr: Int) -> String,
-    registerPendingPayment: (planScope: String, baseAmountInr: Int, uniqueAmountFormatted: String, durationDays: Int) -> String,
-    buildUpiQrPayload: (planScope: String, amountInr: Int, uniqueAmountFormatted: String, durationDays: Int) -> String,
-    createUpiPaymentIntent: (planScope: String, amountInr: Int, uniqueAmountFormatted: String, durationDays: Int) -> Pair<String, Intent>,
-    onVerifyUpiResult: (resultCode: Int, data: Intent?, expectedTxnRef: String?, planScope: String, purchasedDurationDays: Int?) -> UpiVerificationResult,
+fun SpecialKeyAccessScreen(
+    specialState: SpecialEntitlementUiState,
+    onActivateSpecialKey: (String, (SpecialKeyActivationResult) -> Unit) -> Unit,
+    onOpenAdminKeyMaker: () -> Unit,
     onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    appRules: FirebaseAppRules = FirebaseAppRules()
+    onRefreshAttemptStatus: () -> Unit = {},
+    modifier: Modifier = Modifier
 ) {
+    BackHandler(onBack = onDismiss)
+
     val context = LocalContext.current
-    val adminConfig = licenseState.adminConfig
-    val scrollState = rememberScrollState()
-
-    val vipOfferAmountFormatted = remember(appRules.offerPriceInr) {
-        "${appRules.offerPriceInr}.00"
-    }
-
-    var showVipQr by remember { mutableStateOf(false) }
-
-    var pendingTxnRef by remember { mutableStateOf<String?>(null) }
-    var pendingPlanScope by remember { mutableStateOf(TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES) }
-    var pendingDurationDays by remember { mutableStateOf<Int?>(null) }
-    var paymentStatusMessage by remember { mutableStateOf<String?>(null) }
-
-    // Automatically close paywall when remote/UPI verification marks a pending payment as approved while open
-    val initialApprovedTxnRef = remember {
-        licenseState.pendingPayment?.takeIf { it.isApproved }?.txnRef
-    }
-    LaunchedEffect(licenseState.pendingPayment?.isApproved, licenseState.pendingPayment?.txnRef) {
-        val approvedPayment = licenseState.pendingPayment?.takeIf { it.isApproved } ?: return@LaunchedEffect
-        if (approvedPayment.txnRef.isNotBlank() && approvedPayment.txnRef != initialApprovedTxnRef) {
-            Toast.makeText(context, "✅ পেমেন্ট সফল! প্ল্যান আনলক হয়েছে", Toast.LENGTH_SHORT).show()
-            onDismiss()
-        }
-    }
-
-    val vipQrPayload = remember(appRules.offerPriceInr, licenseState.deviceId) {
-        buildDynamicVipUpiUri(
-            merchantUpiId = TrialLicenseManager.MERCHANT_UPI_ID,
-            merchantName = TrialLicenseManager.MERCHANT_NAME,
-            rules = appRules,
-            deviceId = licenseState.deviceId
-        )
-    }
-
-    val upiLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { activityResult ->
-        val verification = onVerifyUpiResult(
-            activityResult.resultCode,
-            activityResult.data,
-            pendingTxnRef,
-            pendingPlanScope,
-            pendingDurationDays
-        )
-        pendingTxnRef = null
-        pendingDurationDays = null
-        when (verification) {
-            is UpiVerificationResult.Success -> {
-                paymentStatusMessage = null
-                Toast.makeText(context, "✅ পেমেন্ট সফল! প্ল্যান আনলক হয়েছে", Toast.LENGTH_SHORT).show()
-                onDismiss()
-            }
-            UpiVerificationResult.Cancelled -> {
-                paymentStatusMessage = context.getString(R.string.bn_upi_cancelled)
-            }
-            UpiVerificationResult.PendingOrSubmitted -> {
-                paymentStatusMessage = context.getString(R.string.bn_upi_pending)
-            }
-            is UpiVerificationResult.Failed -> {
-                paymentStatusMessage = "⏳ পেমেন্ট সম্পন্ন হয়ে থাকলে কয়েক সেকেন্ডের মধ্যে অটো ভেরিফাই হয়ে যাবে — অথবা PhonePe/GPay দিয়ে আবার চেষ্টা করুন।"
-            }
-        }
-    }
-
-    val launchPlanUpiPayment: (String, Int, String, Int, String?) -> Unit = { scope, baseAmount, uniqueAmount, durationDays, targetPackage ->
-        paymentStatusMessage = null
-        val (txnRef, upiIntent) = createUpiPaymentIntent(scope, baseAmount, uniqueAmount, durationDays)
-        pendingTxnRef = txnRef
-        pendingPlanScope = scope
-        pendingDurationDays = durationDays
-        val chooserTitle = context.getString(R.string.bn_upi_chooser_title)
-        val pm = context.packageManager
-
-        val launched = runCatching {
-            if (!targetPackage.isNullOrBlank()) {
-                val targeted = Intent(upiIntent).setPackage(targetPackage)
-                if (targeted.resolveActivity(pm) != null) {
-                    upiLauncher.launch(targeted)
-                    true
-                } else {
-                    val hasAnyUpi = pm.queryIntentActivities(upiIntent, 0).isNotEmpty()
-                    if (hasAnyUpi) {
-                        upiLauncher.launch(Intent.createChooser(upiIntent, chooserTitle))
-                        true
-                    } else {
-                        false
-                    }
-                }
+    var keyInput by rememberSaveable { mutableStateOf("") }
+    var isSubmitting by remember { mutableStateOf(false) }
+    var feedbackTitle by remember { mutableStateOf<String?>(null) }
+    var feedbackMessage by remember { mutableStateOf<String?>(null) }
+    var feedbackIsSuccess by remember { mutableStateOf(false) }
+    var copiedDeviceId by remember { mutableStateOf(false) }
+    var lockoutRemainingMs by remember(specialState.lockedUntilServerMs, specialState.isLockedOut) {
+        val estServerNow = System.currentTimeMillis() + specialState.serverClockOffsetMs
+        mutableLongStateOf(
+            if (specialState.isLockedOut && specialState.lockedUntilServerMs > 0L) {
+                (specialState.lockedUntilServerMs - estServerNow).coerceAtLeast(0L)
             } else {
-                val hasAnyUpi = pm.queryIntentActivities(upiIntent, 0).isNotEmpty()
-                if (hasAnyUpi) {
-                    upiLauncher.launch(Intent.createChooser(upiIntent, chooserTitle))
-                    true
-                } else {
-                    false
-                }
+                0L
             }
-        }.getOrDefault(false)
+        )
+    }
 
-        if (!launched) {
-            pendingTxnRef = null
-            pendingDurationDays = null
-            showVipQr = true
-            paymentStatusMessage = "কোনো UPI অ্যাপ সরাসরি পাওয়া যায়নি — নিচের QR কোড স্ক্যান করে ${appRules.formattedOfferPrice()} পেমেন্ট করুন।"
+    LaunchedEffect(Unit) {
+        onRefreshAttemptStatus()
+    }
+
+    LaunchedEffect(specialState.isLockedOut, specialState.lockedUntilServerMs, specialState.serverClockOffsetMs) {
+        if (!specialState.isLockedOut || specialState.lockedUntilServerMs <= 0L) {
+            lockoutRemainingMs = 0L
+            return@LaunchedEffect
+        }
+        while (true) {
+            val estServerNow = System.currentTimeMillis() + specialState.serverClockOffsetMs
+            val remaining = (specialState.lockedUntilServerMs - estServerNow).coerceAtLeast(0L)
+            lockoutRemainingMs = remaining
+            if (remaining <= 0L) {
+                onRefreshAttemptStatus()
+                break
+            }
+            delay(1_000L)
         }
     }
 
-    val copyDeviceId: () -> Unit = {
-        com.example.data.FinalKeyboardAndAdsFix.safeCopyText(context, "Device ID", licenseState.deviceId)
-        Toast.makeText(context, context.getString(R.string.bn_device_id_copied), Toast.LENGTH_SHORT).show()
-    }
+    val isCurrentlyLocked = specialState.isLockedOut && lockoutRemainingMs > 0L
+
+    val bgBrush = Brush.verticalGradient(
+        colors = listOf(Color(0xFF040710), Color(0xFF07132A), Color(0xFF020408))
+    )
+    val cardBorderBrush = Brush.linearGradient(
+        colors = listOf(Color(0xFF38BDF8), Color(0xFF1D4ED8), Color(0xFF0EA5E9))
+    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
-            .midnightNavyIndigoWallpaper()
-            .statusBarsPadding()
-            .testTag("lifetime_unlock_screen"),
-        contentAlignment = Alignment.TopCenter
+            .background(Color.Black.copy(alpha = 0.88f))
+            .clickable(enabled = false) {}
+            .safeDrawingPadding()
+            .padding(16.dp),
+        contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .fillMaxWidth()
+                .widthIn(max = 500.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(bgBrush)
+                .border(BorderStroke(1.4.dp, cardBorderBrush), RoundedCornerShape(24.dp))
+                .verticalScroll(rememberScrollState())
+                .padding(20.dp)
+                .testTag("special_key_access_screen"),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .widthIn(max = 520.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+            // Header Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Header Row: "Rakib official" VIP Hub + Close Button
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        ForcedNewAppIcon(
-                            logoResId = R.drawable.zara_keyboard_logo,
-                            size = 42.dp
-                        )
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = stringResource(R.string.studio_title),
-                                style = MaterialTheme.typography.titleLarge.copy(
-                                    fontFamily = OrbitronFamily,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    brush = FlagshipHeroTitleBrush
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(
+                                Brush.linearGradient(
+                                    listOf(Color(0xFF0284C7), Color(0xFF1E3A8A))
                                 )
                             )
-                            Text(
-                                text = "Unified Lifetime VIP Pass",
-                                fontFamily = JetBrainsMonoFamily,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = PillMutedGoldText
-                            )
-                        }
-                    }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(PillIceBlueBg)
-                            .border(1.dp, ActionLavenderBorder, CircleShape)
-                            .testTag("btn_close_optional_unlock")
+                            .border(1.dp, Color(0xFF7DD3FC), CircleShape),
+                        contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.Close,
-                            contentDescription = stringResource(R.string.bn_btn_cancel),
-                            tint = ActionTextSoftWhite
+                            imageVector = if (specialState.isAdFreeActive) Icons.Filled.Verified else Icons.Filled.Key,
+                            contentDescription = SpecialKeyManager.TITLE_SPECIAL_KEY_ACCESS,
+                            tint = Color(0xFFE0F2FE),
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = SpecialKeyManager.TITLE_SPECIAL_KEY_ACCESS,
+                            fontFamily = SpaceGroteskFamily,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFF8FAFC)
+                        )
+                        Text(
+                            text = SpecialKeyManager.FREE_BANNER_DEVELOPER,
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF7DD3FC)
                         )
                     }
                 }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("btn_close_special_key_screen")
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Close,
+                        contentDescription = "Close",
+                        tint = Color(0xFFCBD5E1)
+                    )
+                }
+            }
 
-                // Compact Hardware Device ID Pill (RK-XXXXXXXX)
+            // Description
+            Text(
+                text = SpecialKeyManager.DESC_SPECIAL_KEY_ACCESS,
+                fontFamily = PlusJakartaSansFamily,
+                fontSize = 13.5.sp,
+                lineHeight = 20.sp,
+                color = Color(0xFFCBD5E1)
+            )
+
+            // Active Ad-Free Status Card
+            if (specialState.isAdFreeActive) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .luminousGlassCard(
-                            shape = RoundedCornerShape(16.dp),
-                            borderWidth = 1.dp,
-                            glowElevation = 6.dp,
-                            surfaceColor = GlassCardSurface
-                        )
-                        .clickable(onClick = copyDeviceId)
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                        .testTag("unlock_device_id_box"),
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF082F49))
+                        .border(1.2.dp, Color(0xFF38BDF8), RoundedCornerShape(16.dp))
+                        .padding(14.dp)
+                        .testTag("special_key_active_banner"),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Text(
-                            text = "Device ID:",
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 11.5.sp,
-                            color = TextSecondary
-                        )
-                        Text(
-                            text = licenseState.deviceId,
-                            fontFamily = JetBrainsMonoFamily,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.2.sp,
-                            color = PillMutedGoldText,
-                            modifier = Modifier.testTag("unlock_device_id_value")
-                        )
-                    }
                     Icon(
-                        imageVector = Icons.Filled.ContentCopy,
-                        contentDescription = stringResource(R.string.bn_device_id_copied),
-                        tint = PillIceBlueText,
-                        modifier = Modifier.size(16.dp)
+                        imageVector = Icons.Filled.CheckCircle,
+                        contentDescription = SpecialKeyManager.SUCCESS_TITLE,
+                        tint = Color(0xFF7DD3FC),
+                        modifier = Modifier.size(28.dp)
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = SpecialKeyManager.SUCCESS_TITLE,
+                            fontFamily = SpaceGroteskFamily,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = Color(0xFFF0F9FF)
+                        )
+                        Text(
+                            text = SpecialKeyManager.SUCCESS_DESC,
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 12.sp,
+                            color = Color(0xFFBAE6FD)
+                        )
+                        if (specialState.activeKeyHashPrefix.isNotBlank()) {
+                            Text(
+                                text = "Key Ref •••${specialState.activeKeyHashPrefix}",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 11.sp,
+                                color = Color(0xFF7DD3FC)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Installation Device ID (non-editable UUID)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF0A1122))
+                    .border(1.dp, Color(0xFF1E3A8A).copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Installation Device ID",
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 11.sp,
+                        color = Color(0xFF94A3B8)
+                    )
+                    Text(
+                        text = specialState.installDeviceId.ifBlank { "Generating..." },
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF38BDF8),
+                        modifier = Modifier.testTag("special_key_device_id")
                     )
                 }
+                IconButton(
+                    onClick = {
+                        if (FinalKeyboardAndAdsFix.safeCopyText(
+                                context,
+                                "Zara Device ID",
+                                specialState.installDeviceId
+                            )
+                        ) {
+                            copiedDeviceId = true
+                        }
+                    },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .testTag("btn_copy_special_key_device_id")
+                ) {
+                    Icon(
+                        imageVector = if (copiedDeviceId) Icons.Filled.Check else Icons.Filled.ContentCopy,
+                        contentDescription = "Copy Device ID",
+                        tint = if (copiedDeviceId) Color(0xFF4ADE80) else Color(0xFF7DD3FC)
+                    )
+                }
+            }
 
-                // Live Auto-Payment Status Banner (if user initiated a discounted unique-paisa payment)
-                val pending = licenseState.pendingPayment
-                if (pending != null && (pending.isPending || pending.isApproved)) {
-                    val isApproved = pending.isApproved
-                    val pendingAmountLabel = if (pending.uniqueAmount == vipOfferAmountFormatted) {
-                        appRules.formattedOfferPrice()
-                    } else {
-                        "₹${pending.uniqueAmount}"
+            // Anonymous verification session starts automatically — no Google/email login required.
+
+            // Server-verified attempt counter & 24-hour lockout indicator
+            if (!specialState.isAdFreeActive) {
+                if (isCurrentlyLocked) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF450A0A))
+                            .border(1.2.dp, Color(0xFFEF4444), RoundedCornerShape(14.dp))
+                            .padding(14.dp)
+                            .testTag("special_key_lockout_banner"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Lock,
+                            contentDescription = "Activation Locked",
+                            tint = Color(0xFFFCA5A5),
+                            modifier = Modifier.size(26.dp)
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "Activation Locked (24 Hours)",
+                                fontFamily = SpaceGroteskFamily,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFFFEE2E2)
+                            )
+                            Text(
+                                text = "2 failed attempts used. Try again in ${SpecialKeyManager.formatLockoutRemaining(lockoutRemainingMs)}.",
+                                fontFamily = JetBrainsMonoFamily,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFFFECACA),
+                                modifier = Modifier.testTag("special_key_lockout_countdown")
+                            )
+                            Text(
+                                text = "Tracked on Firebase server time. Attempts restore automatically after 24 hours.",
+                                fontFamily = PlusJakartaSansFamily,
+                                fontSize = 10.5.sp,
+                                color = Color(0xFFFCA5A5).copy(alpha = 0.9f)
+                            )
+                        }
                     }
+                } else {
+                    val isWarning = specialState.remainingAttempts <= 1
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(12.dp))
-                            .background(
-                                if (isApproved) NeonEmeraldContainer
-                                else NeonCyanContainer
-                            )
+                            .background(if (isWarning) Color(0xFF451A03) else Color(0xFF0A1628))
                             .border(
                                 1.dp,
-                                if (isApproved) NeonEmerald else NeonCyan.copy(alpha = 0.7f),
+                                if (isWarning) Color(0xFFF59E0B) else Color(0xFF1E3A8A),
                                 RoundedCornerShape(12.dp)
                             )
                             .padding(horizontal = 12.dp, vertical = 9.dp)
-                            .testTag("pending_payment_status_banner"),
+                            .testTag("special_key_attempts_badge"),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
+                        Icon(
+                            imageVector = Icons.Filled.Shield,
+                            contentDescription = "Remaining Attempts",
+                            tint = if (isWarning) Color(0xFFFBBF24) else Color(0xFF38BDF8),
+                            modifier = Modifier.size(18.dp)
+                        )
                         Text(
-                            text = if (isApproved) {
-                                "✅ পেমেন্ট কনফার্ম ($pendingAmountLabel)! আপনার প্ল্যান অটো আনলক হয়েছে।"
+                            text = if (isWarning) {
+                                "Warning: ${specialState.remainingAttempts}/${specialState.maxAttempts} attempt remaining before 24h lockout."
                             } else {
-                                "⏳ অটো-ভেরিফিকেশন চালু: $pendingAmountLabel পেমেন্ট সম্পন্ন হলেই সাথে সাথে অটো আনলক হবে।"
+                                "Security limit: ${specialState.remainingAttempts}/${specialState.maxAttempts} attempts remaining (network errors never count)."
                             },
-                            fontFamily = NotoSansBengaliFamily,
-                            fontSize = 12.sp,
-                            lineHeight = 17.sp,
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = TextPrimary
+                            color = if (isWarning) Color(0xFFFDE68A) else Color(0xFFBAE6FD)
                         )
                     }
                 }
 
-                // Payment Error / Status Message
-                if (!paymentStatusMessage.isNullOrBlank()) {
-                    Text(
-                        text = paymentStatusMessage.orEmpty(),
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = PillMutedGoldText,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(PillMutedGoldBg)
-                            .border(1.dp, PillMutedGoldBorder, RoundedCornerShape(10.dp))
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
-                    )
-                }
-
-                // Server-driven Offer Notice Card
-                val hasOfferNotice = adminConfig.offerTitle.isNotBlank() ||
-                    adminConfig.offerMessageBn.isNotBlank() ||
-                    adminConfig.offerMessageEn.isNotBlank()
-                if (hasOfferNotice) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .luminousGlassCard(
-                                shape = RoundedCornerShape(16.dp),
-                                borderBrush = Brush.horizontalGradient(listOf(PillMutedGoldBorder, PillIceBlueBorder)),
-                                borderWidth = 1.dp,
-                                glowColor = PillMutedGoldText,
-                                glowElevation = 6.dp,
-                                surfaceColor = PillMutedGoldBg
-                            )
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                            .testTag("server_offer_notice_card"),
-                        verticalArrangement = Arrangement.spacedBy(3.dp)
-                    ) {
-                        if (adminConfig.offerTitle.isNotBlank()) {
-                            Text(
-                                text = adminConfig.offerTitle,
-                                fontFamily = SpaceGroteskFamily,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                color = PillMutedGoldText
-                            )
-                        }
-                        if (adminConfig.offerMessageBn.isNotBlank()) {
-                            Text(
-                                text = adminConfig.offerMessageBn,
-                                fontFamily = NotoSansBengaliFamily,
-                                fontSize = 12.sp,
-                                lineHeight = 17.sp,
-                                color = TextPrimary
-                            )
-                        }
-                        if (adminConfig.offerMessageEn.isNotBlank()) {
-                            Text(
-                                text = adminConfig.offerMessageEn,
-                                fontFamily = PlusJakartaSansFamily,
-                                fontSize = 11.5.sp,
-                                lineHeight = 16.sp,
-                                color = PillIceBlueText
-                            )
-                        }
-                    }
-                }
-
-                // Single Unified Lifetime VIP Card
-                IndependentVipFeaturesCard(
-                    licenseState = licenseState,
-                    appRules = appRules,
-                    durationDays = adminConfig.vipDurationDays,
-                    isHighlighted = true,
-                    showQr = showVipQr,
-                    qrPayload = vipQrPayload,
-                    onToggleQr = {
-                        val nextShow = !showVipQr
-                        showVipQr = nextShow
-                        if (nextShow) {
-                            registerPendingPayment(
-                                TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-                                appRules.offerPriceInr,
-                                vipOfferAmountFormatted,
-                                adminConfig.vipDurationDays
-                            )
-                        }
-                    },
-                    onPayClick = {
-                        launchPlanUpiPayment(
-                            TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-                            appRules.offerPriceInr,
-                            vipOfferAmountFormatted,
-                            adminConfig.vipDurationDays,
-                            null
+                OutlinedTextField(
+                    value = keyInput,
+                    onValueChange = { keyInput = it.uppercase() },
+                    enabled = !isCurrentlyLocked && !isSubmitting,
+                    placeholder = {
+                        Text(
+                            text = if (isCurrentlyLocked) {
+                                "Locked for ${SpecialKeyManager.formatLockoutRemaining(lockoutRemainingMs)}"
+                            } else {
+                                SpecialKeyManager.PLACEHOLDER_ENTER_KEY
+                            },
+                            color = Color(0xFF64748B)
                         )
                     },
-                    onPayWithPackage = { pkg ->
-                        launchPlanUpiPayment(
-                            TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-                            appRules.offerPriceInr,
-                            vipOfferAmountFormatted,
-                            adminConfig.vipDurationDays,
-                            pkg
-                        )
-                    }
+                    singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = Color(0xFF38BDF8),
+                        unfocusedBorderColor = Color(0xFF1E3A8A),
+                        focusedTextColor = Color(0xFFF8FAFC),
+                        unfocusedTextColor = Color(0xFFE2E8F0),
+                        cursorColor = Color(0xFF38BDF8),
+                        focusedContainerColor = Color(0xFF0A1122),
+                        unfocusedContainerColor = Color(0xFF080E1C),
+                        disabledBorderColor = Color(0xFF7F1D1D),
+                        disabledTextColor = Color(0xFF94A3B8),
+                        disabledContainerColor = Color(0xFF1A0A0A)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("input_special_key")
                 )
 
-                // Dismiss back to Forever Free Classic Mode
-                RoyalIndigoActionButton(
-                    onClick = onDismiss,
+                Button(
+                    onClick = {
+                        if (keyInput.isBlank() || isSubmitting || isCurrentlyLocked) return@Button
+                        isSubmitting = true
+                        feedbackTitle = null
+                        feedbackMessage = null
+                        onActivateSpecialKey(keyInput) { result ->
+                            isSubmitting = false
+                            when (result) {
+                                is SpecialKeyActivationResult.Success -> {
+                                    feedbackIsSuccess = true
+                                    feedbackTitle = result.title
+                                    feedbackMessage = result.message
+                                    keyInput = ""
+                                }
+                                is SpecialKeyActivationResult.LockedOut -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Activation Locked (24 Hours)"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.AlreadyClaimedByAnother -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Already Activated"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.Revoked -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Key Revoked"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.Blocked -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Key Blocked"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.InvalidKey -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Invalid Key"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.AuthError -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Verification Unavailable"
+                                    feedbackMessage = result.message
+                                }
+                                is SpecialKeyActivationResult.ServerError -> {
+                                    feedbackIsSuccess = false
+                                    feedbackTitle = "Verification Failed"
+                                    feedbackMessage = result.message
+                                }
+                            }
+                        }
+                    },
+                    enabled = keyInput.isNotBlank() && !isSubmitting && !isCurrentlyLocked,
                     shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color(0xFF0284C7),
+                        contentColor = Color.White,
+                        disabledContainerColor = Color(0xFF1E293B),
+                        disabledContentColor = Color(0xFF64748B)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 50.dp)
+                        .testTag("btn_activate_special_key")
+                ) {
+                    if (isSubmitting) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White,
+                            strokeWidth = 2.dp
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    } else {
+                        Icon(
+                            imageVector = Icons.Filled.Key,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                    }
+                    Text(
+                        text = if (isSubmitting) SpecialKeyManager.LOADING_VERIFYING_KEY else SpecialKeyManager.BTN_ACTIVATE_KEY,
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Activation Feedback Banner
+            AnimatedVisibility(visible = !feedbackMessage.isNullOrBlank()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(
+                            if (feedbackIsSuccess) Color(0xFF052E16) else Color(0xFF450A0A)
+                        )
+                        .border(
+                            1.dp,
+                            if (feedbackIsSuccess) Color(0xFF22C55E) else Color(0xFFF87171),
+                            RoundedCornerShape(14.dp)
+                        )
+                        .padding(12.dp)
+                        .testTag("special_key_feedback_banner"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        imageVector = if (feedbackIsSuccess) Icons.Filled.CheckCircle else Icons.Filled.ErrorOutline,
+                        contentDescription = null,
+                        tint = if (feedbackIsSuccess) Color(0xFF4ADE80) else Color(0xFFFCA5A5),
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Column {
+                        if (!feedbackTitle.isNullOrBlank()) {
+                            Text(
+                                text = feedbackTitle.orEmpty(),
+                                fontFamily = SpaceGroteskFamily,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White
+                            )
+                        }
+                        Text(
+                            text = feedbackMessage.orEmpty(),
+                            fontFamily = PlusJakartaSansFamily,
+                            fontSize = 12.sp,
+                            color = if (feedbackIsSuccess) Color(0xFFBBF7D0) else Color(0xFFFECACA)
+                        )
+                    }
+                }
+            }
+
+            // Admin-Only Special Key Maker Entry
+            if (specialState.isAuthorizedAdmin) {
+                Spacer(modifier = Modifier.height(2.dp))
+                OutlinedButton(
+                    onClick = onOpenAdminKeyMaker,
+                    shape = RoundedCornerShape(14.dp),
+                    border = BorderStroke(1.2.dp, Color(0xFF38BDF8)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF0B1F3A),
+                        contentColor = Color(0xFFE0F2FE)
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = 48.dp)
-                        .testTag("btn_continue_free_standard")
+                        .testTag("btn_open_admin_special_key_maker")
                 ) {
+                    Icon(
+                        imageVector = Icons.Filled.AdminPanelSettings,
+                        contentDescription = SpecialKeyManager.ADMIN_SECTION_TITLE,
+                        tint = Color(0xFF38BDF8),
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = stringResource(R.string.bn_btn_cancel),
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = ActionTextSoftWhite
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-            }
-        }
-    }
-}
-
-@Composable
-private fun IndependentVipFeaturesCard(
-    licenseState: LicenseUiState,
-    appRules: FirebaseAppRules,
-    durationDays: Int,
-    isHighlighted: Boolean,
-    showQr: Boolean,
-    qrPayload: String,
-    onToggleQr: () -> Unit,
-    onPayClick: () -> Unit,
-    onPayWithPackage: (String) -> Unit
-) {
-    val shape = RoundedCornerShape(22.dp)
-    val isUnlocked = licenseState.isPaidOrAdminVip
-    val durationTextBn = when {
-        durationDays <= 0 -> "লাইফটাইম"
-        durationDays == 1 -> "১ দিন"
-        durationDays == 7 -> "৭ দিন"
-        durationDays == 30 -> "৩০ দিন"
-        else -> "${RemoteAdminConfig.toBengaliDigits(durationDays)} দিন"
-    }
-
-    val vipBorderBrush = if (isUnlocked) {
-        FlagshipEmeraldCyanBrush
-    } else {
-        rememberNeonBorderBrush(
-            isVipGold = true,
-            minAlpha = 0.72f,
-            maxAlpha = 1.0f,
-            durationMillis = 1900
-        )
-    }
-
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .luminousGlassCard(
-                shape = shape,
-                borderBrush = vipBorderBrush,
-                borderWidth = 1.7.dp,
-                glowColor = if (isUnlocked) NeonEmerald else RakibNeonThemeTokens.VipGoldBright,
-                glowElevation = if (isHighlighted) 18.dp else 14.dp,
-                surfaceColor = RakibNeonThemeTokens.GlassCardTop
-            )
-            .padding(16.dp)
-            .testTag("unlock_plan_all_vip"),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        // Card 1 Header
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Text(
-                    text = "✨ Zara Keyboard Lifetime VIP",
-                    fontFamily = OrbitronFamily,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    color = PillMutedGoldText
-                )
-                Text(
-                    text = "Themes • RGB • Photos • Touch FX • Special FX • Fonts • AI • Banglish",
-                    fontFamily = NotoSansBengaliFamily,
-                    fontSize = 12.sp,
-                    color = TextSecondary
-                )
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(if (isUnlocked) PillIceBlueBg else PillMutedGoldBg)
-                    .border(
-                        1.dp,
-                        if (isUnlocked) PillIceBlueBorder else PillMutedGoldBorder,
-                        RoundedCornerShape(999.dp)
-                    )
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
-            ) {
-                Text(
-                    text = if (isUnlocked) "✓ ACTIVE" else durationTextBn,
-                    fontFamily = NotoSansBengaliFamily,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (isUnlocked) PillIceBlueText else PillMutedGoldText
-                )
-            }
-        }
-
-        // Dynamic Price Display (Struck-through Rs1999 & Offer Rs199 from FirebaseAppRules)
-        DynamicVipPriceDisplay(rules = appRules)
-
-        // Independent Pay Now + QR Toggle Row
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val isAlreadyVip = licenseState.isLifetimeUnlocked || licenseState.isGlobalOrAdminAllFree
-            VipSatinPrimaryButton(
-                onClick = onPayClick,
-                enabled = !isAlreadyVip,
-                unlockedState = isAlreadyVip,
-                shape = RoundedCornerShape(13.dp),
-                modifier = Modifier
-                    .weight(1f)
-                    .heightIn(min = 50.dp)
-                    .testTag("btn_pay_vip_features")
-            ) {
-                if (isAlreadyVip) {
-                    BlueVerifiedBadge(
-                        size = 17.dp,
-                        contentDescription = "VIP Verified"
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "VIP আনলকড",
-                        fontFamily = NotoSansBengaliFamily,
+                        text = SpecialKeyManager.ADMIN_SECTION_TITLE,
+                        fontFamily = PlusJakartaSansFamily,
                         fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold
                     )
-                } else {
-                    Text(
-                        text = "Pay ${appRules.formattedOfferPrice()} ($durationTextBn)",
-                        fontFamily = NotoSansBengaliFamily,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
                 }
             }
 
-            if (!isAlreadyVip) {
-                RoyalIndigoActionButton(
-                    onClick = onToggleQr,
-                    shape = RoundedCornerShape(13.dp),
-                    horizontalPadding = 12.dp,
-                    verticalPadding = 10.dp,
-                    modifier = Modifier
-                        .heightIn(min = 50.dp)
-                        .testTag("btn_qr_vip_features")
-                ) {
-                    Icon(
-                        imageVector = Icons.Filled.QrCode2,
-                        contentDescription = "VIP QR Code",
-                        tint = PillIceBlueText,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = if (showQr) "Hide" else "QR",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ActionTextSoftWhite
-                    )
-                }
-            }
-        }
-
-        if (!licenseState.isLifetimeUnlocked && !licenseState.isGlobalOrAdminAllFree) {
-            QuickUpiAppsRow(
-                onPhonePeClick = { onPayWithPackage(PKG_PHONEPE) },
-                onGPayClick = { onPayWithPackage(PKG_GPAY) }
-            )
-        }
-
-        if (showQr && !licenseState.isLifetimeUnlocked && !licenseState.isGlobalOrAdminAllFree) {
-            UpiQrCodeCard(
-                upiPayload = qrPayload,
-                offerAmountDisplay = appRules.formattedOfferPrice(),
-                onPhonePeClick = { onPayWithPackage(PKG_PHONEPE) },
-                onGPayClick = { onPayWithPackage(PKG_GPAY) }
-            )
-        }
-    }
-}
-
-@Composable
-private fun QuickUpiAppsRow(
-    onPhonePeClick: () -> Unit,
-    onGPayClick: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        val phonePeInteraction = remember { MutableInteractionSource() }
-        Row(
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-                .vipButtonPress(phonePeInteraction)
-                .clip(RoundedCornerShape(12.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF1F183D), Color(0xFF281E4F))))
-                .border(1.dp, PillVioletBorder, RoundedCornerShape(12.dp))
-                .clickable(interactionSource = phonePeInteraction, indication = null, onClick = onPhonePeClick)
-                .padding(horizontal = 10.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
             Text(
-                text = "1-Tap PhonePe",
-                fontFamily = JetBrainsMonoFamily,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = ActionTextSoftWhite,
-                maxLines = 1
-            )
-        }
-        RoyalIndigoActionButton(
-            onClick = onGPayClick,
-            shape = RoundedCornerShape(12.dp),
-            horizontalPadding = 10.dp,
-            verticalPadding = 8.dp,
-            modifier = Modifier
-                .weight(1f)
-                .heightIn(min = 48.dp)
-        ) {
-            Text(
-                text = "1-Tap GPay",
-                fontFamily = JetBrainsMonoFamily,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = ActionTextSoftWhite,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-private const val PKG_PHONEPE = "com.phonepe.app"
-private const val PKG_GPAY = "com.google.android.apps.nbu.paisa.user"
-
-@Composable
-private fun UpiQrCodeCard(
-    upiPayload: String,
-    offerAmountDisplay: String,
-    onPhonePeClick: () -> Unit,
-    onGPayClick: () -> Unit
-) {
-    val qrBitmap = remember(upiPayload) {
-        generateQrBitmap(payload = upiPayload, sizePx = 420)
-    }
-
-    if (qrBitmap != null) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(16.dp))
-                .background(GlassCardInner)
-                .border(1.dp, ActionLavenderBorder, RoundedCornerShape(16.dp))
-                .padding(12.dp)
-                .testTag("upi_qr_code_card"),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(164.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White)
-                    .padding(6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    bitmap = qrBitmap.asImageBitmap(),
-                    contentDescription = "Verified Merchant QR $offerAmountDisplay",
-                    modifier = Modifier.fillMaxSize()
-                )
-            }
-            Text(
-                text = "Verified Merchant: QUALITY FOODS ✓",
-                fontFamily = JetBrainsMonoFamily,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = PillIceBlueText,
+                text = "One Special Key binds to one Firebase Anonymous UID and installation ID. Clearing app data or reinstalling may change your UID; contact Admin for a replacement key if needed.",
+                fontFamily = PlusJakartaSansFamily,
+                fontSize = 11.sp,
+                lineHeight = 16.sp,
+                color = Color(0xFF64748B),
                 textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("verified_merchant_label")
+                modifier = Modifier.fillMaxWidth()
             )
-            Text(
-                text = "ঠিক $offerAmountDisplay পেমেন্ট করুন",
-                fontFamily = NotoSansBengaliFamily,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.ExtraBold,
-                color = PillMutedGoldText,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.testTag("exact_payable_amount_label")
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                val phonePeInteraction = remember { MutableInteractionSource() }
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                        .vipButtonPress(phonePeInteraction)
-                        .clip(RoundedCornerShape(11.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF1F183D), Color(0xFF281E4F))))
-                        .border(1.dp, PillVioletBorder, RoundedCornerShape(11.dp))
-                        .clickable(interactionSource = phonePeInteraction, indication = null, onClick = onPhonePeClick)
-                        .padding(horizontal = 10.dp, vertical = 8.dp)
-                        .testTag("btn_pay_phonepe"),
-                    horizontalArrangement = Arrangement.Center,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = "PhonePe",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ActionTextSoftWhite
-                    )
-                }
-                RoyalIndigoActionButton(
-                    onClick = onGPayClick,
-                    shape = RoundedCornerShape(11.dp),
-                    horizontalPadding = 10.dp,
-                    verticalPadding = 8.dp,
-                    modifier = Modifier
-                        .weight(1f)
-                        .heightIn(min = 44.dp)
-                        .testTag("btn_pay_gpay")
-                ) {
-                    Text(
-                        text = "GPay",
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = ActionTextSoftWhite
-                    )
-                }
-            }
         }
     }
-}
-
-private fun generateQrBitmap(payload: String, sizePx: Int): Bitmap? {
-    return runCatching {
-        val hints = mapOf(
-            EncodeHintType.MARGIN to 1,
-            EncodeHintType.CHARACTER_SET to "UTF-8"
-        )
-        val bitMatrix = QRCodeWriter().encode(payload, BarcodeFormat.QR_CODE, sizePx, sizePx, hints)
-        val width = bitMatrix.width
-        val height = bitMatrix.height
-        val pixels = IntArray(width * height)
-        for (y in 0 until height) {
-            val offset = y * width
-            for (x in 0 until width) {
-                pixels[offset + x] = if (bitMatrix[x, y]) android.graphics.Color.BLACK else android.graphics.Color.WHITE
-            }
-        }
-        Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888).apply {
-            setPixels(pixels, 0, width, 0, 0, width, height)
-        }
-    }.getOrNull()
 }

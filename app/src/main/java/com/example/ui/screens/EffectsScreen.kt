@@ -7,6 +7,10 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -70,6 +74,7 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -122,10 +127,13 @@ import com.example.ui.components.FullMiniKeyboardPreview
 import com.example.ui.components.MiniKeyboardEffectPreview
 import com.example.ui.components.StudioEffectsCategory
 import com.example.ui.components.ThemeCustomizerModal
+import com.example.ui.components.ThemePreviewDialog
 import com.example.ui.components.ThreeDayFreeTrialBanner
-import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.ZaraFreeBanner
+import com.example.ui.components.backgroundGalleryLuxuryItems
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.components.isWithinInitialThreeDayTrial
+import com.example.ui.components.themeGalleryLuxuryItems
 import com.example.ui.theme.FlagshipCyanIndigoBrush
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipGlassRimGoldSubtle
@@ -187,6 +195,30 @@ private val LegendaryNeonGlassBorder = Brush.linearGradient(
         Color(0xFF1D63FF),
         Color(0xFF7C3AED),
         Color(0xFFF41E9C)
+    )
+)
+
+private val SpecialEffectsCyanBluePurpleBorder = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF00E5FF),
+        Color(0xFF2563EB),
+        Color(0xFF9333EA)
+    )
+)
+
+private val SpecialEffectsCyanBluePurpleFill = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF0B3B5C),
+        Color(0xFF1A2D7A),
+        Color(0xFF4C1D95)
+    )
+)
+
+private val SpecialEffectsCyanBluePurpleSubtleFill = Brush.horizontalGradient(
+    listOf(
+        Color(0xFF091B33),
+        Color(0xFF111C4A),
+        Color(0xFF26124A)
     )
 )
 
@@ -277,6 +309,15 @@ fun EffectsScreen(
     activeTourTarget: FeatureTourTarget? = null,
     featureTourCoordinates: FeatureTourCoordinates? = null,
     onTourTargetTapped: (FeatureTourTarget) -> Unit = {},
+    hasPreviousThemeBackup: Boolean = false,
+    onRestorePreviousTheme: () -> Unit = {},
+    downloadedBackgroundIds: Set<String> = emptySet(),
+    hasVisualFxSnapshot: Boolean = false,
+    onTurnOffThemeAndRestoreFx: () -> Unit = {},
+    onSaveCustomThemeBg: (themeId: Int, bitmap: android.graphics.Bitmap, dimAlpha: Float, showKeyBorders: Boolean) -> Unit = { _, _, _, _ -> },
+    onResetThemeBg: (themeId: Int) -> Unit = {},
+    onDownloadGalleryBackground: (bgId: String) -> Unit = {},
+    onApplyGalleryBackground: (bgId: String, dimAlpha: Float, showKeyBorders: Boolean?) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
@@ -291,8 +332,18 @@ fun EffectsScreen(
     var previewedSpecialEffect by remember { mutableStateOf<TouchTypingEffect?>(null) }
     var specialPreviewTapTrigger by remember { mutableIntStateOf(0) }
     var specialCardPulseStarts by remember { mutableStateOf<Map<String, Float>>(emptyMap()) }
+    var selectedSpecialCatName by rememberSaveable { mutableStateOf("ALL") }
+    val selectedSpecialCategory = remember(selectedSpecialCatName) {
+        com.example.model.SpecialEffectCategory.entries.firstOrNull { it.name == selectedSpecialCatName }
+    }
 
     var selectedStudioThemeCat by rememberSaveable { mutableStateOf("All") }
+    var themeSearchQuery by rememberSaveable { mutableStateOf("") }
+    var selectedBgGalleryCat by rememberSaveable { mutableStateOf("All") }
+    var bgSearchQuery by rememberSaveable { mutableStateOf("") }
+    var previewedKeyboardTheme by remember { mutableStateOf<KeyboardThemeItem?>(null) }
+    var pendingCustomBgThemeId by remember { mutableStateOf<Int?>(null) }
+    var themeBgRefreshTick by remember { mutableIntStateOf(0) }
 
     var selectedComboCatName by rememberSaveable { mutableStateOf(ComboCategory.ALL.name) }
     val selectedComboCategory = remember(selectedComboCatName) {
@@ -304,6 +355,7 @@ fun EffectsScreen(
     var showAdvancedStudio by rememberSaveable { mutableStateOf(false) }
 
     val context = LocalContext.current
+    val bgManager = remember(context) { CustomBackgroundManager.getInstance(context) }
     val isThreeDayTrialVisible = remember(claimRefreshTick, resolvedVip) {
         !resolvedVip && isWithinInitialThreeDayTrial(context)
     }
@@ -313,8 +365,21 @@ fun EffectsScreen(
             StudioEffectsCategory.TOUCH_RESPONSES,
             StudioEffectsCategory.THEMES,
             StudioEffectsCategory.ANIMATIONS,
-            StudioEffectsCategory.PHOTOS
+            StudioEffectsCategory.PHOTOS,
+            StudioEffectsCategory.SPECIAL_EFFECTS
         )
+    }
+    val topNavListState = rememberLazyListState()
+    LaunchedEffect(selectedCategory) {
+        val targetIdx = unifiedEngineCategories.indexOf(selectedCategory)
+        if (targetIdx >= 0) {
+            topNavListState.animateScrollToItem(targetIdx)
+        }
+    }
+    val specialEffects = remember { TouchTypingEffect.specialEffects }
+    val filteredSpecialEffects = remember(specialEffects, selectedSpecialCategory) {
+        if (selectedSpecialCategory == null) specialEffects
+        else com.example.model.SpecialEffectsCatalog.effectsForCategory(selectedSpecialCategory)
     }
 
     // Step-by-step hierarchical Back navigation inside EffectsScreen
@@ -344,13 +409,27 @@ fun EffectsScreen(
     val photoPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { selectedUri: Uri? ->
+        val themeTargetId = pendingCustomBgThemeId
+        pendingCustomBgThemeId = null
         if (selectedUri != null) {
-            backdropEditTarget = BackdropEditTarget.PhotoUri(selectedUri)
+            backdropEditTarget = BackdropEditTarget.PhotoUri(selectedUri, forThemeId = themeTargetId)
+        }
+    }
+
+    // Never auto-show ads; never auto-preload when Special Effects is open (load on user tap only).
+    LaunchedEffect(selectedCategory, selectedTouchCategory, resolvedVip) {
+        if (!resolvedVip && (
+                selectedCategory == StudioEffectsCategory.THEMES ||
+                    (selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES &&
+                        selectedTouchCategory != TouchEffectCategory.SPECIAL_EFFECTS) ||
+                    selectedCategory == StudioEffectsCategory.ANIMATIONS
+                )
+        ) {
+            onPreloadRewardedAd()
         }
     }
 
     LaunchedEffect(Unit) {
-        onPreloadRewardedAd()
         val startNanos = withFrameNanos { it }
         while (isActive) {
             withFrameNanos { now ->
@@ -454,11 +533,10 @@ fun EffectsScreen(
                 }
             }
 
-            item(key = "effects_vip_banner") {
-                VipOfferOrActiveBanner(
-                    isVip = resolvedVip,
-                    rules = appRules,
-                    onUpgradeClick = onApplyVipToKeyboard
+            item(key = "effects_free_banner") {
+                ZaraFreeBanner(
+                    isAdFreeActive = resolvedVip,
+                    onOpenSpecialKey = onApplyVipToKeyboard
                 )
             }
 
@@ -468,26 +546,66 @@ fun EffectsScreen(
                 }
             }
 
-            // 2. Top Category Tabs kept intact near the top (Touch FX | Themes | RGB Design | Photos)
+            // 2. Top Category Tabs (Touch FX | Themes | RGB Design | Photos | Special Effects)
             item(key = "unified_section_bar") {
                 val unifiedLabels = listOf(
                     "Touch FX",
                     "Themes",
                     "RGB Design",
-                    "Photos"
+                    "Photos",
+                    "Special Effects"
                 )
-                Row(
+                LazyRow(
+                    state = topNavListState,
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(end = 4.dp)
                 ) {
-                    unifiedLabels.forEachIndexed { idx, label ->
-                        val isActiveTab = selectedCategory == unifiedEngineCategories[idx]
+                    items(unifiedLabels.size) { idx ->
+                        val label = unifiedLabels[idx]
+                        val tabCategory = unifiedEngineCategories[idx]
+                        val isSpecialTab = tabCategory == StudioEffectsCategory.SPECIAL_EFFECTS
+                        val isActiveTab = selectedCategory == tabCategory
                         val pillShape = RoundedCornerShape(12.dp)
-                        Box(
+                        val tabScale by animateFloatAsState(
+                            targetValue = if (isActiveTab) 1.0f else 0.97f,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "fx_top_tab_scale_$idx"
+                        )
+                        val borderWidth by animateDpAsState(
+                            targetValue = if (isActiveTab) 1.7.dp else 1.dp,
+                            animationSpec = tween(durationMillis = 180),
+                            label = "fx_top_tab_border_$idx"
+                        )
+                        val elevation by animateDpAsState(
+                            targetValue = when {
+                                isActiveTab && isSpecialTab -> 12.dp
+                                isActiveTab -> 10.dp
+                                isSpecialTab -> 6.dp
+                                else -> 4.dp
+                            },
+                            animationSpec = tween(durationMillis = 180),
+                            label = "fx_top_tab_elev_$idx"
+                        )
+                        val textColor by animateColorAsState(
+                            targetValue = when {
+                                isActiveTab -> Color.White
+                                isSpecialTab -> Color(0xFFD8E8FF)
+                                else -> Color(0xFFA7B7DC)
+                            },
+                            animationSpec = tween(durationMillis = 180),
+                            label = "fx_top_tab_text_$idx"
+                        )
+                        val iconTint by animateColorAsState(
+                            targetValue = if (isActiveTab) Color(0xFF67E8F9) else Color(0xFF93C5FD),
+                            animationSpec = tween(durationMillis = 180),
+                            label = "fx_top_tab_icon_$idx"
+                        )
+
+                        Row(
                             modifier = Modifier
-                                .weight(1f)
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 42.dp)
+                                .scale(tabScale)
+                                .heightIn(min = 48.dp)
                                 .then(
                                     if (idx == 1) {
                                         Modifier.onGloballyPositioned { coords ->
@@ -501,26 +619,27 @@ fun EffectsScreen(
                                     }
                                 )
                                 .shadow(
-                                    elevation = if (isActiveTab) 10.dp else 4.dp,
+                                    elevation = elevation,
                                     shape = pillShape,
-                                    ambientColor = Color(0xFF00E5FF).copy(alpha = 0.30f),
-                                    spotColor = Color(0xFFF41E9C).copy(alpha = 0.25f)
+                                    ambientColor = if (isSpecialTab) Color(0xFF00E5FF).copy(alpha = 0.40f) else Color(0xFF00E5FF).copy(alpha = 0.30f),
+                                    spotColor = if (isSpecialTab) Color(0xFF9333EA).copy(alpha = 0.38f) else Color(0xFFF41E9C).copy(alpha = 0.25f)
                                 )
                                 .clip(pillShape)
                                 .background(
-                                    if (isActiveTab) {
-                                        Brush.horizontalGradient(listOf(Color(0xFF182766), Color(0xFF0C1436)))
-                                    } else {
-                                        Brush.horizontalGradient(listOf(Color(0xFF0C122B), Color(0xFF070B1C)))
+                                    when {
+                                        isSpecialTab && isActiveTab -> SpecialEffectsCyanBluePurpleFill
+                                        isSpecialTab -> SpecialEffectsCyanBluePurpleSubtleFill
+                                        isActiveTab -> Brush.horizontalGradient(listOf(Color(0xFF182766), Color(0xFF0C1436)))
+                                        else -> Brush.horizontalGradient(listOf(Color(0xFF0C122B), Color(0xFF070B1C)))
                                     }
                                 )
                                 .border(
                                     BorderStroke(
-                                        width = if (isActiveTab) 1.6.dp else 1.dp,
-                                        brush = if (isActiveTab) {
-                                            LegendaryNeonGlassBorder
-                                        } else {
-                                            Brush.horizontalGradient(listOf(Color(0xFF273870), Color(0xFF182245)))
+                                        width = borderWidth,
+                                        brush = when {
+                                            isSpecialTab -> SpecialEffectsCyanBluePurpleBorder
+                                            isActiveTab -> LegendaryNeonGlassBorder
+                                            else -> Brush.horizontalGradient(listOf(Color(0xFF273870), Color(0xFF182245)))
                                         }
                                     ),
                                     pillShape
@@ -529,21 +648,32 @@ fun EffectsScreen(
                                     if (idx == 1) {
                                         onTourTargetTapped(FeatureTourTarget.EFFECTS_THEMES_TAB)
                                     }
-                                    onSelectCategory(unifiedEngineCategories[idx])
+                                    if (isSpecialTab) {
+                                        selectedTouchCatName = TouchEffectCategory.SPECIAL_EFFECTS.name
+                                    }
+                                    onSelectCategory(tabCategory)
                                 }
-                                .padding(horizontal = 4.dp, vertical = 7.dp)
-                                .testTag("effects_unified_bar_$idx"),
-                            contentAlignment = Alignment.Center
+                                .padding(horizontal = if (isSpecialTab) 14.dp else 13.dp, vertical = 10.dp)
+                                .testTag(if (isSpecialTab) "effects_unified_bar_special_effects" else "effects_unified_bar_$idx"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (isSpecialTab) {
+                                Icon(
+                                    imageVector = Icons.Filled.AutoAwesome,
+                                    contentDescription = null,
+                                    tint = iconTint,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
                             Text(
                                 text = label,
                                 fontFamily = SpaceGroteskFamily,
-                                fontSize = 11.sp,
-                                fontWeight = if (isActiveTab) FontWeight.ExtraBold else FontWeight.SemiBold,
-                                color = if (isActiveTab) Color.White else Color(0xFFA7B7DC),
+                                fontSize = 12.sp,
+                                fontWeight = if (isActiveTab || isSpecialTab) FontWeight.ExtraBold else FontWeight.SemiBold,
+                                color = textColor,
                                 maxLines = 1,
-                                softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = false
                             )
                         }
                     }
@@ -556,9 +686,12 @@ fun EffectsScreen(
                     modifier = Modifier.fillMaxWidth(),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                val isShowingSpecialEffects = selectedCategory == StudioEffectsCategory.SPECIAL_EFFECTS ||
+                    (selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES && selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS)
                 val activePreviewTouchFx = when {
-                    selectedCategory != StudioEffectsCategory.TOUCH_RESPONSES -> TouchTypingEffect.NONE
-                    selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS && previewedSpecialEffect != null ->
+                    selectedCategory != StudioEffectsCategory.TOUCH_RESPONSES &&
+                        selectedCategory != StudioEffectsCategory.SPECIAL_EFFECTS -> TouchTypingEffect.NONE
+                    isShowingSpecialEffects && previewedSpecialEffect != null ->
                         previewedSpecialEffect!!
                     else -> settings.touchEffect
                 }
@@ -597,8 +730,7 @@ fun EffectsScreen(
                             else -> "Default Black"
                         }
                         val engineLabel = when {
-                            selectedCategory == StudioEffectsCategory.TOUCH_RESPONSES &&
-                                selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS &&
+                            isShowingSpecialEffects &&
                                 previewedSpecialEffect != null &&
                                 previewedSpecialEffect != settings.touchEffect ->
                                 "Previewing: ${previewedSpecialEffect!!.shortLabel}"
@@ -754,7 +886,12 @@ fun EffectsScreen(
                         onGetItemClaimState = onGetItemClaimState,
                         timeProvider = { timeSec },
                         selectedCategory = selectedTouchCategory,
-                        filteredEffects = filteredTouchEffects,
+                        filteredEffects = if (selectedTouchCategory == TouchEffectCategory.SPECIAL_EFFECTS) filteredSpecialEffects else filteredTouchEffects,
+                        specialTotalCount = specialEffects.size,
+                        selectedSpecialCategory = selectedSpecialCategory,
+                        onSelectSpecialCategory = { cat -> selectedSpecialCatName = cat?.name ?: "ALL" },
+                        hasPreviousThemeBackup = hasPreviousThemeBackup,
+                        onRestorePreviousTheme = onRestorePreviousTheme,
                         specialCardPulseStarts = specialCardPulseStarts,
                         onSelectCategory = { cat ->
                             selectedTouchCatName = cat.name
@@ -772,12 +909,24 @@ fun EffectsScreen(
                             specialCardPulseStarts = specialCardPulseStarts + (fx.id to timeSec)
                         },
                         onApplySpecialEffect = { fx ->
-                            // Free Special Effects: Apply directly to real keyboard with ZERO advertisements
-                            previewedSpecialEffect = null
-                            onSelectTouchEffect(fx)
+                            val key = MonetizationKeys.touchEffectKey(fx)
+                            val claimState = onGetItemClaimState(
+                                key,
+                                SectionCategory.SPECIAL_EFFECT,
+                                settings.touchEffect == fx
+                            )
+                            if (resolvedVip || claimState.isUnlocked) {
+                                previewedSpecialEffect = null
+                                onSelectTouchEffect(fx)
+                            } else {
+                                onClaimAndApply(key, SectionCategory.SPECIAL_EFFECT) {
+                                    previewedSpecialEffect = null
+                                    onSelectTouchEffect(fx)
+                                }
+                            }
                         },
                         onQuickApplyTouchEffect = { fx ->
-                            if (fx == TouchTypingEffect.NONE || fx.isSpecialEffect) {
+                            if (fx == TouchTypingEffect.NONE) {
                                 onSelectTouchEffect(fx)
                             } else {
                                 val cat = MonetizationKeys.touchEffectCategory(fx)
@@ -796,7 +945,8 @@ fun EffectsScreen(
                             } else {
                                 MonetizationKeys.touchEffectCategory(fx)
                             }
-                            val unlocked = fx == TouchTypingEffect.NONE || fx.isSpecialEffect || resolvedVip ||
+                            val unlocked = fx == TouchTypingEffect.NONE ||
+                                resolvedVip ||
                                 onGetItemClaimState(MonetizationKeys.touchEffectKey(fx), cat, settings.touchEffect == fx).isUnlocked
                             customizerTarget = CustomizerTarget(
                                 title = fx.displayName,
@@ -814,57 +964,86 @@ fun EffectsScreen(
                     )
                 }
 
-                StudioEffectsCategory.THEMES -> {
-                    themesLuxuryItems(
-                        settings = settings,
-                        customPhotoTheme = customPhotoTheme,
-                        resolvedVip = resolvedVip,
+                StudioEffectsCategory.SPECIAL_EFFECTS -> {
+                    specialEffectsLuxuryItems(
+                        effects = filteredSpecialEffects,
+                        totalCount = specialEffects.size,
+                        selectedSpecialCategory = selectedSpecialCategory,
+                        onSelectSpecialCategory = { cat -> selectedSpecialCatName = cat?.name ?: "ALL" },
+                        isVipUnlocked = resolvedVip,
                         claimRefreshTick = claimRefreshTick,
                         onGetItemClaimState = onGetItemClaimState,
-                        downloadedThemeIds = downloadedThemeIds,
-                        downloadingThemeIds = downloadingThemeIds,
+                        hasPreviousThemeBackup = hasPreviousThemeBackup,
+                        onRestorePreviousTheme = onRestorePreviousTheme,
+                        settings = settings,
                         timeProvider = { timeSec },
-                        selectedStudioThemeCat = selectedStudioThemeCat,
-                        onSelectStudioThemeCat = { selectedStudioThemeCat = it },
-                        onQuickApplyKeyboardTheme = { kbTheme ->
+                        specialCardPulseStarts = specialCardPulseStarts,
+                        onPreviewSpecialEffect = { fx ->
+                            previewedSpecialEffect = fx
+                            specialPreviewTapTrigger += 1
+                            specialCardPulseStarts = specialCardPulseStarts + (fx.id to timeSec)
+                        },
+                        onApplySpecialEffect = { fx ->
+                            val key = MonetizationKeys.touchEffectKey(fx)
+                            val claimState = onGetItemClaimState(
+                                key,
+                                SectionCategory.SPECIAL_EFFECT,
+                                settings.touchEffect == fx
+                            )
+                            if (resolvedVip || claimState.isUnlocked) {
+                                previewedSpecialEffect = null
+                                onSelectTouchEffect(fx)
+                            } else {
+                                onClaimAndApply(key, SectionCategory.SPECIAL_EFFECT) {
+                                    previewedSpecialEffect = null
+                                    onSelectTouchEffect(fx)
+                                }
+                            }
+                        }
+                    )
+                }
+
+                StudioEffectsCategory.THEMES -> {
+                    themeGalleryLuxuryItems(
+                        customPhotoTheme = customPhotoTheme,
+                        showKeyBorders = settings.showKeyBorders,
+                        selectedCategory = selectedStudioThemeCat,
+                        searchQuery = themeSearchQuery,
+                        hasVisualFxSnapshot = hasVisualFxSnapshot,
+                        isVip = resolvedVip,
+                        claimRefreshTick = claimRefreshTick,
+                        onGetItemClaimState = onGetItemClaimState,
+                        onSelectCategory = { selectedStudioThemeCat = it },
+                        onSearchQueryChange = { themeSearchQuery = it },
+                        onPreviewTheme = { previewedKeyboardTheme = it },
+                        onApplyTheme = { kbTheme ->
                             val key = MonetizationKeys.studioThemeKey(kbTheme.id)
-                            val claimState = onGetItemClaimState(key, SectionCategory.THEME, false)
-                            if (claimState.isUnlocked || resolvedVip) {
+                            val isSel = customPhotoTheme.keyboardThemeId == kbTheme.id
+                            val claimState = onGetItemClaimState(key, SectionCategory.THEME, isSel)
+                            if (resolvedVip || claimState.isUnlocked) {
                                 onApplyKeyboardTheme(kbTheme)
                             } else {
-                                onClaimAndApply(key, SectionCategory.THEME) { onApplyKeyboardTheme(kbTheme) }
+                                onClaimAndApply(key, SectionCategory.THEME) {
+                                    onApplyKeyboardTheme(kbTheme)
+                                }
                             }
                         },
-                        selectedCategory = selectedComboCategory,
-                        filteredCombos = filteredCombos,
-                        onSelectCategory = { selectedComboCatName = it.name },
-                        onOpenComboCustomizer = { combo ->
-                            val key = MonetizationKeys.comboThemeKey(combo.id)
-                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
-                            val unlocked = resolvedVip || onGetItemClaimState(key, cat, false).isUnlocked
-                            customizerTarget = CustomizerTarget(
-                                title = combo.title,
-                                subtitle = combo.subtitle,
-                                badge = combo.badge,
-                                bannerPresetId = combo.bannerPresetId,
-                                combo = combo,
-                                effect = combo.effect,
-                                touchEffect = TouchTypingEffect.NONE,
-                                palette = combo.palette,
-                                previewColors = combo.previewColors,
-                                remoteImageUrl = combo.remoteImageUrl,
-                                isLocked = !unlocked
+                        onTurnOffTheme = {
+                            onTurnOffThemeAndRestoreFx()
+                        },
+                        onPickCustomBgForTheme = { kbTheme ->
+                            pendingCustomBgThemeId = kbTheme.id
+                            photoPickerLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
-                        onQuickApplyCombo = { combo ->
-                            val key = MonetizationKeys.comboThemeKey(combo.id)
-                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
-                            val claimState = onGetItemClaimState(key, cat, false)
-                            if (claimState.isUnlocked || resolvedVip) {
-                                onApplyComboTheme(combo)
-                            } else {
-                                onClaimAndApply(key, cat) { onApplyComboTheme(combo) }
-                            }
+                        onResetThemeBg = { kbTheme ->
+                            onResetThemeBg(kbTheme.id)
+                            themeBgRefreshTick++
+                        },
+                        hasCustomBgForTheme = { themeId ->
+                            val _tick = themeBgRefreshTick
+                            bgManager.hasThemeCustomBackground(themeId)
                         }
                     )
                 }
@@ -905,30 +1084,29 @@ fun EffectsScreen(
                 }
 
                 StudioEffectsCategory.PHOTOS -> {
-                    photosLuxuryItems(
-                        settings = settings,
+                    backgroundGalleryLuxuryItems(
                         customPhotoTheme = customPhotoTheme,
-                        resolvedVip = resolvedVip,
-                        claimRefreshTick = claimRefreshTick,
-                        onGetItemClaimState = onGetItemClaimState,
+                        selectedCategory = selectedBgGalleryCat,
+                        searchQuery = bgSearchQuery,
+                        downloadedBackgroundIds = downloadedBackgroundIds,
+                        onSelectCategory = { selectedBgGalleryCat = it },
+                        onSearchQueryChange = { bgSearchQuery = it },
                         onSelectDefaultBlack = onApplyDefaultBlackPreservingTouch,
                         onPickPhotoClick = {
+                            pendingCustomBgThemeId = null
                             photoPickerLauncher.launch(
                                 PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                             )
                         },
                         onRemoveCustomPhoto = onRemoveCustomPhoto,
-                        onSelectHdPhoto = { preset ->
-                            val key = MonetizationKeys.bannerPresetKey(preset.id)
-                            val cat = MonetizationKeys.bannerPresetCategory(preset.id)
-                            val claimState = onGetItemClaimState(key, cat, customPhotoTheme.presetId == preset.id)
-                            if (claimState.isUnlocked || resolvedVip) {
-                                backdropEditTarget = BackdropEditTarget.BannerPreset(preset)
-                            } else {
-                                onClaimAndApply(key, cat) {
-                                    backdropEditTarget = BackdropEditTarget.BannerPreset(preset)
-                                }
-                            }
+                        onDownloadBackground = { bgItem ->
+                            onDownloadGalleryBackground(bgItem.id)
+                        },
+                        onSelectBackground = { bgItem ->
+                            backdropEditTarget = BackdropEditTarget.GalleryBackground(
+                                item = bgItem,
+                                forThemeId = KeyboardThemesCatalog.findById(customPhotoTheme.keyboardThemeId)?.id
+                            )
                         }
                     )
                 }
@@ -1242,6 +1420,46 @@ fun EffectsScreen(
         )
     }
 
+    previewedKeyboardTheme?.let { theme ->
+        val _tick = themeBgRefreshTick
+        val _claimTick = claimRefreshTick
+        val themeKey = MonetizationKeys.studioThemeKey(theme.id)
+        val isSel = customPhotoTheme.keyboardThemeId == theme.id
+        val claimState = remember(theme.id, isSel, resolvedVip, _claimTick) {
+            onGetItemClaimState(themeKey, SectionCategory.THEME, isSel)
+        }
+        ThemePreviewDialog(
+            theme = theme,
+            isSelected = isSel && (resolvedVip || claimState.isUnlocked),
+            hasCustomBg = bgManager.hasThemeCustomBackground(theme.id),
+            showKeyBorders = settings.showKeyBorders,
+            claimState = claimState,
+            isVip = resolvedVip,
+            onDismiss = { previewedKeyboardTheme = null },
+            onApply = {
+                previewedKeyboardTheme = null
+                if (resolvedVip || claimState.isUnlocked) {
+                    onApplyKeyboardTheme(theme)
+                } else {
+                    onClaimAndApply(themeKey, SectionCategory.THEME) {
+                        onApplyKeyboardTheme(theme)
+                    }
+                }
+            },
+            onPickCustomBg = {
+                pendingCustomBgThemeId = theme.id
+                previewedKeyboardTheme = null
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onResetDefaultBg = {
+                onResetThemeBg(theme.id)
+                themeBgRefreshTick++
+            }
+        )
+    }
+
     backdropEditTarget?.let { editTarget ->
         BackdropBrightnessEditorDialog(
             target = editTarget,
@@ -1251,7 +1469,7 @@ fun EffectsScreen(
             onDismiss = { backdropEditTarget = null },
             onApplyCroppedPhoto = { bmp, dimAlpha, showBorders ->
                 coroutineScope.launch {
-                    CustomBackgroundManager.getInstance(context).saveCroppedPhotoBitmap(bmp, dimAlpha)
+                    bgManager.saveCroppedPhotoBitmap(bmp, dimAlpha)
                     onShowKeyBordersChange(showBorders)
                     if (settings.effect != RgbEffect.NORMAL_DEFAULT) {
                         onSelectEffect(RgbEffect.NORMAL_DEFAULT)
@@ -1260,20 +1478,29 @@ fun EffectsScreen(
                 }
             },
             onApplyBannerPreset = { presetId, dimAlpha, showBorders ->
-                CustomBackgroundManager.getInstance(context).selectPresetWithDim(presetId, dimAlpha)
+                bgManager.selectPresetWithDim(presetId, dimAlpha)
                 onShowKeyBordersChange(showBorders)
                 onApplyBannerPhotoPreservingTouch(presetId)
                 backdropEditTarget = null
             },
             onApplyRemoteBanner = { imageSource, dimAlpha, showBorders ->
                 coroutineScope.launch {
-                    CustomBackgroundManager.getInstance(context).saveRemoteBannerImage(imageSource, dimAlpha)
+                    bgManager.saveRemoteBannerImage(imageSource, dimAlpha)
                     onShowKeyBordersChange(showBorders)
                     if (settings.effect != RgbEffect.NORMAL_DEFAULT) {
                         onSelectEffect(RgbEffect.NORMAL_DEFAULT)
                     }
                     backdropEditTarget = null
                 }
+            },
+            onApplyGalleryBackground = { bgId, dimAlpha, showBorders ->
+                onApplyGalleryBackground(bgId, dimAlpha, showBorders)
+                backdropEditTarget = null
+            },
+            onApplyThemeCustomPhoto = { themeId, bmp, dimAlpha, showBorders ->
+                onSaveCustomThemeBg(themeId, bmp, dimAlpha, showBorders)
+                themeBgRefreshTick++
+                backdropEditTarget = null
             }
         )
     }
@@ -1816,6 +2043,11 @@ private fun LazyListScope.touchResponsesLuxuryItems(
     timeProvider: () -> Float,
     selectedCategory: TouchEffectCategory,
     filteredEffects: List<TouchTypingEffect>,
+    specialTotalCount: Int,
+    selectedSpecialCategory: com.example.model.SpecialEffectCategory?,
+    onSelectSpecialCategory: (com.example.model.SpecialEffectCategory?) -> Unit,
+    hasPreviousThemeBackup: Boolean,
+    onRestorePreviousTheme: () -> Unit,
     specialCardPulseStarts: Map<String, Float>,
     onSelectCategory: (TouchEffectCategory) -> Unit,
     onTurnOffTouch: () -> Unit,
@@ -1896,31 +2128,22 @@ private fun LazyListScope.touchResponsesLuxuryItems(
     }
 
     if (selectedCategory == TouchEffectCategory.SPECIAL_EFFECTS) {
-        item(key = "special_effects_header") {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                SectionTitle(title = "Special Effects (${filteredEffects.size} Free)")
-                Text(
-                    text = "Preview on the sample key or Apply directly to your keyboard — no ads or unlocks required.",
-                    fontFamily = PlusJakartaSansFamily,
-                    fontSize = 11.5.sp,
-                    color = TextSecondary
-                )
-            }
-        }
-        items(
-            items = filteredEffects,
-            key = { fx -> "special_fx_${fx.id}" }
-        ) { fx ->
-            SpecialTouchEffectCard(
-                effect = fx,
-                isApplied = settings.touchEffect == fx,
-                timeProvider = timeProvider,
-                previewPulseStartSec = specialCardPulseStarts[fx.id],
-                onPreview = { onPreviewSpecialEffect(fx) },
-                onApply = { onApplySpecialEffect(fx) },
-                modifier = Modifier.testTag("special_effect_card_${fx.id}")
-            )
-        }
+        specialEffectsLuxuryItems(
+            effects = filteredEffects,
+            totalCount = specialTotalCount,
+            selectedSpecialCategory = selectedSpecialCategory,
+            onSelectSpecialCategory = onSelectSpecialCategory,
+            isVipUnlocked = resolvedVip,
+            claimRefreshTick = claimRefreshTick,
+            onGetItemClaimState = onGetItemClaimState,
+            hasPreviousThemeBackup = hasPreviousThemeBackup,
+            onRestorePreviousTheme = onRestorePreviousTheme,
+            settings = settings,
+            timeProvider = timeProvider,
+            specialCardPulseStarts = specialCardPulseStarts,
+            onPreviewSpecialEffect = onPreviewSpecialEffect,
+            onApplySpecialEffect = onApplySpecialEffect
+        )
         return
     }
 
@@ -2395,3 +2618,166 @@ internal fun ToggleSettingRow(
         )
     }
 }
+
+private fun LazyListScope.specialEffectsLuxuryItems(
+    effects: List<TouchTypingEffect>,
+    totalCount: Int,
+    selectedSpecialCategory: com.example.model.SpecialEffectCategory?,
+    onSelectSpecialCategory: (com.example.model.SpecialEffectCategory?) -> Unit,
+    isVipUnlocked: Boolean,
+    claimRefreshTick: Int,
+    onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState,
+    hasPreviousThemeBackup: Boolean,
+    onRestorePreviousTheme: () -> Unit,
+    settings: KeyboardSettings,
+    timeProvider: () -> Float,
+    specialCardPulseStarts: Map<String, Float>,
+    onPreviewSpecialEffect: (TouchTypingEffect) -> Unit,
+    onApplySpecialEffect: (TouchTypingEffect) -> Unit
+) {
+    item(key = "special_effects_header") {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    SectionTitle(title = "Special Effects ($totalCount)")
+                    Text(
+                        text = if (isVipUnlocked) {
+                            "VIP Active — tap any effect to apply with its matching background."
+                        } else {
+                            "Watch 2 rewarded ads to unlock each effect for 15 days. Preview is always free."
+                        },
+                        fontFamily = PlusJakartaSansFamily,
+                        fontSize = 11.5.sp,
+                        color = TextSecondary
+                    )
+                }
+            }
+            if (hasPreviousThemeBackup) {
+                OutlinedButton(
+                    onClick = onRestorePreviousTheme,
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.2.dp, NeonCyan.copy(alpha = 0.72f)),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        containerColor = Color(0xFF0C1536),
+                        contentColor = NeonCyan
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .testTag("btn_restore_previous_theme")
+                ) {
+                    Text(
+                        text = "Restore Previous Theme",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
+
+    item(key = "special_effects_category_chips") {
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 2.dp)
+        ) {
+            item(key = "se_cat_all") {
+                val active = selectedSpecialCategory == null
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (active) listOf(Color(0xFF00B4D8), Color(0xFF7B2FFF))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
+                        .border(
+                            width = if (active) 1.5.dp else 1.dp,
+                            color = if (active) NeonCyan else FlagshipGlassRimSubtle.let { Color(0xFF334155) },
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable { onSelectSpecialCategory(null) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("special_cat_chip_all"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "All ($totalCount)",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color.White else Color(0xFFA7B7DC)
+                    )
+                }
+            }
+            items(
+                items = com.example.model.SpecialEffectCategory.entries,
+                key = { cat -> "se_cat_${cat.id}" }
+            ) { cat ->
+                val active = selectedSpecialCategory == cat
+                val accent = Color(cat.accentHex)
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                if (active) listOf(accent.copy(alpha = 0.42f), Color(0xFF1E1B4B))
+                                else listOf(Color(0xFF0F183E), Color(0xFF06091A))
+                            )
+                        )
+                        .border(
+                            width = if (active) 1.5.dp else 1.dp,
+                            color = if (active) accent else Color(0xFF334155),
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                        .clickable { onSelectSpecialCategory(cat) }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                        .testTag("special_cat_chip_${cat.id}"),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${cat.displayName} (10)",
+                        fontFamily = SpaceGroteskFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = if (active) Color.White else Color(0xFFA7B7DC)
+                    )
+                }
+            }
+        }
+    }
+
+    items(
+        items = effects,
+        key = { fx -> "special_fx_${fx.id}" }
+    ) { fx ->
+        val isApplied = settings.touchEffect == fx
+        val claimState = remember(claimRefreshTick, isApplied, isVipUnlocked, fx) {
+            onGetItemClaimState(
+                MonetizationKeys.touchEffectKey(fx),
+                SectionCategory.SPECIAL_EFFECT,
+                isApplied
+            )
+        }
+        SpecialTouchEffectCard(
+            effect = fx,
+            isApplied = isApplied,
+            isVipUnlocked = isVipUnlocked,
+            claimState = claimState,
+            timeProvider = timeProvider,
+            previewPulseStartSec = specialCardPulseStarts[fx.id],
+            onPreview = { onPreviewSpecialEffect(fx) },
+            onApply = { onApplySpecialEffect(fx) },
+            modifier = Modifier.testTag("special_effect_card_${fx.id}")
+        )
+    }
+}
+

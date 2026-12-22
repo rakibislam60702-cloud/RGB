@@ -115,6 +115,8 @@ object LanguageDetector {
         var sawEnglish = false
         var sawRomanBengali = false
 
+        val allowRomanBengali = active == "bn"
+
         for (tok in tokens) {
             when {
                 containsBengali(tok) -> sawBengali = true
@@ -129,7 +131,7 @@ object LanguageDetector {
                 isLatinToken(tok) -> {
                     val lower = tok.lowercase()
                     when {
-                        isStrongRomanBengaliToken(lower, previousIsBengali = sawBengali || sawRomanBengali) -> {
+                        allowRomanBengali && isStrongRomanBengaliToken(lower, previousIsBengali = sawBengali || sawRomanBengali) -> {
                             sawRomanBengali = true
                         }
                         isKnownEnglishWord(lower) -> {
@@ -184,8 +186,10 @@ object LanguageDetector {
         // Known Roman-Bengali words that shouldn't be treated as English unless clearly English
         if (lowerToken in setOf("ami", "amar", "tumi", "tomar", "tomake", "kemon", "kmn", "valo", "bhalo",
                 "achi", "acho", "achen", "korchi", "korcho", "bhalobashi", "valobashi", "bhalobasha",
-                "valobasha", "nam", "rakib", "dhonnobad", "kothay", "ekhon", "accha", "khub", "onek",
-                "jacchi", "aschi", "bolchi", "parbo", "khabar", "ghum", "bondhu", "bhai", "vai", "bari")
+                "valobasha", "nam", "rakib", "rakibul", "rakesh", "rakhi", "rahul", "rahim", "rahman",
+                "rahat", "assalamu", "alaikum", "walaikum", "alhamdulillah", "inshallah", "mashallah",
+                "bismillah", "dhonnobad", "kothay", "ekhon", "accha", "khub", "onek", "jacchi",
+                "aschi", "bolchi", "parbo", "khabar", "ghum", "bondhu", "bhai", "vai", "bari")
         ) {
             return true
         }
@@ -219,9 +223,10 @@ object LanguageDetector {
             }
             val lower = token.lowercase()
             if (isLatinToken(lower)) {
+                val allowRomanBengali = activeLanguageId == "bn"
                 val prevLower = previousToken.lowercase()
                 val prevIsBn = containsBengali(previousToken) ||
-                    isStrongRomanBengaliToken(prevLower, hasBengaliSentenceContext)
+                    (allowRomanBengali && isStrongRomanBengaliToken(prevLower, hasBengaliSentenceContext))
 
                 // Explicit Hindi mode with Roman-Hindi cue
                 if (activeLanguageId == "hi" &&
@@ -240,8 +245,8 @@ object LanguageDetector {
                     return DetectedLanguage.ENGLISH
                 }
 
-                // Strong Roman-Bengali match
-                if (isStrongRomanBengaliToken(lower, previousIsBengali = prevIsBn || hasBengaliSentenceContext)) {
+                // Strong Roman-Bengali match (only in Bengali mode so English mode stays strictly Latin/English)
+                if (allowRomanBengali && isStrongRomanBengaliToken(lower, previousIsBengali = prevIsBn || hasBengaliSentenceContext)) {
                     return DetectedLanguage.ROMAN_BENGALI
                 }
 
@@ -256,8 +261,9 @@ object LanguageDetector {
                     }
                 }
 
-                // In English/mixed mode: check if prefix uniquely begins a Roman-Bengali word after BN context
-                if ((prevIsBn || hasBengaliSentenceContext) &&
+                // In Bengali mode: check if prefix uniquely begins a Roman-Bengali word after BN context
+                if (allowRomanBengali &&
+                    (prevIsBn || hasBengaliSentenceContext) &&
                     lower.length >= 2 &&
                     hasRomanBengaliPrefix(lower) &&
                     !isKnownEnglishWord(lower)
@@ -284,7 +290,7 @@ object LanguageDetector {
             if (activeLanguageId == "hi" && prevLower in MultilingualDictionaries.romanHindiToDevanagari) {
                 return DetectedLanguage.HINDI
             }
-            if (isStrongRomanBengaliToken(prevLower, hasBengaliSentenceContext)) {
+            if (activeLanguageId == "bn" && isStrongRomanBengaliToken(prevLower, hasBengaliSentenceContext)) {
                 return DetectedLanguage.ROMAN_BENGALI
             }
             if (isKnownEnglishWord(prevLower)) {
@@ -297,7 +303,7 @@ object LanguageDetector {
             activeLanguageId == "hi" -> DetectedLanguage.HINDI
             activeLanguageId == "ar" -> DetectedLanguage.ARABIC
             activeLanguageId == "ur" -> DetectedLanguage.URDU
-            hasBengaliSentenceContext -> DetectedLanguage.ROMAN_BENGALI
+            activeLanguageId == "bn" && hasBengaliSentenceContext -> DetectedLanguage.ROMAN_BENGALI
             hasHindiSentenceContext -> DetectedLanguage.HINDI
             else -> defaultLanguageForId(activeLanguageId)
         }

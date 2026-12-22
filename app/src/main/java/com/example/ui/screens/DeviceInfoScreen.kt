@@ -74,8 +74,7 @@ import com.example.data.RewardAdUiState
 import com.example.data.UserCloudProfile
 import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.BlueVerifiedBadge
-import com.example.ui.components.DynamicVipPriceDisplay
-import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.ZaraFreeBanner
 import com.example.ui.theme.ActionTextSoftWhite
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipEmeraldCyanBrush
@@ -109,7 +108,6 @@ import com.example.ui.theme.FlagshipHeroTitleBrush
 import com.example.ui.theme.SpaceGroteskFamily
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VipSatinPrimaryButton
 import com.example.ui.theme.luminousGlassCard
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -280,10 +278,9 @@ fun DeviceInfoScreen(
                 )
             }
 
-            VipOfferOrActiveBanner(
-                isVip = vipActiveOrVerified,
-                rules = appRules,
-                onUpgradeClick = onOpenUnlockScreen
+            ZaraFreeBanner(
+                isAdFreeActive = vipActiveOrVerified,
+                onOpenSpecialKey = onOpenUnlockScreen
             )
 
             // 1. Hardware Device ID Card
@@ -432,17 +429,17 @@ fun DeviceInfoScreen(
                 )
 
                 if (!vipActiveOrVerified && !licenseState.isAllUnlocked) {
-                    DynamicVipPriceDisplay(rules = appRules)
-                    VipSatinPrimaryButton(
+                    RoyalIndigoActionButton(
                         onClick = onOpenUnlockScreen,
+                        emphasized = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .heightIn(min = 48.dp)
-                            .testTag("device_info_btn_unlock_vip")
+                            .testTag("device_info_btn_special_key")
                     ) {
                         Text(
-                            text = "👑 Unlock Lifetime VIP (${appRules.formattedOfferPrice()})",
+                            text = "Special Key Access",
                             fontFamily = PlusJakartaSansFamily,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.ExtraBold
@@ -561,7 +558,7 @@ fun DeviceInfoScreen(
                     } else {
                         DeviceInfoKeyValueRow(
                             label = "Cloud Account",
-                            value = "Optional (${remoteControlConfig.lifetimePriceText()})"
+                            value = "Optional (Free • Ad-Supported)"
                         )
                         DeviceInfoKeyValueRow(
                             label = "Session Rewarded Ads",

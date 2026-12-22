@@ -302,6 +302,7 @@ class OriginLauncherToolbarAnimator(
 ) {
     private val density = context.resources.displayMetrics.density
     private val capsuleDrawable = LauncherGlassCapsuleDrawable(density)
+    private val gridLoadingDrawable = GridLauncherLoadingDrawable()
     private val clipRect = Rect()
     private val linearInterpolator = LinearInterpolator()
 
@@ -326,8 +327,12 @@ class OriginLauncherToolbarAnimator(
 
     private var currentProgress: Float = 0f
     private var animator: ValueAnimator? = null
+    private var gridLoadingAnimator: ValueAnimator? = null
     private var pendingPreDrawListener: ViewTreeObserver.OnPreDrawListener? = null
     private var lastLauncherGlowApplied: Float = -1f
+
+    val isGridLoadingRunning: Boolean
+        get() = gridLoadingAnimator?.isRunning == true
 
     init {
         topBar?.setBackgroundColor(Color.TRANSPARENT)
@@ -336,6 +341,9 @@ class OriginLauncherToolbarAnimator(
         topBarScroll?.background = capsuleDrawable
         topBarScroll?.clipToOutline = true
         btnLauncher?.background = launcherBgDrawable
+        btnLauncher?.clearColorFilter()
+        btnLauncher?.setImageDrawable(gridLoadingDrawable)
+        gridLoadingDrawable.resetToStatic()
         applyLauncherVisuals(glowProgress = 0f, scale = 1f)
     }
 
@@ -359,6 +367,7 @@ class OriginLauncherToolbarAnimator(
             phase = if (open) LauncherAnimPhase.OPEN else LauncherAnimPhase.CLOSED
             currentProgress = if (open) 1f else 0f
             applyLauncherVisuals(if (open) 1f else 0f, 1f)
+            if (open) startGridLoadingAnimation() else stopGridLoadingAnimation()
             return
         }
 
@@ -370,7 +379,9 @@ class OriginLauncherToolbarAnimator(
                 scroll.scrollTo(0, 0)
                 applyFrame(1f)
                 scroll.clipBounds = null
+                startGridLoadingAnimation()
             } else {
+                stopGridLoadingAnimation()
                 applyFrame(0f)
                 finishClosedVisuals()
             }
@@ -380,6 +391,7 @@ class OriginLauncherToolbarAnimator(
         if (open) {
             phase = LauncherAnimPhase.OPENING
             scroll.visibility = View.VISIBLE
+            startGridLoadingAnimation()
             if (currentProgress <= 0.005f) {
                 scroll.scrollTo(0, 0)
             }
@@ -411,6 +423,8 @@ class OriginLauncherToolbarAnimator(
                 startProgressAnimator(target = 1f, durationMs = OPEN_DURATION_MS)
             }
         } else {
+            // Stop the 3x3 grid loading loop immediately on collapse and restore static icon
+            stopGridLoadingAnimation()
             phase = LauncherAnimPhase.CLOSING
             if (scroll.visibility != View.VISIBLE || currentProgress <= 0.005f) {
                 currentProgress = 0f
@@ -529,6 +543,7 @@ class OriginLauncherToolbarAnimator(
     }
 
     private fun finishClosedVisuals() {
+        stopGridLoadingAnimation()
         val scroll = topBarScroll
         val row = topBar
         scroll?.clipBounds = null
@@ -559,8 +574,8 @@ class OriginLauncherToolbarAnimator(
         if (kotlin.math.abs(clampedGlow - lastLauncherGlowApplied) < 0.01f) return
         lastLauncherGlowApplied = clampedGlow
 
-        val blendedTint = ColorUtils.blendARGB(idleLauncherTint, activeLauncherCyan, clampedGlow)
-        btn.setColorFilter(blendedTint, PorterDuff.Mode.SRC_IN)
+        // GridLauncherLoadingDrawable manages its own static vs. glowing cyan-blue-purple colors
+        btn.clearColorFilter()
 
         val blendedBg = ColorUtils.blendARGB(idleLauncherBg, activeLauncherBg, clampedGlow)
         launcherBgDrawable.setColor(blendedBg)
@@ -605,10 +620,43 @@ class OriginLauncherToolbarAnimator(
         }.getOrDefault(false)
     }
 
+    private fun startGridLoadingAnimation() {
+        if (!targetExpanded || isReducedMotionEnabled()) {
+            stopGridLoadingAnimation()
+            return
+        }
+        // Single reusable infinite animator — never create duplicate loops on rapid taps
+        if (gridLoadingAnimator?.isRunning == true) return
+        gridLoadingAnimator?.cancel()
+        gridLoadingAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = GridLauncherMotionMath.CYCLE_DURATION_MS
+            repeatCount = ValueAnimator.INFINITE
+            repeatMode = ValueAnimator.RESTART
+            interpolator = linearInterpolator
+            addUpdateListener { anim ->
+                if (!targetExpanded) {
+                    stopGridLoadingAnimation()
+                    return@addUpdateListener
+                }
+                val phaseValue = anim.animatedValue as Float
+                gridLoadingDrawable.setAnimatingPhase(phaseValue)
+            }
+            start()
+        }
+    }
+
+    private fun stopGridLoadingAnimation() {
+        gridLoadingAnimator?.removeAllUpdateListeners()
+        gridLoadingAnimator?.cancel()
+        gridLoadingAnimator = null
+        gridLoadingDrawable.resetToStatic()
+    }
+
     fun detach() {
         cancelPendingPreDraw()
         animator?.cancel()
         animator = null
+        stopGridLoadingAnimation()
     }
 
     companion object {

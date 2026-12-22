@@ -1,0 +1,119 @@
+{
+  "rules": {
+    ".read": false,
+    ".write": false,
+
+    "special_key_admins": {
+      "$uid": {
+        ".read": "auth != null && auth.uid === $uid",
+        ".write": false,
+        ".validate": "newData.isBoolean()"
+      }
+    },
+
+    "special_keys": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      "$keyHash": {
+        ".read": "auth != null && (auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID' || (data.exists() && (data.child('status').val() === 'unused' || data.child('claimedByUid').val() === auth.uid)))",
+        ".write": "auth != null && (auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID' || (data.exists() && data.child('status').val() === 'unused' && newData.exists() && newData.child('status').val() === 'active' && newData.child('claimedByUid').val() === auth.uid && newData.child('keyHash').val() === data.child('keyHash').val() && newData.child('createdAt').val() === data.child('createdAt').val() && newData.child('createdBy').val() === data.child('createdBy').val() && newData.child('revokedAt').val() === data.child('revokedAt').val() && newData.child('installationId').isString() && newData.child('installationId').val().matches(/^ZK-[A-F0-9]{16}$/) && newData.child('activatedAt').isNumber() && newData.child('activatedAt').val() > 0 && newData.child('activatedAt').val() <= now))",
+        ".validate": "newData.hasChildren(['keyHash', 'status', 'createdAt', 'createdBy', 'claimedByUid', 'installationId', 'activatedAt', 'revokedAt']) && newData.child('keyHash').val() === $keyHash && $keyHash.matches(/^[a-f0-9]{64}$/) && ((newData.child('status').val() === 'unused' && newData.child('claimedByUid').val() === '' && newData.child('installationId').val() === '' && newData.child('activatedAt').val() === 0 && newData.child('revokedAt').val() === 0) || (newData.child('status').val() === 'active' && newData.child('claimedByUid').val().length > 0 && newData.child('installationId').val().matches(/^ZK-[A-F0-9]{16}$/) && newData.child('activatedAt').val() > 0) || newData.child('status').val() === 'revoked' || newData.child('status').val() === 'blocked')",
+        "keyHash": {
+          ".validate": "newData.isString() && newData.val() === $keyHash"
+        },
+        "status": {
+          ".validate": "newData.isString() && (newData.val() === 'unused' || newData.val() === 'active' || newData.val() === 'revoked' || newData.val() === 'blocked')"
+        },
+        "createdAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "createdBy": {
+          ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 128"
+        },
+        "claimedByUid": {
+          ".validate": "newData.isString() && newData.val().length <= 128 && ((newData.parent().child('status').val() === 'unused' && newData.val() === '') || (newData.parent().child('status').val() !== 'unused' && (newData.val() === auth.uid || auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID')))"
+        },
+        "installationId": {
+          ".validate": "newData.isString() && (newData.val() === '' || newData.val().matches(/^ZK-[A-F0-9]{16}$/))"
+        },
+        "activatedAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "revokedAt": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+
+    "special_key_attempts": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      "$guardKey": {
+        ".read": "auth != null && (auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID' || $guardKey.matches(/^[a-f0-9]{64}$/))",
+        ".write": "auth != null && (auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID' || ($guardKey.matches(/^[a-f0-9]{64}$/) && newData.exists() && newData.child('guardKey').val() === $guardKey && newData.child('lastUid').val() === auth.uid && newData.child('lastAttemptAtMs').val() === now && newData.child('updatedAtMs').val() === now && (((!data.exists() || data.child('failedAttempts').val() === 0 || (data.child('lockoutStartedAtMs').val() > 0 && data.child('lockoutStartedAtMs').val() + 86400000 <= now)) && newData.child('failedAttempts').val() === 1 && newData.child('lockoutStartedAtMs').val() === 0 && newData.child('lastResult').val() === 'failed') || (data.exists() && data.child('failedAttempts').val() === 1 && data.child('lockoutStartedAtMs').val() === 0 && newData.child('failedAttempts').val() === 2 && newData.child('lockoutStartedAtMs').val() === now && newData.child('lastResult').val() === 'locked') || (data.exists() && data.child('failedAttempts').val() >= 2 && data.child('lockoutStartedAtMs').val() > 0 && data.child('lockoutStartedAtMs').val() + 86400000 <= now && newData.child('failedAttempts').val() === 0 && newData.child('lockoutStartedAtMs').val() === 0 && newData.child('lastResult').val() === 'reset_expired') || ((!data.exists() || data.child('failedAttempts').val() < 2 || (data.child('lockoutStartedAtMs').val() > 0 && data.child('lockoutStartedAtMs').val() + 86400000 <= now)) && newData.child('failedAttempts').val() === 0 && newData.child('lockoutStartedAtMs').val() === 0 && newData.child('lastResult').val() === 'success'))))",
+        ".validate": "newData.hasChildren(['guardKey', 'failedAttempts', 'lockoutStartedAtMs', 'lastAttemptAtMs', 'lastResult', 'lastUid', 'updatedAtMs']) && newData.child('guardKey').val() === $guardKey && $guardKey.matches(/^[a-f0-9]{64}$/)",
+        "guardKey": {
+          ".validate": "newData.isString() && newData.val() === $guardKey"
+        },
+        "failedAttempts": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 2 && newData.val() % 1 === 0"
+        },
+        "lockoutStartedAtMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "lastAttemptAtMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "lastResult": {
+          ".validate": "newData.isString() && (newData.val() === 'none' || newData.val() === 'failed' || newData.val() === 'locked' || newData.val() === 'reset_expired' || newData.val() === 'success')"
+        },
+        "lastUid": {
+          ".validate": "newData.isString() && newData.val().length <= 128"
+        },
+        "updatedAtMs": {
+          ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+        },
+        "$other": {
+          ".validate": false
+        }
+      }
+    },
+
+    "admin_config": {
+      ".read": "auth != null",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+    },
+
+    "devices": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      "$deviceId": {
+        ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+        ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+      }
+    },
+
+    "vip_accounts": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+    },
+
+    "pricing": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+    },
+
+    "pending_payments": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+    },
+
+    "admin_control": {
+      ".read": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'",
+      ".write": "auth != null && auth.uid === 'REPLACE_WITH_ADMIN_FIREBASE_UID'"
+    }
+  }
+}

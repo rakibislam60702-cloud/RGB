@@ -368,7 +368,7 @@ class CloudFirestoreRepository private constructor(context: Context) {
             val effectId = settings.effect.id.trim().ifBlank { "normal_default" }.take(64)
             val touchId = settings.touchEffect.id.trim().ifBlank { "none" }.take(64)
             val paletteId = settings.palette.name.trim().ifBlank { "VICE_CITY_NEON" }.take(64)
-            val soundId = settings.switchSound.name.trim().ifBlank { "COMPUTER_MECHANICAL" }.take(64)
+            val soundId = settings.switchSound.name.trim().ifBlank { com.example.model.SwitchSoundProfile.DEFAULT_PROFILE.name }.take(64)
             val vol = settings.soundVolumePercent.roundToInt().coerceIn(0, 100)
 
             if (existing.exists()) {

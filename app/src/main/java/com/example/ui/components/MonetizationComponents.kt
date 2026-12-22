@@ -1,7 +1,12 @@
 package com.example.ui.components
 
 import android.content.Context
-import android.net.Uri
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -22,28 +27,35 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.data.FirebaseAppRules
 import com.example.data.ItemClaimState
 import com.example.data.SectionCategory
+import com.example.data.SpecialKeyManager
 import com.example.data.StartupStatus
 import java.util.concurrent.TimeUnit
 import com.example.ui.theme.FlagshipCyanMagentaBrush
@@ -97,69 +109,6 @@ fun AppBrandLogoIcon(
     )
 }
 
-fun buildDynamicVipUpiUri(
-    merchantUpiId: String,
-    merchantName: String,
-    rules: FirebaseAppRules,
-    deviceId: String
-): String {
-    val amountString = "${rules.offerPriceInr}.00"
-    return Uri.Builder()
-        .scheme("upi")
-        .authority("pay")
-        .appendQueryParameter("pa", merchantUpiId)
-        .appendQueryParameter("pn", merchantName)
-        .appendQueryParameter("am", amountString)
-        .appendQueryParameter("cu", "INR")
-        .appendQueryParameter("tn", "Lifetime VIP - $deviceId")
-        .build()
-        .toString()
-}
-
-@Composable
-fun DynamicVipPriceDisplay(
-    rules: FirebaseAppRules,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .testTag("dynamic_vip_price_display"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column {
-            Text(
-                text = "LIFETIME VIP • ONE-TIME (${rules.formattedOfferPrice()})",
-                color = androidx.compose.ui.graphics.Color.White,
-                fontSize = 12.sp,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "অটো-ভেরিফাইড লাইফটাইম পেমেন্ট",
-                color = androidx.compose.ui.graphics.Color(0xFF94A3B8),
-                fontSize = 11.sp
-            )
-        }
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = rules.formattedStrikePrice(),
-                color = androidx.compose.ui.graphics.Color(0xFF94A3B8),
-                fontSize = 12.sp,
-                textDecoration = TextDecoration.LineThrough
-            )
-            Text(
-                text = rules.formattedOfferPrice(),
-                color = androidx.compose.ui.graphics.Color(0xFFFACC15),
-                fontSize = 15.sp,
-                fontWeight = FontWeight.ExtraBold
-            )
-        }
-    }
-}
 
 fun isWithinInitialThreeDayTrial(context: Context, now: Long = System.currentTimeMillis()): Boolean {
     val prefs = context.getSharedPreferences("kb_final_monetization_v3", Context.MODE_PRIVATE)
@@ -210,118 +159,186 @@ fun ThreeDayFreeTrialBanner(
 }
 
 @Composable
-fun VipOfferOrActiveBanner(
-    isVip: Boolean,
-    rules: FirebaseAppRules,
-    onUpgradeClick: () -> Unit,
+fun ZaraFreeBanner(
+    isAdFreeActive: Boolean,
+    onOpenSpecialKey: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    Row(
+    val infiniteTransition = rememberInfiniteTransition(label = "zara_free_banner_sheen")
+    val sheenProgress by infiniteTransition.animateFloat(
+        initialValue = -0.35f,
+        targetValue = 1.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "sheen_progress"
+    )
+    val glowPulse by infiniteTransition.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "glow_pulse"
+    )
+
+    val bannerShape = RoundedCornerShape(18.dp)
+    val borderBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF38BDF8).copy(alpha = glowPulse),
+            Color(0xFF1D4ED8).copy(alpha = 0.92f),
+            Color(0xFF0EA5E9).copy(alpha = glowPulse)
+        )
+    )
+    val bgBrush = Brush.linearGradient(
+        colors = listOf(
+            Color(0xFF05070E),
+            Color(0xFF08142B),
+            Color(0xFF03050A)
+        )
+    )
+
+    Column(
         modifier = modifier
             .fillMaxWidth()
-            .luminousGlassCard(
-                shape = RoundedCornerShape(16.dp),
-                borderBrush = if (isVip) FlagshipGoldAmberBrush else FlagshipCyanMagentaBrush,
-                borderWidth = 1.4.dp,
-                glowColor = if (isVip) LuxuryGold else NeonCyan,
-                glowElevation = 10.dp,
-                surfaceColor = GlassCardSurface
+            .shadow(
+                elevation = 12.dp,
+                shape = bannerShape,
+                ambientColor = Color(0xFF0EA5E9).copy(alpha = 0.45f),
+                spotColor = Color(0xFF2563EB).copy(alpha = 0.55f)
             )
-            .clickable(enabled = !isVip, onClick = onUpgradeClick)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
-            .testTag("vip_offer_or_active_banner"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
+            .clip(bannerShape)
+            .background(bgBrush)
+            .drawWithContent {
+                drawContent()
+                val sheenX = size.width * sheenProgress
+                val sheenBrush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFF38BDF8).copy(alpha = 0.14f),
+                        Color(0xFFE0F2FE).copy(alpha = 0.22f),
+                        Color(0xFF38BDF8).copy(alpha = 0.10f),
+                        Color.Transparent
+                    ),
+                    start = Offset(sheenX - size.width * 0.28f, 0f),
+                    end = Offset(sheenX + size.width * 0.28f, size.height)
+                )
+                drawRect(brush = sheenBrush)
+            }
+            .border(BorderStroke(1.3.dp, borderBrush), bannerShape)
+            .clickable(onClick = onOpenSpecialKey)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .testTag("zara_free_banner"),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        if (isVip) {
-            Column(
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
-                    text = "LIFETIME VIP ACTIVE",
+                    text = SpecialKeyManager.FREE_BANNER_TITLE,
                     fontFamily = SpaceGroteskFamily,
-                    color = LuxuryGold,
-                    fontSize = 14.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Text(
-                    text = "All Themes, RGB, Sounds, Effects & AI Unlocked",
-                    fontFamily = PlusJakartaSansFamily,
-                    color = TextSecondary,
-                    fontSize = 11.5.sp
+                    color = Color(0xFFF8FAFC),
+                    fontSize = 13.5.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 0.4.sp,
+                    maxLines = 2
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Box(
+            Row(
                 modifier = Modifier
                     .clip(RoundedCornerShape(999.dp))
-                    .background(NeonEmeraldContainer)
-                    .border(1.dp, NeonEmerald, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 4.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            if (isAdFreeActive) {
+                                listOf(Color(0xFF0C4A6E), Color(0xFF0284C7))
+                            } else {
+                                listOf(Color(0xFF0F172A), Color(0xFF1E3A8A))
+                            }
+                        )
+                    )
+                    .border(
+                        1.dp,
+                        if (isAdFreeActive) Color(0xFF7DD3FC) else Color(0xFF38BDF8).copy(alpha = 0.85f),
+                        RoundedCornerShape(999.dp)
+                    )
+                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
+                Icon(
+                    imageVector = if (isAdFreeActive) Icons.Filled.Verified else Icons.Filled.Key,
+                    contentDescription = if (isAdFreeActive) "Ad-Free Active" else "Special Key",
+                    tint = Color(0xFFBAE6FD),
+                    modifier = Modifier.size(13.dp)
+                )
                 Text(
-                    text = "VIP ✓",
+                    text = if (isAdFreeActive) "Ad-Free ✓" else "Special Key",
                     fontFamily = PlusJakartaSansFamily,
-                    color = NeonEmerald,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFE0F2FE),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     softWrap = false
                 )
             }
-        } else {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp)
+        }
+
+        Text(
+            text = if (isAdFreeActive) {
+                "Special Access Activated! Your device now has ad-free access."
+            } else {
+                SpecialKeyManager.FREE_BANNER_SUBTITLE
+            },
+            fontFamily = PlusJakartaSansFamily,
+            color = Color(0xFFCBD5E1),
+            fontSize = 11.5.sp,
+            lineHeight = 16.sp
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Text(
-                    text = "LIFETIME VIP • ZERO ADS",
-                    fontFamily = SpaceGroteskFamily,
-                    color = TextPrimary,
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF38BDF8))
                 )
                 Text(
-                    text = "Unlock everything forever or watch ads per item",
+                    text = SpecialKeyManager.FREE_BANNER_DEVELOPER,
                     fontFamily = PlusJakartaSansFamily,
-                    color = TextSecondary,
-                    fontSize = 11.sp
+                    color = Color(0xFF7DD3FC),
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            Column(horizontalAlignment = Alignment.End) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = rules.formattedStrikePrice(),
-                        fontFamily = PlusJakartaSansFamily,
-                        color = TextSecondary,
-                        fontSize = 12.sp,
-                        textDecoration = TextDecoration.LineThrough,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                    Text(
-                        text = rules.formattedOfferPrice(),
-                        fontFamily = SpaceGroteskFamily,
-                        color = NeonEmerald,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-                Text(
-                    text = "OFFER",
-                    fontFamily = PlusJakartaSansFamily,
-                    color = NeonAmber,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold
-                )
-            }
+            Text(
+                text = if (isAdFreeActive) "Manage Access ›" else "Have a Special Key? ›",
+                fontFamily = PlusJakartaSansFamily,
+                color = Color(0xFF93C5FD),
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
         }
     }
 }

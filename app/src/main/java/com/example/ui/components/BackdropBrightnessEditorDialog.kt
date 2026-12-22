@@ -46,11 +46,16 @@ import androidx.compose.ui.window.DialogProperties
 import com.example.data.BannerThemePreset
 import com.example.data.CustomBackgroundManager
 import com.example.data.CustomPhotoTheme
+import com.example.data.KeyboardBackgroundGallery
+import com.example.data.KeyboardBackgroundItem
 import com.example.model.KeyboardSettings
+import com.example.ui.theme.KeyboardThemeItem
+import com.example.ui.theme.KeyboardThemesCatalog
 import java.net.HttpURLConnection
 import java.net.URL
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -58,8 +63,12 @@ import kotlinx.coroutines.withContext
 
 @Immutable
 sealed interface BackdropEditTarget {
-    data class PhotoUri(val uri: Uri) : BackdropEditTarget
+    data class PhotoUri(val uri: Uri, val forThemeId: Int? = null) : BackdropEditTarget
     data class BannerPreset(val preset: BannerThemePreset) : BackdropEditTarget
+    data class GalleryBackground(
+        val item: KeyboardBackgroundItem,
+        val forThemeId: Int? = null
+    ) : BackdropEditTarget
     data class RemoteBanner(
         val title: String,
         val subtitle: String,
@@ -68,10 +77,10 @@ sealed interface BackdropEditTarget {
 }
 
 /**
- * Single-step Gboard-style Photo Position & Brightness Editor modal supporting:
- * - Gallery Photos (`PhotoUri`): pinch-to-scale + drag-to-move + 0..100% brightness slider + Key borders toggle.
- * - Built-in HD Presets (`BannerPreset`) and Remote AI/Gallery Banners (`RemoteBanner`): live artwork preview,
- *   pinch/pan framing, brightness adjustment, and Key borders toggle.
+ * Single-step Gboard-style Photo Position, Crop, Rotate, Fit/Fill & Brightness Editor modal supporting:
+ * - Gallery Photos (`PhotoUri`): optional per-theme custom background (`forThemeId`).
+ * - 108 Studio Gallery Backgrounds (`GalleryBackground`).
+ * - Legacy HD Presets (`BannerPreset`) and Remote Banners (`RemoteBanner`).
  */
 @Composable
 fun BackdropBrightnessEditorDialog(
@@ -79,17 +88,35 @@ fun BackdropBrightnessEditorDialog(
     settings: KeyboardSettings,
     customPhotoTheme: CustomPhotoTheme,
     timeSec: Float,
+    previewTheme: KeyboardThemeItem? = null,
     onDismiss: () -> Unit,
     onApplyCroppedPhoto: (bitmap: Bitmap, dimAlpha: Float, showKeyBorders: Boolean) -> Unit,
     onApplyBannerPreset: (presetId: String, dimAlpha: Float, showKeyBorders: Boolean) -> Unit,
-    onApplyRemoteBanner: (imageSource: String, dimAlpha: Float, showKeyBorders: Boolean) -> Unit
+    onApplyRemoteBanner: (imageSource: String, dimAlpha: Float, showKeyBorders: Boolean) -> Unit,
+    onApplyGalleryBackground: ((bgId: String, dimAlpha: Float, showKeyBorders: Boolean) -> Unit)? = null,
+    onApplyThemeCustomPhoto: ((themeId: Int, bitmap: Bitmap, dimAlpha: Float, showKeyBorders: Boolean) -> Unit)? = null
 ) {
-    // Keep parameter referenced for signature compatibility with StudioScreen/EffectsScreen callers
     @Suppress("UNUSED_VARIABLE")
     val unusedTimeSec = timeSec
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+
+    val targetThemeId: Int? = when (target) {
+        is BackdropEditTarget.PhotoUri -> target.forThemeId
+        is BackdropEditTarget.GalleryBackground -> target.forThemeId
+        else -> null
+    }
+    val effectiveTheme = remember(previewTheme, targetThemeId) {
+        previewTheme ?: targetThemeId?.let { KeyboardThemesCatalog.findById(it) }
+    }
+    val editorTitle = remember(target, effectiveTheme) {
+        when {
+            targetThemeId != null && effectiveTheme != null -> "Custom BG • ${effectiveTheme.name}"
+            target is BackdropEditTarget.GalleryBackground -> target.item.title
+            else -> "Adjust Background"
+        }
+    }
 
     var sourceBitmap by remember(target) { mutableStateOf<Bitmap?>(null) }
     var isLoadingPhoto by remember(target) { mutableStateOf(true) }
@@ -104,6 +131,11 @@ fun BackdropBrightnessEditorDialog(
             when (target) {
                 is BackdropEditTarget.PhotoUri -> {
                     decodeOrientedSampledBitmap(context, target.uri, maxDim = 1440)
+                }
+                is BackdropEditTarget.GalleryBackground -> {
+                    val mgr = CustomBackgroundManager.getInstance(context)
+                    mgr.decodeCachedBitmap(CustomPhotoTheme(galleryBackgroundId = target.item.id))
+                        ?: KeyboardBackgroundGallery.renderBitmap(target.item)
                 }
                 is BackdropEditTarget.BannerPreset -> {
                     CustomBackgroundManager.getInstance(context).decodeCachedBitmap(
@@ -128,7 +160,9 @@ fun BackdropBrightnessEditorDialog(
             scale = 1f,
             panX = 0f,
             panY = 0f,
-            keyBordersEnabled = settings.showKeyBorders
+            keyBordersEnabled = settings.showKeyBorders,
+            rotationDegrees = 0f,
+            isFitMode = false
         )
     }
 
@@ -157,7 +191,7 @@ fun BackdropBrightnessEditorDialog(
                     ) {
                         CircularProgressIndicator(color = Color(0xFF7CC6FE))
                         Text(
-                            text = "Loading photo preview...",
+                            text = "Loading preview...",
                             color = Color(0xFFE2E8F0),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -204,6 +238,8 @@ fun BackdropBrightnessEditorDialog(
                     PureGlassyKeyboardCustomizer(
                         photoBitmap = photoImageBitmap,
                         initialConfig = initialConfig,
+                        previewTheme = effectiveTheme,
+                        title = editorTitle,
                         onViewportSizeChanged = { previewViewportSize = it },
                         onCancel = { if (!isSaving) onDismiss() },
                         onApply = { config ->
@@ -214,7 +250,9 @@ fun BackdropBrightnessEditorDialog(
                             )
                             val hasTransform = config.scale > 1.001f ||
                                 abs(config.panX) > 0.5f ||
-                                abs(config.panY) > 0.5f
+                                abs(config.panY) > 0.5f ||
+                                abs(config.rotationDegrees) > 0.5f ||
+                                config.isFitMode
 
                             scope.launch {
                                 try {
@@ -229,7 +267,68 @@ fun BackdropBrightnessEditorDialog(
                                                         viewportH = previewViewportSize.height,
                                                         userScale = config.scale,
                                                         offsetX = config.panX,
-                                                        offsetY = config.panY
+                                                        offsetY = config.panY,
+                                                        rotationDegrees = config.rotationDegrees,
+                                                        isFitMode = config.isFitMode,
+                                                        fitBgTop = effectiveTheme?.photoPrimaryColor?.toInt() ?: 0xFF1A2232.toInt(),
+                                                        fitBgBottom = effectiveTheme?.photoSecondaryColor?.toInt() ?: 0xFF0E131C.toInt()
+                                                    )
+                                                }
+                                                val themeId = target.forThemeId
+                                                if (themeId != null && onApplyThemeCustomPhoto != null) {
+                                                    onApplyThemeCustomPhoto(
+                                                        themeId,
+                                                        cropped,
+                                                        savedDimAlpha,
+                                                        config.keyBordersEnabled
+                                                    )
+                                                } else {
+                                                    onApplyCroppedPhoto(
+                                                        cropped,
+                                                        savedDimAlpha,
+                                                        config.keyBordersEnabled
+                                                    )
+                                                }
+                                            } else {
+                                                onDismiss()
+                                            }
+                                        }
+
+                                        is BackdropEditTarget.GalleryBackground -> {
+                                            val bmp = sourceBitmap
+                                            val themeId = target.forThemeId
+                                            if (themeId != null && bmp != null && onApplyThemeCustomPhoto != null) {
+                                                val cropped = withContext(Dispatchers.Default) {
+                                                    renderCroppedKeyboardBitmap(
+                                                        source = bmp,
+                                                        viewportW = previewViewportSize.width,
+                                                        viewportH = previewViewportSize.height,
+                                                        userScale = config.scale,
+                                                        offsetX = config.panX,
+                                                        offsetY = config.panY,
+                                                        rotationDegrees = config.rotationDegrees,
+                                                        isFitMode = config.isFitMode,
+                                                        fitBgTop = effectiveTheme?.photoPrimaryColor?.toInt() ?: 0xFF1A2232.toInt(),
+                                                        fitBgBottom = effectiveTheme?.photoSecondaryColor?.toInt() ?: 0xFF0E131C.toInt()
+                                                    )
+                                                }
+                                                onApplyThemeCustomPhoto(
+                                                    themeId,
+                                                    cropped,
+                                                    savedDimAlpha,
+                                                    config.keyBordersEnabled
+                                                )
+                                            } else if (hasTransform && bmp != null) {
+                                                val cropped = withContext(Dispatchers.Default) {
+                                                    renderCroppedKeyboardBitmap(
+                                                        source = bmp,
+                                                        viewportW = previewViewportSize.width,
+                                                        viewportH = previewViewportSize.height,
+                                                        userScale = config.scale,
+                                                        offsetX = config.panX,
+                                                        offsetY = config.panY,
+                                                        rotationDegrees = config.rotationDegrees,
+                                                        isFitMode = config.isFitMode
                                                     )
                                                 }
                                                 onApplyCroppedPhoto(
@@ -237,6 +336,14 @@ fun BackdropBrightnessEditorDialog(
                                                     savedDimAlpha,
                                                     config.keyBordersEnabled
                                                 )
+                                            } else if (onApplyGalleryBackground != null) {
+                                                onApplyGalleryBackground(
+                                                    target.item.id,
+                                                    savedDimAlpha,
+                                                    config.keyBordersEnabled
+                                                )
+                                            } else if (bmp != null) {
+                                                onApplyCroppedPhoto(bmp, savedDimAlpha, config.keyBordersEnabled)
                                             } else {
                                                 onDismiss()
                                             }
@@ -252,7 +359,9 @@ fun BackdropBrightnessEditorDialog(
                                                         viewportH = previewViewportSize.height,
                                                         userScale = config.scale,
                                                         offsetX = config.panX,
-                                                        offsetY = config.panY
+                                                        offsetY = config.panY,
+                                                        rotationDegrees = config.rotationDegrees,
+                                                        isFitMode = config.isFitMode
                                                     )
                                                 }
                                                 onApplyCroppedPhoto(
@@ -279,7 +388,9 @@ fun BackdropBrightnessEditorDialog(
                                                         viewportH = previewViewportSize.height,
                                                         userScale = config.scale,
                                                         offsetX = config.panX,
-                                                        offsetY = config.panY
+                                                        offsetY = config.panY,
+                                                        rotationDegrees = config.rotationDegrees,
+                                                        isFitMode = config.isFitMode
                                                     )
                                                 }
                                                 onApplyCroppedPhoto(
@@ -314,11 +425,15 @@ private fun decodeOrientedSampledBitmap(context: Context, uri: Uri, maxDim: Int)
         context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, boundsOpts)
         }
+        if (boundsOpts.outWidth <= 0 || boundsOpts.outHeight <= 0) return@runCatching null
         var inSample = 1
         while ((boundsOpts.outWidth / inSample) > maxDim || (boundsOpts.outHeight / inSample) > maxDim) {
             inSample *= 2
         }
-        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = inSample }
+        val decodeOpts = BitmapFactory.Options().apply {
+            inSampleSize = inSample
+            inPreferredConfig = Bitmap.Config.RGB_565
+        }
         val raw = context.contentResolver.openInputStream(uri)?.use { stream ->
             BitmapFactory.decodeStream(stream, null, decodeOpts)
         } ?: return@runCatching null
@@ -374,40 +489,64 @@ private fun decodeRemoteOrBase64Bitmap(source: String): Bitmap? {
     }.getOrNull()
 }
 
-private fun renderCroppedKeyboardBitmap(
+internal fun renderCroppedKeyboardBitmap(
     source: Bitmap,
     viewportW: Int,
     viewportH: Int,
     userScale: Float,
     offsetX: Float,
     offsetY: Float,
+    rotationDegrees: Float = 0f,
+    isFitMode: Boolean = false,
+    fitBgTop: Int = 0xFF1A2232.toInt(),
+    fitBgBottom: Int = 0xFF0E131C.toInt(),
     outW: Int = 960
 ): Bitmap {
     val vw = if (viewportW > 0) viewportW.toFloat() else 960f
     val vh = if (viewportH > 0) viewportH.toFloat() else 592f
     val outH = (outW * (vh / vw)).roundToInt().coerceIn(400, 760)
 
-    val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.ARGB_8888)
+    val bmp = Bitmap.createBitmap(outW, outH, Bitmap.Config.RGB_565)
     val canvas = android.graphics.Canvas(bmp)
+
+    // Soft gradient backing (shown in Fit mode)
+    val bgPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        shader = android.graphics.LinearGradient(
+            0f, 0f, 0f, outH.toFloat(),
+            fitBgTop, fitBgBottom,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+    }
+    canvas.drawRect(0f, 0f, outW.toFloat(), outH.toFloat(), bgPaint)
+
     val sw = source.width.toFloat().coerceAtLeast(1f)
     val sh = source.height.toFloat().coerceAtLeast(1f)
+    val normRot = ((rotationDegrees.roundToInt() % 360) + 360) % 360
+    val swapped = normRot == 90 || normRot == 270
+    val effW = if (swapped) sh else sw
+    val effH = if (swapped) sw else sh
 
-    // Replicate cover-crop base fit inside the preview viewport, then apply user pinch/pan
-    val cropBaseScale = max(vw / sw, vh / sh)
+    val cropBaseScale = if (isFitMode) {
+        min(vw / effW, vh / effH)
+    } else {
+        max(vw / effW, vh / effH)
+    }
     val totalScaleInViewport = cropBaseScale * userScale
     val scaleToOutputX = outW / vw
     val scaleToOutputY = outH / vh
 
-    val matrix = Matrix()
-    matrix.postTranslate(-sw / 2f, -sh / 2f)
-    matrix.postScale(
-        totalScaleInViewport * scaleToOutputX,
-        totalScaleInViewport * scaleToOutputY
-    )
-    matrix.postTranslate(
-        outW / 2f + offsetX * scaleToOutputX,
-        outH / 2f + offsetY * scaleToOutputY
-    )
+    val matrix = Matrix().apply {
+        postTranslate(-sw / 2f, -sh / 2f)
+        if (normRot != 0) postRotate(normRot.toFloat())
+        postScale(
+            totalScaleInViewport * scaleToOutputX,
+            totalScaleInViewport * scaleToOutputY
+        )
+        postTranslate(
+            outW / 2f + offsetX * scaleToOutputX,
+            outH / 2f + offsetY * scaleToOutputY
+        )
+    }
 
     val paint = android.graphics.Paint(
         android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG

@@ -116,12 +116,91 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "SpecialKeyRecord": {
+      "title": "SpecialKeyRecord",
+      "description": "Server-only HMAC-SHA256 hashed Special Key record managed strictly by Firebase Cloud Functions.",
+      "type": "object",
+      "properties": {
+        "keySuffix": { "type": "string" },
+        "status": { "type": "string", "enum": ["unused", "activated", "revoked", "blocked"] },
+        "boundInstallationUid": { "type": "string" },
+        "boundInstallationId": { "type": "string" },
+        "createdBy": { "type": "string" },
+        "createdAtMs": { "type": "integer" },
+        "activatedAtMs": { "type": "integer" },
+        "revokedAtMs": { "type": "integer" },
+        "blockedAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" },
+        "note": { "type": "string" }
+      }
+    },
+    "SpecialEntitlementRecord": {
+      "title": "SpecialEntitlementRecord",
+      "description": "Server-issued per-installation ad-free entitlement record written strictly by Cloud Functions.",
+      "type": "object",
+      "properties": {
+        "entitlementType": { "type": "string" },
+        "active": { "type": "boolean" },
+        "status": { "type": "string", "enum": ["active", "revoked", "blocked", "binding_reset"] },
+        "keyHash": { "type": "string", "description": "Server-only HMAC reference stripped by getMyEntitlement callable" },
+        "keySuffix": { "type": "string" },
+        "installationId": { "type": "string" },
+        "activatedAtMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      }
+    },
+    "SpecialKeyRateLimit": {
+      "title": "SpecialKeyRateLimit",
+      "description": "Server-only failed-attempt rate limit record per authenticated UID.",
+      "type": "object",
+      "properties": {
+        "failedCount": { "type": "integer" },
+        "windowStartMs": { "type": "integer" },
+        "lockoutUntilMs": { "type": "integer" },
+        "updatedAtMs": { "type": "integer" }
+      }
+    },
+    "SpecialKeyAuditLog": {
+      "title": "SpecialKeyAuditLog",
+      "description": "Server-only immutable audit log for Admin Special Key operations.",
+      "type": "object",
+      "properties": {
+        "action": { "type": "string" },
+        "actorUid": { "type": "string" },
+        "keyHash": { "type": "string" },
+        "keySuffix": { "type": "string" },
+        "targetUid": { "type": "string" },
+        "installationId": { "type": "string" },
+        "note": { "type": "string" },
+        "createdAtMs": { "type": "integer" }
+      }
     }
   },
   "firestore": {
     "/app_control/{docId}": {
       "schema": { "$ref": "#/entities/GlobalAdConfig" },
       "description": "Read-only global ad & feature policy configuration."
+    },
+    "/admins/{uid}": {
+      "schema": { "type": "object" },
+      "description": "Optional admin metadata registry (authorization uses Firebase Auth custom claim admin == true)."
+    },
+    "/special_keys/{keyHash}": {
+      "schema": { "$ref": "#/entities/SpecialKeyRecord" },
+      "description": "Backend-only HMAC-SHA256 hashed Special Keys (never client-readable or writable)."
+    },
+    "/special_entitlements/{installationUid}": {
+      "schema": { "$ref": "#/entities/SpecialEntitlementRecord" },
+      "description": "Server-issued ad-free entitlement keyed by authenticated installation UID (owner get only, zero client writes)."
+    },
+    "/special_key_rate_limits/{uid}": {
+      "schema": { "$ref": "#/entities/SpecialKeyRateLimit" },
+      "description": "Backend-only failed activation rate-limit counters."
+    },
+    "/special_key_audit_logs/{logId}": {
+      "schema": { "$ref": "#/entities/SpecialKeyAuditLog" },
+      "description": "Backend-only immutable audit trail for Admin key actions."
     },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserCloudProfile" },

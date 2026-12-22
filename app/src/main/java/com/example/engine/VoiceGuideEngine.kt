@@ -35,12 +35,20 @@ data class VoiceGuideEngineState(
  * Centralized Single-Source-of-Truth Smart Voice Guide Engine.
  *
  * Coordinates:
- * - [VoiceGuideStepManager] for exact 6-step sequential flow
- * - [VoiceGuideAudioManager] for single-channel recorded MP3 playback (zero TTS / zero fallback)
+ * - [VoiceGuideStepManager] for exact 6-step sequential flow (preserving visual navigation)
+ * - [VoiceGuideAudioManager] for single-active-channel recorded MP3 playback with gapless
+ *   preloading and zero TTS / zero fallback
  * - [VoiceGuideProgressManager] for persisted completion tracking
  *
- * Prevents overlapping playback, duplicate playback on recomposition or Activity recreation,
- * automatic step advancement, and unexpected playback on app background/foreground resume.
+ * Playback rules:
+ * - Opening or restarting the guide always starts voice from `welcome.mp3`.
+ * - The full 6-clip voice sequence loops continuously (`welcome` -> `enable` -> `activate` ->
+ *   `setup_complete` -> `start_using` -> `effects` -> `welcome` -> ...) without forcibly changing
+ *   the user's visual step card.
+ * - Completing required keyboard setup (`isEnabled && isSelected` during an incomplete setup
+ *   session), finishing the guide on Step 6, or pressing Skip stops voice playback immediately.
+ * - Backgrounding pauses playback immediately (zero background voice); returning while the guide
+ *   is still open and setup is incomplete resumes cleanly without spawning duplicate players.
  */
 class VoiceGuideEngine(
     private val stepManager: VoiceGuideStepManager,
@@ -56,6 +64,14 @@ class VoiceGuideEngine(
     private val stateLock = Any()
     private var pendingExternalSetupFlow: ExternalSettingsFlowType = ExternalSettingsFlowType.NONE
 
+    private var audioLoopStep: VoiceGuideStep = stepManager.stepAt(0)
+    private var loopEnabled: Boolean = false
+    private var sawIncompleteSetupInSession: Boolean = false
+    private var setupCompletedDuringSession: Boolean = false
+    private var pausedByLifecycle: Boolean = false
+    private var pausedByAudioFocus: Boolean = false
+    private var consecutiveErrorCount: Int = 0
+
     private val _state = MutableStateFlow(
         VoiceGuideEngineState(
             isGuideOpen = false,
@@ -69,53 +85,209 @@ class VoiceGuideEngine(
     )
     val state: StateFlow<VoiceGuideEngineState> = _state.asStateFlow()
 
+    private val audioCallback = object : VoiceGuideAudioManager.EventCallback {
+        override fun onAudioStarted(step: VoiceGuideStep) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                audioLoopStep = step
+                consecutiveErrorCount = 0
+                _state.value = _state.value.copy(
+                    playbackState = VoiceGuidePlaybackState.PLAYING,
+                    isAudioMissing = false,
+                    activeAudioFileName = step.audioFileName,
+                    errorMessage = null
+                )
+                queueNextLoopClipIfEligibleLocked(afterStep = step)
+            }
+        }
+
+        override fun onAudioCompleted(step: VoiceGuideStep) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                val isCurrentVisualStep = _state.value.currentStep == step
+                if (isCurrentVisualStep) {
+                    progressManager.markStepCompleted(step)
+                }
+
+                if (canContinueLoopLocked()) {
+                    val nextAudioStep = stepManager.nextLoopStep(step)
+                    audioLoopStep = nextAudioStep
+                    _state.value = _state.value.copy(
+                        isContinueReady = _state.value.isContinueReady || isCurrentVisualStep,
+                        isAudioMissing = false,
+                        errorMessage = null
+                    )
+                    playAudioClipLocked(nextAudioStep)
+                } else {
+                    _state.value = _state.value.copy(
+                        playbackState = VoiceGuidePlaybackState.COMPLETED,
+                        isAudioMissing = false,
+                        isContinueReady = true,
+                        activeAudioFileName = null,
+                        errorMessage = null
+                    )
+                }
+            }
+        }
+
+        override fun onAudioTransitioned(completedStep: VoiceGuideStep, startedStep: VoiceGuideStep) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                val isCurrentVisualStep = _state.value.currentStep == completedStep
+                if (isCurrentVisualStep) {
+                    progressManager.markStepCompleted(completedStep)
+                }
+                if (!canContinueLoopLocked()) {
+                    audioManager.stopCurrentAudio()
+                    _state.value = _state.value.copy(
+                        playbackState = VoiceGuidePlaybackState.COMPLETED,
+                        isAudioMissing = false,
+                        isContinueReady = true,
+                        activeAudioFileName = null,
+                        errorMessage = null
+                    )
+                    return
+                }
+                audioLoopStep = startedStep
+                consecutiveErrorCount = 0
+                _state.value = _state.value.copy(
+                    playbackState = VoiceGuidePlaybackState.PLAYING,
+                    isAudioMissing = false,
+                    isContinueReady = _state.value.isContinueReady || isCurrentVisualStep,
+                    activeAudioFileName = startedStep.audioFileName,
+                    errorMessage = null
+                )
+                queueNextLoopClipIfEligibleLocked(afterStep = startedStep)
+            }
+        }
+
+        override fun onAudioMissing(step: VoiceGuideStep) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                val isCurrentVisualStep = _state.value.currentStep == step
+                consecutiveErrorCount++
+                if (!isCurrentVisualStep &&
+                    canContinueLoopLocked() &&
+                    consecutiveErrorCount < stepManager.totalSteps
+                ) {
+                    val nextAudioStep = stepManager.nextLoopStep(step)
+                    audioLoopStep = nextAudioStep
+                    playAudioClipLocked(nextAudioStep)
+                } else {
+                    loopEnabled = false
+                    _state.value = _state.value.copy(
+                        playbackState = VoiceGuidePlaybackState.ERROR,
+                        isAudioMissing = true,
+                        isContinueReady = true,
+                        activeAudioFileName = null,
+                        errorMessage = null
+                    )
+                }
+            }
+        }
+
+        override fun onAudioError(step: VoiceGuideStep, message: String) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                val isCurrentVisualStep = _state.value.currentStep == step
+                consecutiveErrorCount++
+                if (!isCurrentVisualStep &&
+                    canContinueLoopLocked() &&
+                    consecutiveErrorCount < stepManager.totalSteps
+                ) {
+                    val nextAudioStep = stepManager.nextLoopStep(step)
+                    audioLoopStep = nextAudioStep
+                    playAudioClipLocked(nextAudioStep)
+                } else {
+                    loopEnabled = false
+                    _state.value = _state.value.copy(
+                        playbackState = VoiceGuidePlaybackState.ERROR,
+                        isAudioMissing = false,
+                        isContinueReady = true,
+                        activeAudioFileName = null,
+                        errorMessage = message
+                    )
+                }
+            }
+        }
+
+        override fun onAudioInterrupted(step: VoiceGuideStep) {
+            synchronized(stateLock) {
+                if (!_state.value.isGuideOpen) return
+                if (_state.value.playbackState == VoiceGuidePlaybackState.PLAYING) {
+                    pausedByAudioFocus = true
+                    _state.value = _state.value.copy(
+                        playbackState = VoiceGuidePlaybackState.PAUSED,
+                        isContinueReady = true
+                    )
+                }
+            }
+        }
+    }
+
     /**
-     * Opens the guide starting at Step 1 (Welcome) and plays only `welcome.mp3`.
-     * Calling again while the guide is already open (for instance across recomposition or
-     * configuration change) is a strict no-op unless [forceRestart] is true.
+     * Opens the guide starting at Step 1 (Welcome) and begins the continuous voice sequence from
+     * `welcome.mp3`. Calling again while the guide is already open (for instance across
+     * recomposition or configuration change) is a strict no-op unless [forceRestart] is true.
      */
-    fun openGuide(forceRestart: Boolean = false) {
+    fun openGuide(
+        forceRestart: Boolean = false,
+        imeStatus: ImeStatus? = null
+    ) {
         synchronized(stateLock) {
             if (_state.value.isGuideOpen && !forceRestart) {
                 return
             }
             pendingExternalSetupFlow = ExternalSettingsFlowType.NONE
+            pausedByLifecycle = false
+            pausedByAudioFocus = false
+            consecutiveErrorCount = 0
+            setupCompletedDuringSession = false
+            sawIncompleteSetupInSession = imeStatus == null || !(imeStatus.isEnabled && imeStatus.isSelected)
+            loopEnabled = true
             progressManager.clearActiveSessionProgressForReplay()
-            startStepLocked(stepManager.stepAt(0))
+            startVisualStepLocked(stepManager.stepAt(0), shouldPlayAudio = true)
         }
     }
 
     /**
      * Opens the guide only on first launch when it has never been completed before.
      */
-    fun openGuideIfFirstLaunch() {
+    fun openGuideIfFirstLaunch(imeStatus: ImeStatus? = null) {
         synchronized(stateLock) {
             if (_state.value.isGuideOpen || progressManager.isGuideCompleted()) {
                 return
             }
-            openGuide(forceRestart = true)
+            openGuide(forceRestart = true, imeStatus = imeStatus)
         }
     }
 
     /**
-     * Replays ONLY the current step's audio without restarting the guide.
+     * Replays the current visual step's audio cleanly without restarting the guide.
+     * If setup has not been completed during this session, looping continues from this step.
      */
     fun replayCurrentStep() {
         synchronized(stateLock) {
             if (!_state.value.isGuideOpen) return
+            pausedByLifecycle = false
+            pausedByAudioFocus = false
+            consecutiveErrorCount = 0
             val step = _state.value.currentStep
-            startStepLocked(step)
+            loopEnabled = !setupCompletedDuringSession
+            startVisualStepLocked(step, shouldPlayAudio = true)
         }
     }
 
     /**
-     * Stops any currently playing audio synchronously, advances visually to the next step,
-     * and plays ONLY the next step's audio. Never auto-advances on its own.
+     * Stops any currently playing audio synchronously and advances visually to the next step.
+     * Never auto-advances visual steps on its own.
      */
     fun continueToNextStep() {
         synchronized(stateLock) {
             if (!_state.value.isGuideOpen) return
             pendingExternalSetupFlow = ExternalSettingsFlowType.NONE
+            pausedByLifecycle = false
+            pausedByAudioFocus = false
             audioManager.stopCurrentAudio()
 
             val current = _state.value.currentStep
@@ -123,7 +295,9 @@ class VoiceGuideEngine(
 
             val next = stepManager.nextStep(current)
             if (next != null) {
-                startStepLocked(next)
+                val shouldPlay = !setupCompletedDuringSession
+                loopEnabled = shouldPlay
+                startVisualStepLocked(next, shouldPlayAudio = shouldPlay)
             } else {
                 finishAndCloseGuideLocked(markCompleted = true)
             }
@@ -131,7 +305,7 @@ class VoiceGuideEngine(
     }
 
     /**
-     * Jumps cleanly or closes on user skip without leaving any audio running.
+     * Immediately stops voice playback, cancels any queued loop clip, and closes the guide.
      */
     fun skipOrCloseGuide() {
         synchronized(stateLock) {
@@ -140,10 +314,30 @@ class VoiceGuideEngine(
         }
     }
 
+    /**
+     * Observes live IME setup state while the guide is open. The moment keyboard setup
+     * transitions from incomplete to complete (`isEnabled && isSelected`), stops voice playback
+     * immediately and disables further looping for this session.
+     */
+    fun onImeStatusUpdated(imeStatus: ImeStatus) {
+        synchronized(stateLock) {
+            if (!_state.value.isGuideOpen) return
+            val isFullySetup = imeStatus.isEnabled && imeStatus.isSelected
+            if (!isFullySetup) {
+                sawIncompleteSetupInSession = true
+                return
+            }
+            if (sawIncompleteSetupInSession && !setupCompletedDuringSession) {
+                stopVoiceOnSetupCompleteLocked()
+            }
+        }
+    }
+
     fun notifyLaunchingExternalSystemSetup(flowType: ExternalSettingsFlowType) {
         synchronized(stateLock) {
             if (!_state.value.isGuideOpen) return
             pendingExternalSetupFlow = flowType
+            pausedByLifecycle = false
             if (audioManager.pauseCurrentAudio() || _state.value.playbackState == VoiceGuidePlaybackState.PLAYING) {
                 _state.value = _state.value.copy(
                     playbackState = VoiceGuidePlaybackState.PAUSED,
@@ -156,9 +350,11 @@ class VoiceGuideEngine(
     }
 
     /**
-     * Advances ONLY when the user genuinely returned from launching Enable/Activate Android
-     * IME system UI and the requested IME status was fulfilled. Returning from a plain app
-     * minimize/reopen never triggers audio playback.
+     * Handles returning from launching Enable/Activate Android IME system UI:
+     * - When setup is complete (`isEnabled && isSelected` after incomplete setup), stops voice
+     *   playback immediately and updates the visual confirmation step if applicable.
+     * - When only Step 1 (Enable) succeeded, advances to Activate step and plays its audio.
+     * - When the user backed out without finishing setup, resumes the voice loop cleanly.
      */
     fun onExternalSystemSetupReturned(imeStatus: ImeStatus) {
         synchronized(stateLock) {
@@ -168,18 +364,38 @@ class VoiceGuideEngine(
                 return
             }
             val current = _state.value.currentStep
+            val isFullySetup = imeStatus.isEnabled && imeStatus.isSelected
+
+            if (!isFullySetup) {
+                sawIncompleteSetupInSession = true
+            }
+
             when {
+                isFullySetup && (sawIncompleteSetupInSession || flow == ExternalSettingsFlowType.IME_PICKER) -> {
+                    if (current == VoiceGuideStep.ACTIVATE_KEYBOARD || current == VoiceGuideStep.ENABLE_KEYBOARD) {
+                        progressManager.markStepCompleted(current)
+                        val info = stepManager.describe(VoiceGuideStep.SETUP_COMPLETE)
+                        _state.value = _state.value.copy(
+                            currentStep = info.currentStep,
+                            stepIndex = info.stepIndex,
+                            totalSteps = info.totalSteps,
+                            progressFraction = info.progressFraction
+                        )
+                    }
+                    stopVoiceOnSetupCompleteLocked()
+                }
                 flow == ExternalSettingsFlowType.IME_SETTINGS &&
                     current == VoiceGuideStep.ENABLE_KEYBOARD &&
                     imeStatus.isEnabled -> {
                     progressManager.markStepCompleted(current)
-                    startStepLocked(VoiceGuideStep.ACTIVATE_KEYBOARD)
+                    pausedByLifecycle = false
+                    pausedByAudioFocus = false
+                    loopEnabled = true
+                    startVisualStepLocked(VoiceGuideStep.ACTIVATE_KEYBOARD, shouldPlayAudio = true)
                 }
-                flow == ExternalSettingsFlowType.IME_PICKER &&
-                    current == VoiceGuideStep.ACTIVATE_KEYBOARD &&
-                    imeStatus.isSelected -> {
-                    progressManager.markStepCompleted(current)
-                    startStepLocked(VoiceGuideStep.SETUP_COMPLETE)
+                canContinueLoopLocked() && !pausedByAudioFocus -> {
+                    pausedByLifecycle = false
+                    resumeOrRestartLoopClipLocked()
                 }
                 else -> Unit
             }
@@ -187,7 +403,8 @@ class VoiceGuideEngine(
     }
 
     /**
-     * Handles app backgrounding / screen pause cleanly without resetting the current step.
+     * Pauses playback immediately on app backgrounding / screen pause so zero background
+     * voice ever plays when the user leaves the app.
      */
     fun onLifecyclePaused() {
         synchronized(stateLock) {
@@ -197,6 +414,7 @@ class VoiceGuideEngine(
             }
             if (_state.value.playbackState == VoiceGuidePlaybackState.PLAYING) {
                 audioManager.pauseCurrentAudio()
+                pausedByLifecycle = true
                 _state.value = _state.value.copy(
                     playbackState = VoiceGuidePlaybackState.PAUSED,
                     isContinueReady = true
@@ -206,29 +424,49 @@ class VoiceGuideEngine(
     }
 
     /**
-     * Intentionally does NOT replay or auto-start audio on app resume/reopen so minimizing
-     * and reopening the app produces zero unexpected playback.
+     * Resumes playback cleanly when returning to the foreground ONLY if the guide is still
+     * open, setup is still incomplete, the user didn't pause via audio focus or external setup
+     * flow, and the engine was previously paused by app backgrounding.
      */
     fun onLifecycleResumed() {
-        // Explicit no-op: resume never restarts or replays audio automatically.
+        synchronized(stateLock) {
+            if (!_state.value.isGuideOpen) return
+            if (!pausedByLifecycle) return
+            if (pendingExternalSetupFlow != ExternalSettingsFlowType.NONE) return
+            if (pausedByAudioFocus || !canContinueLoopLocked()) {
+                pausedByLifecycle = false
+                return
+            }
+            pausedByLifecycle = false
+            resumeOrRestartLoopClipLocked()
+        }
     }
 
     fun release() {
         synchronized(stateLock) {
             pendingExternalSetupFlow = ExternalSettingsFlowType.NONE
+            pausedByLifecycle = false
+            pausedByAudioFocus = false
+            loopEnabled = false
             audioManager.release()
             _state.value = _state.value.copy(
                 playbackState = if (_state.value.playbackState == VoiceGuidePlaybackState.PLAYING) {
                     VoiceGuidePlaybackState.PAUSED
                 } else {
                     _state.value.playbackState
-                }
+                },
+                activeAudioFileName = null
             )
         }
     }
 
-    private fun startStepLocked(step: VoiceGuideStep) {
+    private fun canContinueLoopLocked(): Boolean {
+        return _state.value.isGuideOpen && loopEnabled && !setupCompletedDuringSession
+    }
+
+    private fun startVisualStepLocked(step: VoiceGuideStep, shouldPlayAudio: Boolean) {
         audioManager.stopCurrentAudio()
+        audioLoopStep = step
         val info = stepManager.describe(step)
         progressManager.markStepVisited(step)
 
@@ -238,85 +476,62 @@ class VoiceGuideEngine(
             stepIndex = info.stepIndex,
             totalSteps = info.totalSteps,
             progressFraction = info.progressFraction,
-            playbackState = VoiceGuidePlaybackState.IDLE,
+            playbackState = if (shouldPlayAudio) VoiceGuidePlaybackState.IDLE else VoiceGuidePlaybackState.COMPLETED,
             isAudioMissing = false,
-            isContinueReady = false,
-            activeAudioFileName = step.audioFileName,
+            isContinueReady = !shouldPlayAudio,
+            activeAudioFileName = if (shouldPlayAudio) step.audioFileName else null,
             errorMessage = null
         )
 
-        audioManager.playStepAudio(
-            step = step,
-            callback = object : VoiceGuideAudioManager.EventCallback {
-                override fun onAudioStarted(step: VoiceGuideStep) {
-                    synchronized(stateLock) {
-                        if (!_state.value.isGuideOpen || _state.value.currentStep != step) return
-                        _state.value = _state.value.copy(
-                            playbackState = VoiceGuidePlaybackState.PLAYING,
-                            isAudioMissing = false,
-                            isContinueReady = false,
-                            activeAudioFileName = step.audioFileName,
-                            errorMessage = null
-                        )
-                    }
-                }
+        if (shouldPlayAudio) {
+            playAudioClipLocked(step)
+        }
+    }
 
-                override fun onAudioCompleted(step: VoiceGuideStep) {
-                    synchronized(stateLock) {
-                        if (!_state.value.isGuideOpen || _state.value.currentStep != step) return
-                        progressManager.markStepCompleted(step)
-                        _state.value = _state.value.copy(
-                            playbackState = VoiceGuidePlaybackState.COMPLETED,
-                            isAudioMissing = false,
-                            isContinueReady = true,
-                            activeAudioFileName = null,
-                            errorMessage = null
-                        )
-                    }
-                }
+    private fun playAudioClipLocked(step: VoiceGuideStep) {
+        audioLoopStep = step
+        audioManager.playStepAudio(step = step, callback = audioCallback)
+    }
 
-                override fun onAudioMissing(step: VoiceGuideStep) {
-                    synchronized(stateLock) {
-                        if (!_state.value.isGuideOpen || _state.value.currentStep != step) return
-                        _state.value = _state.value.copy(
-                            playbackState = VoiceGuidePlaybackState.ERROR,
-                            isAudioMissing = true,
-                            isContinueReady = true,
-                            activeAudioFileName = null,
-                            errorMessage = null
-                        )
-                    }
-                }
+    private fun queueNextLoopClipIfEligibleLocked(afterStep: VoiceGuideStep) {
+        if (!canContinueLoopLocked()) return
+        val nextStep = stepManager.nextLoopStep(afterStep)
+        audioManager.queueNextStepAudio(nextStep = nextStep, callback = audioCallback)
+    }
 
-                override fun onAudioError(step: VoiceGuideStep, message: String) {
-                    synchronized(stateLock) {
-                        if (!_state.value.isGuideOpen || _state.value.currentStep != step) return
-                        _state.value = _state.value.copy(
-                            playbackState = VoiceGuidePlaybackState.ERROR,
-                            isAudioMissing = false,
-                            isContinueReady = true,
-                            activeAudioFileName = null,
-                            errorMessage = message
-                        )
-                    }
-                }
+    private fun resumeOrRestartLoopClipLocked() {
+        val resumed = audioManager.resumeCurrentAudio()
+        if (resumed) {
+            _state.value = _state.value.copy(
+                playbackState = VoiceGuidePlaybackState.PLAYING,
+                activeAudioFileName = audioLoopStep.audioFileName,
+                errorMessage = null
+            )
+            queueNextLoopClipIfEligibleLocked(afterStep = audioLoopStep)
+        } else {
+            playAudioClipLocked(audioLoopStep)
+        }
+    }
 
-                override fun onAudioInterrupted(step: VoiceGuideStep) {
-                    synchronized(stateLock) {
-                        if (!_state.value.isGuideOpen || _state.value.currentStep != step) return
-                        if (_state.value.playbackState == VoiceGuidePlaybackState.PLAYING) {
-                            _state.value = _state.value.copy(
-                                playbackState = VoiceGuidePlaybackState.PAUSED,
-                                isContinueReady = true
-                            )
-                        }
-                    }
-                }
-            }
+    private fun stopVoiceOnSetupCompleteLocked() {
+        setupCompletedDuringSession = true
+        loopEnabled = false
+        pausedByLifecycle = false
+        pausedByAudioFocus = false
+        audioManager.stopCurrentAudio()
+        _state.value = _state.value.copy(
+            playbackState = VoiceGuidePlaybackState.COMPLETED,
+            isAudioMissing = false,
+            isContinueReady = true,
+            activeAudioFileName = null,
+            errorMessage = null
         )
     }
 
     private fun finishAndCloseGuideLocked(markCompleted: Boolean) {
+        loopEnabled = false
+        pausedByLifecycle = false
+        pausedByAudioFocus = false
         audioManager.stopCurrentAudio()
         if (markCompleted) {
             progressManager.markGuideCompleted()

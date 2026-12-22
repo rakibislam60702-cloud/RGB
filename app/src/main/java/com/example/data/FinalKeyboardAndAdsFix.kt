@@ -68,11 +68,12 @@ object FinalKeyboardAndAdsFix {
         return !category.requiresAd || when (category) {
             SectionCategory.CUSTOM_BACKGROUND,
             SectionCategory.STICKER,
-            SectionCategory.EMOJI -> true
-            SectionCategory.AI_FEATURE,
+            SectionCategory.EMOJI,
+            SectionCategory.AI_FEATURE -> true
             SectionCategory.ROMANCE_BENGALI,
             SectionCategory.TOUCH_EFFECT,
             SectionCategory.TRIAL_TOUCH_EFFECT,
+            SectionCategory.SPECIAL_EFFECT,
             SectionCategory.THEME,
             SectionCategory.RGB_EFFECT,
             SectionCategory.SOUND_EFFECT -> false
@@ -88,11 +89,12 @@ object FinalKeyboardAndAdsFix {
     // 2. UNIVERSAL REWARDED AD LOADER (WORKS ON ANY DEVICE + AUTO RETRY/FALLBACK)
     // -------------------------------------------------------------------------
     fun initAndPreloadAds(context: Context) {
-        if (isRunningInRobolectric()) return
         val appContext = context.applicationContext ?: context
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric()) return
         if (isAdsInitialized.compareAndSet(false, true)) {
             runSmoothBackground {
-                runCatching { MobileAds.initialize(appContext) }
+                KeyboardMonetizationEngine.initializeMobileAdsOnce(appContext, isVip = false)
                 postOnMain { preloadRewardedAd(appContext) }
             }
         } else {
@@ -111,11 +113,12 @@ object FinalKeyboardAndAdsFix {
     }
 
     fun preloadRewardedAd(context: Context, useTestFallback: Boolean = false) {
-        if (isRunningInRobolectric()) return
         val appContext = context.applicationContext ?: context
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric()) return
         if (cachedRewardedAd != null || !isLoading.compareAndSet(false, true)) return
 
-        val unitId = if (useTestFallback) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
+        val unitId = if (useTestFallback || com.example.BuildConfig.DEBUG) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
         postOnMain {
             runCatching {
                 RewardedAd.load(
@@ -158,7 +161,10 @@ object FinalKeyboardAndAdsFix {
         onRewardUnlocked: () -> Unit,
         onLoadingOrFailed: (String) -> Unit
     ) {
-        if (!shouldShowAdForItem(category, isVip)) {
+        val effectiveAdFree = isVip || runCatching {
+            KeyboardMonetizationEngine.getInstance(activity).hasActiveAdFreeAccess()
+        }.getOrDefault(false)
+        if (!shouldShowAdForItem(category, effectiveAdFree)) {
             onRewardUnlocked()
             return
         }

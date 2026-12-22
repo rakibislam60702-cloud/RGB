@@ -30,8 +30,8 @@ class KeyboardMonetizationEngineConfigTest {
         assertFalse(SectionCategory.EMOJI.requiresAd)
         assertFalse(SectionCategory.CUSTOM_BACKGROUND.requiresAd)
 
-        assertTrue(SectionCategory.AI_FEATURE.requiresAd)
-        assertEquals(3, SectionCategory.AI_FEATURE.defaultAdsRequired)
+        assertFalse(SectionCategory.AI_FEATURE.requiresAd)
+        assertEquals(0, SectionCategory.AI_FEATURE.defaultAdsRequired)
         assertEquals(3, SectionCategory.ROMANCE_BENGALI.defaultAdsRequired)
         assertEquals(3, SectionCategory.TRIAL_TOUCH_EFFECT.initialFreeDays)
         assertEquals(1, SectionCategory.TRIAL_TOUCH_EFFECT.defaultAdsRequired)
@@ -130,7 +130,7 @@ class KeyboardMonetizationEngineConfigTest {
         assertFalse(FinalKeyboardAndAdsFix.isItemFree(SectionCategory.THEME))
 
         assertFalse(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.CUSTOM_BACKGROUND, isVip = false))
-        assertTrue(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.AI_FEATURE, isVip = false))
+        assertFalse(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.AI_FEATURE, isVip = false))
         assertFalse(FinalKeyboardAndAdsFix.shouldShowAdForItem(SectionCategory.AI_FEATURE, isVip = true))
 
         val longText = "A".repeat(250)

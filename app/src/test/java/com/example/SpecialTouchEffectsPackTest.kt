@@ -1,14 +1,17 @@
 package com.example
 
 import com.example.data.BannerPresetCatalog
-import com.example.data.FinalKeyboardAndAdsFix
 import com.example.data.LicenseUiState
 import com.example.data.MonetizationKeys
+import com.example.data.SectionCategory
+import com.example.model.KeyDeformMode
 import com.example.model.KeyboardSettings
+import com.example.model.SpecialEffectBehavior
+import com.example.model.SpecialEffectCategory
+import com.example.model.SpecialEffectsCatalog
 import com.example.model.TouchEffectCategory
-import com.example.model.TouchEffectVisualStyle
 import com.example.model.TouchTypingEffect
-import com.example.rgbkeyboard.SpecialTouchEffectsRenderer
+import com.example.rgbkeyboard.SpecialTouchKeyTransform
 import com.example.rgbkeyboard.SpecialTouchSlotPool
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -16,211 +19,146 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+/**
+ * Pure JVM verification for the 70 VIP Special Effects Pack.
+ */
 class SpecialTouchEffectsPackTest {
 
-    private val expectedSpecialEffects = listOf(
-        TouchTypingEffect.SPECIAL_AURORA_RIPPLE,
-        TouchTypingEffect.SPECIAL_LIQUID_GLASS_PRESS,
-        TouchTypingEffect.SPECIAL_JELLY_FLEX,
-        TouchTypingEffect.SPECIAL_ELECTRIC_TRACE,
-        TouchTypingEffect.SPECIAL_INK_BLOOM,
-        TouchTypingEffect.SPECIAL_HOLO_PRISM,
-        TouchTypingEffect.SPECIAL_MAGNETIC_ORBIT,
-        TouchTypingEffect.SPECIAL_EMBER_GLOW,
-        TouchTypingEffect.SPECIAL_SOFT_SPRING,
-        TouchTypingEffect.SPECIAL_PIXEL_BURST
-    )
+    @Test
+    fun specialEffectsPack_hasExactly70VipEffects_across7CategoriesOf10() {
+        val special = TouchTypingEffect.specialEffects
+        assertEquals("Expected exactly 70 Special Effects", 70, special.size)
+        assertEquals(70, TouchTypingEffect.byCategory(TouchEffectCategory.SPECIAL_EFFECTS).size)
+        assertEquals(70, SpecialEffectsCatalog.specs.size)
+
+        // Exact 7 categories x 10 unique effects
+        assertEquals(7, SpecialEffectCategory.entries.size)
+        for (cat in SpecialEffectCategory.entries) {
+            val catEffects = SpecialEffectsCatalog.effectsForCategory(cat)
+            assertEquals("Category ${cat.displayName} must contain exactly 10 effects", 10, catEffects.size)
+        }
+
+        // All 35 distinct behaviors are actively used across the 70 effects
+        val usedBehaviors = SpecialEffectsCatalog.specs.map { it.behavior }.toSet()
+        assertEquals("Expected all 35 distinct behaviors used", SpecialEffectBehavior.entries.size, usedBehaviors.size)
+
+        // Unique IDs, unique display names, unique short labels
+        assertEquals("Duplicate IDs found", 70, special.map { it.id }.toSet().size)
+        assertEquals("Duplicate displayNames found", 70, special.map { it.displayName }.toSet().size)
+        assertEquals("Duplicate shortLabels found", 70, special.map { it.shortLabel }.toSet().size)
+    }
 
     @Test
-    fun `special effects live strictly inside TouchEffectCategory SPECIAL_EFFECTS without altering existing 208 catalog`() {
-        val specialList = TouchTypingEffect.byCategory(TouchEffectCategory.SPECIAL_EFFECTS)
-        assertEquals(10, specialList.size)
-        assertEquals(expectedSpecialEffects, specialList)
-        assertEquals(10, specialList.map { it.id }.distinct().size)
-        assertEquals(10, specialList.map { it.visualStyle }.distinct().size)
+    fun specialEffectsPack_zeroFree_allVipOrDoubleAdUnlock() {
+        val special = TouchTypingEffect.specialEffects
+        val expiredNonVip = LicenseUiState(isTrialExpired = true)
 
-        // Existing 208 Touch Response effects & categories remain completely untouched
-        val allStandardTouch = TouchTypingEffect.byCategory(TouchEffectCategory.ALL)
-        assertEquals(208, allStandardTouch.size)
-        assertEquals(208, TouchTypingEffect.activeEffects.size)
+        for (fx in special) {
+            assertTrue("Expected isSpecialEffect=true for ${fx.id}", fx.isSpecialEffect)
+            assertTrue("Expected isVipEffect=true for ${fx.id}", fx.isVipEffect)
+            assertEquals("Expected TouchEffectCategory.SPECIAL_EFFECTS for ${fx.id}", TouchEffectCategory.SPECIAL_EFFECTS, fx.category)
+            assertEquals("Expected VIP badge for ${fx.id}", "VIP", fx.badge)
+            assertFalse("Badge must not say Free for ${fx.id}", fx.badge.contains("Free", ignoreCase = true))
 
-        val nonSpecialCategories = listOf(
-            TouchEffectCategory.ALL,
-            TouchEffectCategory.AI_NEURAL,
-            TouchEffectCategory.QUANTUM_SPACE,
-            TouchEffectCategory.CYBER_LASER,
-            TouchEffectCategory.PLASMA_ELEMENTAL,
-            TouchEffectCategory.PRISM_CHRONO
-        )
-        nonSpecialCategories.forEach { cat ->
-            val items = TouchTypingEffect.byCategory(cat)
-            specialList.forEach { specialFx ->
-                assertFalse(
-                    "Special effect ${specialFx.id} leaked into $cat",
-                    items.contains(specialFx)
-                )
-            }
+            // Double rewarded ad unlock (2 ads -> 15 days)
+            val cat = MonetizationKeys.touchEffectCategory(fx)
+            assertEquals("Special Effects must use SectionCategory.SPECIAL_EFFECT", SectionCategory.SPECIAL_EFFECT, cat)
+            assertTrue("Special Effects must require rewarded ads for non-VIP", cat.requiresAd)
+            assertEquals("Special Effects must require exactly 2 ads", 2, cat.defaultAdsRequired)
+            assertEquals("Special Effects must unlock for 15 days", 15, cat.defaultUnlockDays)
+
+            // Strictly locked for non-VIP expired users without ad completion
+            assertFalse(
+                "Expected ${fx.id} locked for non-VIP user",
+                expiredNonVip.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
+            )
+
+            // Every effect has a valid spec and a valid matching built-in banner preset
+            val spec = SpecialEffectsCatalog.specFor(fx)
+            assertEquals(fx.id, spec.effectId)
+            val mappedPresetId = BannerPresetCatalog.defaultBannerForTouchEffect(fx)
+            assertEquals(spec.matchingPresetId, mappedPresetId)
+            assertNotNull(
+                "Invalid matchingPresetId '$mappedPresetId' for ${fx.id}",
+                BannerPresetCatalog.findById(mappedPresetId)
+            )
         }
     }
 
     @Test
-    fun `all 10 special effects are strictly free with zero ads, zero VIP gate, and expired-trial immunity`() {
-        val expiredState = LicenseUiState(
-            isTrialExpired = true,
-            remainingMillis = 0L,
-            remainingSeconds = 0L,
-            isLifetimeUnlocked = false
-        )
+    fun standard208Effects_remainCompletelyUntouched() {
+        val standard = TouchTypingEffect.activeEffects
+        assertEquals("Standard Touch FX count must remain 208", 208, standard.size)
+        assertTrue(standard.none { it.isSpecialEffect })
+        assertEquals(208, TouchTypingEffect.byCategory(TouchEffectCategory.ALL).size)
+    }
 
-        expectedSpecialEffects.forEach { fx ->
-            assertTrue("Expected isSpecialEffect=true for ${fx.id}", fx.isSpecialEffect)
-            assertFalse("Expected isVipEffect=false for ${fx.id}", fx.isVipEffect)
-
-            val monetizationCat = MonetizationKeys.touchEffectCategory(fx)
-            assertFalse("${fx.id} must not require any ad", monetizationCat.requiresAd)
-            assertEquals(0, monetizationCat.defaultAdsRequired)
-            assertEquals(0, monetizationCat.defaultUnlockDays)
-            assertFalse(
-                "${fx.id} must never trigger ad dialog",
-                FinalKeyboardAndAdsFix.shouldShowAdForItem(monetizationCat, isVip = false)
-            )
-            assertTrue(
-                "${fx.id} must remain unlocked even if trial expires",
-                expiredState.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect)
-            )
-
-            // Persistence & preset lookup safety
+    @Test
+    fun settingsPersistence_roundTripsAll70SpecialEffects() {
+        for (fx in TouchTypingEffect.specialEffects) {
             assertEquals(fx, TouchTypingEffect.fromSavedName(fx.name))
             assertEquals(fx, TouchTypingEffect.fromSavedName(fx.id))
-            assertNotNull(BannerPresetCatalog.defaultBannerForTouchEffect(fx))
         }
+        val sample = TouchTypingEffect.specialEffects.first()
+        val settings = KeyboardSettings().copy(touchEffect = sample)
+        assertEquals(sample, settings.touchEffect)
     }
 
     @Test
-    fun `only a single touch effect can be active at a time in KeyboardSettings`() {
-        var settings = KeyboardSettings()
-        assertEquals(TouchTypingEffect.TOUCH_SHOCKWAVE_RING, settings.touchEffect)
-
-        settings = settings.copy(touchEffect = TouchTypingEffect.SPECIAL_AURORA_RIPPLE)
-        assertEquals(TouchTypingEffect.SPECIAL_AURORA_RIPPLE, settings.touchEffect)
-
-        settings = settings.copy(touchEffect = TouchTypingEffect.SPECIAL_SOFT_SPRING)
-        assertEquals(TouchTypingEffect.SPECIAL_SOFT_SPRING, settings.touchEffect)
-
-        settings = settings.copy(touchEffect = TouchTypingEffect.NONE)
-        assertEquals(TouchTypingEffect.NONE, settings.touchEffect)
-    }
-
-    @Test
-    fun `slot pool enforces zero idle animation, non-restarting hold, and clean release or cancel decay`() {
+    fun slotPool_storesActualTouchCoordinates_supportsRapidMultiTouch_andStopsNaturally() {
         val pool = SpecialTouchSlotPool()
-        val style = TouchEffectVisualStyle.AURORA_RIPPLE
+        val fx = TouchTypingEffect.VIP_SE_INFERNO_PLUME
+        val duration = SpecialEffectsCatalog.specFor(fx).durationMs
 
-        // 1. Zero idle animations before first press
-        assertFalse(pool.hasActiveAnimations(style, 1000L))
+        // Initially zero idle activity
+        assertFalse(pool.hasActive(duration, nowMs = 0L))
+        assertEquals(0, pool.activeCount())
 
-        // 2. Press key -> starts animation cleanly
-        pool.onKeyDown("a", 10f, 20f, 110f, 140f, 12f, 1, 0, 1000L)
-        assertTrue(pool.hasActiveAnimations(style, 1010L))
-        assertEquals(1000L, pool.findSlot("a")?.pressedAtMs)
+        // Press with real touch offset (not center)
+        pool.onKeyDown(keyId = "k_42", left = 100f, top = 200f, right = 180f, bottom = 260f, cornerRadius = 8f, rowIndex = 1, colIndex = 2, nowMs = 1000L, touchX = 112f, touchY = 248f)
+        val slot = pool.findSlot("k_42")!!
+        assertEquals(112f, slot.touchX, 0.01f)
+        assertEquals(248f, slot.touchY, 0.01f)
+        assertTrue(pool.hasActive(duration, nowMs = 1050L))
 
-        // 3. Re-sending key down while still held must NOT restart pressedAtMs
-        pool.onKeyDown("a", 10f, 20f, 110f, 140f, 12f, 1, 0, 1050L)
-        assertEquals(1000L, pool.findSlot("a")?.pressedAtMs)
+        // Release and verify expiration stops cleanly
+        pool.onKeyRelease(keyId = "k_42", nowMs = 1100L)
+        assertTrue(pool.hasActive(duration, nowMs = 1100L + duration - 50L))
+        assertFalse(pool.hasActive(duration, nowMs = 1100L + duration + 10L))
+        pool.pruneExpired(duration, nowMs = 1100L + duration + 10L)
+        assertEquals(0, pool.activeCount())
 
-        // 4. Holding beyond settle duration stops frame wakeups until released (no infinite hold loop)
-        val settleMs = SpecialTouchEffectsRenderer.heldSettleDurationMs(style)
-        assertFalse(pool.hasActiveAnimations(style, 1000L + settleMs + 25L))
-
-        // 5. Releasing starts clean fade-out and expires after releaseDecayDurationMs
-        val releaseAt = 1500L
-        pool.onKeyRelease("a", releaseAt)
-        assertTrue(pool.hasActiveAnimations(style, releaseAt + 20L))
-
-        val decayMs = SpecialTouchEffectsRenderer.releaseDecayDurationMs(style)
-        assertFalse(pool.hasActiveAnimations(style, releaseAt + decayMs + 5L))
-        assertEquals(null, pool.findSlot("a"))
-
-        // 6. ACTION_CANCEL releases held keys cleanly
-        pool.onKeyDown("s", 120f, 20f, 220f, 140f, 12f, 1, 1, 2000L)
-        assertTrue(pool.hasActiveAnimations(style, 2010L))
-        pool.onCancelAll(2050L)
-        assertEquals(2050L, pool.findSlot("s")?.releasedAtMs)
-        assertFalse(pool.hasActiveAnimations(style, 2050L + decayMs + 5L))
+        // Rapid multi-touch burst beyond capacity overwrites oldest cleanly
+        for (k in 0 until 12) {
+            pool.onKeyDown("k_$k", 0f, 0f, 50f, 50f, 6f, 0, k, nowMs = 2000L + k * 25L, touchX = k * 30f, touchY = 25f)
+        }
+        assertEquals(SpecialTouchSlotPool.MAX_ACTIVE_KEYS, pool.activeCount())
+        pool.onCancelAll(nowMs = 2500L)
+        pool.pruneExpired(duration, nowMs = 2500L + duration + 100L)
+        assertEquals(0, pool.activeCount())
     }
 
     @Test
-    fun `deformation physics match each effect spec and stay disabled for non-deforming effects`() {
-        val out = SpecialTouchEffectsRenderer.KeyVisualTransform()
+    fun keyDeformPhysics_produceDistinctMotionProfiles() {
+        val out = SpecialTouchKeyTransform()
 
-        // 1. Soft Spring: pure proportional scale-down (~0.90) with zero skew, rebounds toward 1.0 on release
-        SpecialTouchEffectsRenderer.computeTransformValues(
-            style = TouchEffectVisualStyle.SOFT_SPRING,
-            pressedAtMs = 1000L,
-            releasedAtMs = null,
-            nowMs = 1100L,
-            out = out
-        )
-        assertTrue(out.hasTransform)
-        assertEquals(out.scaleX, out.scaleY, 0.0001f)
-        assertTrue("Expected press compression < 0.94, got ${out.scaleX}", out.scaleX < 0.94f)
-        assertEquals(0f, out.skewX, 0.0001f)
+        // GLASS_DIP: uniform dip while held, settles cleanly to 1f
+        SpecialTouchSlotPool.computeDeform(KeyDeformMode.GLASS_DIP, held = true, heldMs = 60L, releasedMs = 0L, out = out)
+        assertEquals(out.scaleX, out.scaleY, 0.001f)
+        assertTrue(out.scaleX < 0.96f)
 
-        SpecialTouchEffectsRenderer.computeTransformValues(
-            style = TouchEffectVisualStyle.SOFT_SPRING,
-            pressedAtMs = 1000L,
-            releasedAtMs = 1100L,
-            nowMs = 1420L,
-            out = out
-        )
-        assertTrue(kotlin.math.abs(out.scaleX - 1f) < 0.03f)
+        // JELLY_FLEX: squash-and-stretch (wider X, shorter Y, skew)
+        SpecialTouchSlotPool.computeDeform(KeyDeformMode.JELLY_FLEX, held = true, heldMs = 80L, releasedMs = 0L, out = out)
+        assertTrue(out.scaleX > 1.03f)
+        assertTrue(out.scaleY < 0.92f)
+        assertTrue(out.skewX != 0f)
 
-        // 2. Jelly Flex: asymmetric horizontal widen + vertical compress + subtle shear skew
-        SpecialTouchEffectsRenderer.computeTransformValues(
-            style = TouchEffectVisualStyle.JELLY_FLEX,
-            pressedAtMs = 1000L,
-            releasedAtMs = null,
-            nowMs = 1160L,
-            out = out
-        )
-        assertTrue(out.hasTransform)
-        assertTrue("Expected Jelly scaleX > 1.0, got ${out.scaleX}", out.scaleX > 1.02f)
-        assertTrue("Expected Jelly scaleY < 1.0, got ${out.scaleY}", out.scaleY < 0.92f)
-        assertTrue("Expected subtle Jelly skew", out.skewX > 0.01f)
+        // SOFT_SPRING: damped rebound then settles to rest
+        SpecialTouchSlotPool.computeDeform(KeyDeformMode.SOFT_SPRING, held = false, heldMs = 60L, releasedMs = 460L, out = out)
+        assertTrue(kotlin.math.abs(out.scaleX - 1f) < 0.02f)
 
-        // 3. Liquid Glass Press: gentle dip without shear
-        SpecialTouchEffectsRenderer.computeTransformValues(
-            style = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
-            pressedAtMs = 1000L,
-            releasedAtMs = null,
-            nowMs = 1120L,
-            out = out
-        )
-        assertTrue(out.hasTransform)
-        assertEquals(out.scaleX, out.scaleY, 0.0001f)
-        assertTrue(out.scaleX in 0.93f..0.96f)
-        assertEquals(0f, out.skewX, 0.0001f)
-
-        // 4. Remaining 7 Special Effects must NOT warp key geometry
-        listOf(
-            TouchEffectVisualStyle.AURORA_RIPPLE,
-            TouchEffectVisualStyle.ELECTRIC_TRACE,
-            TouchEffectVisualStyle.INK_BLOOM,
-            TouchEffectVisualStyle.HOLO_PRISM,
-            TouchEffectVisualStyle.MAGNETIC_ORBIT,
-            TouchEffectVisualStyle.EMBER_GLOW,
-            TouchEffectVisualStyle.PIXEL_BURST
-        ).forEach { style ->
-            SpecialTouchEffectsRenderer.computeTransformValues(
-                style = style,
-                pressedAtMs = 1000L,
-                releasedAtMs = null,
-                nowMs = 1040L,
-                out = out
-            )
-            assertFalse("$style should not deform keycap", out.hasTransform)
-            assertEquals(1f, out.scaleX, 0.0001f)
-            assertEquals(1f, out.scaleY, 0.0001f)
-        }
+        // IMPACT_PUNCH: snappy compression while held
+        SpecialTouchSlotPool.computeDeform(KeyDeformMode.IMPACT_PUNCH, held = true, heldMs = 50L, releasedMs = 0L, out = out)
+        assertTrue(out.scaleX < 0.94f)
     }
 }

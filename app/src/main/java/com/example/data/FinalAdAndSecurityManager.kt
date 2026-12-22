@@ -109,15 +109,17 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
     private var isSdkInitializeStarted: Boolean = false
 
     fun initializeMobileAds() {
-        if (isRunningInRobolectric() || isSdkInitializeStarted) return
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric() || isSdkInitializeStarted) return
         isSdkInitializeStarted = true
-        runCatching {
-            MobileAds.initialize(appContext) {
-                _adUiState.update { it.copy(isSdkInitialized = true) }
-                preloadRewardedAd()
-            }
-        }.onFailure { err ->
-            Log.w(TAG, "MobileAds initialization deferred: ${err.message}")
+        val initialized = KeyboardMonetizationEngine.initializeMobileAdsOnce(
+            context = appContext,
+            isVip = false
+        ) {
+            _adUiState.update { it.copy(isSdkInitialized = true) }
+            preloadRewardedAd()
+        }
+        if (!initialized) {
             isSdkInitializeStarted = false
         }
     }
@@ -137,11 +139,11 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
     private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
 
     fun preloadRewardedAd(useTestFallback: Boolean = false) {
-        if (isRunningInRobolectric()) return
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric()) return
         if (!isSdkInitializeStarted) {
             initializeMobileAds()
         }
-        FinalKeyboardAndAdsFix.initAndPreloadAds(appContext)
         if (loadedRewardedAd != null || _adUiState.value.isLoadingAd) return
         if (!isOnline()) {
             _adUiState.update {
@@ -156,7 +158,7 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
 
         _adUiState.update { it.copy(isLoadingAd = true, errorMessage = null) }
         val adRequest = AdRequest.Builder().build()
-        val targetUnitId = if (useTestFallback) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else AdMobIds.REWARDED_AD_UNIT_ID
+        val targetUnitId = if (useTestFallback || com.example.BuildConfig.DEBUG) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else AdMobIds.REWARDED_AD_UNIT_ID
         runCatching {
             RewardedAd.load(
                 appContext,
@@ -220,6 +222,13 @@ class FinalAdAndSecurityManager private constructor(context: Context) {
         if (activity == null || activity.isFinishing || activity.isDestroyed) {
             _adUiState.update {
                 it.copy(errorMessage = "Please reopen the app window to watch a rewarded ad.")
+            }
+            return
+        }
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree) {
+            _adUiState.update {
+                it.copy(statusMessage = "Special Access Active • Ad-Free", errorMessage = null)
             }
             return
         }

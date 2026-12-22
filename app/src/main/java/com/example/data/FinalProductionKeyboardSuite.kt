@@ -342,11 +342,12 @@ object FinalProductionKeyboardSuite {
     }
 
     /**
-     * Syncs verified VIP status via RTDB keyed by SHA-256 hex of the Google account email:
-     * - If the user already holds genuine VIP locally, persists `isVip = true` to cloud backup.
-     * - If signing in on a new device where cloud backup says `isVip = true`, restores VIP seamlessly.
-     * - Normal non-VIP users always remain `isVip = false`.
+     * Legacy `/vip_accounts` unauthenticated HTTP sync has been disabled for security.
+     * Lifetime ad-free entitlements are now authoritatively verified through
+     * Firebase Realtime Database `/special_keys/{keyHash}` with Anonymous Auth
+     * and strict `database.rules.json` rules.
      */
+    @Suppress("UNUSED_PARAMETER")
     fun syncVerifiedVipAcrossDevices(
         context: Context,
         googleEmail: String,
@@ -354,63 +355,7 @@ object FinalProductionKeyboardSuite {
         hasLocalVerifiedVip: Boolean,
         onRestoredFromCloud: (Boolean) -> Unit = {}
     ) {
-        val normalizedEmail = googleEmail.trim().lowercase()
-        if (!normalizedEmail.contains("@") || !normalizedEmail.contains(".")) {
-            postOnMain { onRestoredFromCloud(false) }
-            return
-        }
-        val appContext = context.applicationContext ?: context
-        linkFreeGoogleAccountAndSyncVip(appContext, normalizedEmail, grantVipOnLogin = hasLocalVerifiedVip) { _, _ -> }
-
-        runSmoothBackground {
-            val emailHash = sha256Hex(normalizedEmail)
-            val endpoint = "${FirebaseRemoteManager.DATABASE_URL}vip_accounts/$emailHash.json"
-            var restored = false
-            if (hasLocalVerifiedVip) {
-                runCatching {
-                    val conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return@runCatching
-                    conn.requestMethod = "PATCH"
-                    conn.connectTimeout = 4_500
-                    conn.readTimeout = 4_500
-                    conn.doOutput = true
-                    conn.setRequestProperty("Content-Type", "application/json")
-                    val body = JSONObject().apply {
-                        put("email", normalizedEmail)
-                        put("isVip", true)
-                        put("rkId", rkId)
-                        put("updatedAtMs", System.currentTimeMillis())
-                    }.toString()
-                    OutputStreamWriter(conn.outputStream, StandardCharsets.UTF_8).use { it.write(body) }
-                    conn.responseCode
-                    conn.disconnect()
-                }
-            } else {
-                runCatching {
-                    val conn = (URL(endpoint).openConnection() as? HttpURLConnection) ?: return@runCatching
-                    conn.requestMethod = "GET"
-                    conn.connectTimeout = 4_500
-                    conn.readTimeout = 4_500
-                    if (conn.responseCode in 200..299) {
-                        val raw = conn.inputStream.bufferedReader().use { it.readText() }.trim()
-                        if (raw.isNotEmpty() && raw != "null") {
-                            val json = JSONObject(raw)
-                            if (json.optBoolean("isVip", false)) {
-                                restored = true
-                                val prefs = appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                                val sig = computeVipSignature(appContext, normalizedEmail, true)
-                                prefs.edit()
-                                    .putString(KEY_VIP_EMAIL, normalizedEmail)
-                                    .putBoolean(KEY_VIP_ACTIVE, true)
-                                    .putString(KEY_VIP_SIG, sig)
-                                    .apply()
-                            }
-                        }
-                    }
-                    conn.disconnect()
-                }
-            }
-            postOnMain { onRestoredFromCloud(restored) }
-        }
+        postOnMain { onRestoredFromCloud(false) }
     }
 
     private fun computeVipSignature(context: Context, email: String, active: Boolean): String {
@@ -420,11 +365,12 @@ object FinalProductionKeyboardSuite {
 
     // 9. Universal Rewarded Ad Preload + Fallback + Retry (prevents "Try again" across devices)
     fun initAndPreloadAds(context: Context) {
-        if (isRunningInRobolectric()) return
         val appContext = context.applicationContext ?: context
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric()) return
         postOnMain {
             try {
-                MobileAds.initialize(appContext) {}
+                KeyboardMonetizationEngine.initializeMobileAdsOnce(appContext, isVip = false)
                 preloadRewardedAd(appContext, useFallback = false)
             } catch (_: Exception) {
             }
@@ -440,10 +386,11 @@ object FinalProductionKeyboardSuite {
     }
 
     fun preloadRewardedAd(context: Context, useFallback: Boolean = false) {
-        if (isRunningInRobolectric()) return
-        if (isLoadingAd || cachedRewardedAd != null) return
         val appContext = context.applicationContext ?: context
-        val adUnit = if (useFallback) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
+        val isAdFree = runCatching { KeyboardMonetizationEngine.getInstance(appContext).hasActiveAdFreeAccess() }.getOrDefault(false)
+        if (isAdFree || isRunningInRobolectric()) return
+        if (isLoadingAd || cachedRewardedAd != null) return
+        val adUnit = if (useFallback || com.example.BuildConfig.DEBUG) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
         isLoadingAd = true
 
         postOnMain {
@@ -486,8 +433,10 @@ object FinalProductionKeyboardSuite {
         onEarned: (RewardItem?) -> Unit,
         onFallbackOrClosed: () -> Unit
     ) {
-        val isVip = isVipVerified(activity)
-        if (!shouldShowAd(categoryOrSection, isVip)) {
+        val isAdFree = runCatching {
+            KeyboardMonetizationEngine.getInstance(activity).hasActiveAdFreeAccess()
+        }.getOrDefault(false)
+        if (!shouldShowAd(categoryOrSection, isAdFree)) {
             postOnMain { onEarned(null) }
             return
         }

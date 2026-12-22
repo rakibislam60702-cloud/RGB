@@ -73,6 +73,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.engine.BanglaGuideScript
 import com.example.model.ImeStatus
 import com.example.ui.theme.GlassDialogSurface
@@ -697,6 +698,7 @@ internal fun OnboardingTopRightSkipButton(
 ) {
     Box(
         modifier = modifier
+            .zIndex(10f)
             .minimumInteractiveComponentSize()
             .shadow(
                 elevation = 8.dp,

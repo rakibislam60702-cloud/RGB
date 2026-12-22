@@ -97,6 +97,11 @@ enum class StudioEffectsCategory(
         title = "Themes",
         subtitle = "Complete Luxury Keyboard Themes",
         testTag = "category_card_themes"
+    ),
+    SPECIAL_EFFECTS(
+        title = "Special Effects",
+        subtitle = "Curated Signature Touch FX Pack",
+        testTag = "category_card_special_effects"
     )
 }
 

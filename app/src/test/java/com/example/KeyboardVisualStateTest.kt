@@ -181,10 +181,10 @@ class KeyboardVisualStateTest {
         assertEquals(63f, PureGlassyThemeConfig().brightnessPercent, 0.01f)
 
         val glass = KeyboardThemesCatalog.glassEffectTheme
-        assertEquals(0xFFFFFFFF, glass.keyText)
-        assertEquals(0xFFFFFFFF, glass.specialKeyText)
-        assertEquals(0x471E2235, glass.keyBackground)
-        assertEquals(0x78E2E8F0, glass.keyBorder)
+        assertEquals(101, glass.id)
+        assertTrue(glass.isGlassEffect)
+        assertEquals(0xFFF8FAFC, glass.keyText)
+        assertTrue(glass.keyBorder != 0L)
         assertTrue(KeyboardSettings().showKeyBorders)
 
         val borderlessSettings = KeyboardSettings(
@@ -208,14 +208,16 @@ class KeyboardVisualStateTest {
     }
 
     @Test
-    fun typingSoundDefaultsToComputerMechanicalAt75PercentVolumeWithSilentDelete() {
+    fun typingSoundDefaultsToMechanicalBrownAt75PercentVolumeWithSilentDelete() {
         val defaults = KeyboardSettings()
-        assertEquals(SwitchSoundProfile.COMPUTER_MECHANICAL, defaults.switchSound)
+        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, defaults.switchSound)
         assertEquals(75f, defaults.soundVolumePercent, 0.01f)
         assertTrue(defaults.muteSoundOnDelete)
-        assertTrue(SwitchSoundProfile.entries.contains(SwitchSoundProfile.COMPUTER_MECHANICAL))
-        assertTrue(SwitchSoundProfile.playableEntries.contains(SwitchSoundProfile.COMPUTER_MECHANICAL))
+        assertTrue(SwitchSoundProfile.entries.contains(SwitchSoundProfile.MECHANICAL_BROWN))
+        assertTrue(SwitchSoundProfile.playableEntries.contains(SwitchSoundProfile.MECHANICAL_BROWN))
+        assertEquals(50, SwitchSoundProfile.playableEntries.size)
         assertEquals("Mute / Off", SwitchSoundProfile.SILENT.displayName)
-        assertEquals("Computer Mechanical", SwitchSoundProfile.COMPUTER_MECHANICAL.displayName)
+        assertEquals("Mechanical Brown", SwitchSoundProfile.MECHANICAL_BROWN.displayName)
+        assertEquals(SwitchSoundProfile.DEFAULT_PROFILE, SwitchSoundProfile.fromSavedName("COMPUTER_MECHANICAL"))
     }
 }

@@ -325,6 +325,9 @@ object BannerPresetCatalog {
      * selecting a Touch Response automatically pairs it with a matching backdrop cleanly.
      */
     fun defaultBannerForTouchEffect(touchEffect: TouchTypingEffect): String {
+        if (touchEffect.isSpecialEffect) {
+            return com.example.model.SpecialEffectsCatalog.specFor(touchEffect).matchingPresetId
+        }
         return when (touchEffect) {
             TouchTypingEffect.NONE -> PRESET_DARK_CARBON
             TouchTypingEffect.TOUCH_SHOCKWAVE_RING -> PRESET_CUTE_CARTOON
@@ -392,11 +395,16 @@ data class CustomPhotoTheme(
     val presetId: String? = null,
     val downloadedThemeId: String? = null,
     val keyboardThemeId: Int = 0,
+    val galleryBackgroundId: String? = null,
+    val themeCustomBgPath: String? = null,
     val dimAlpha: Float = CustomBackgroundManager.DEFAULT_DIM_ALPHA,
     val updatedAtMs: Long = 0L
 ) {
     val hasPreset: Boolean
         get() = BannerPresetCatalog.findById(presetId) != null
+
+    val hasGalleryBackground: Boolean
+        get() = KeyboardBackgroundGallery.findById(galleryBackgroundId) != null
 
     val hasDownloadedCombo: Boolean
         get() = !downloadedThemeId.isNullOrBlank() && !photoPath.isNullOrBlank() && File(photoPath).exists()
@@ -407,15 +415,20 @@ data class CustomPhotoTheme(
     val hasKeyboardTheme: Boolean
         get() = resolvedKeyboardTheme != null
 
+    val hasThemeCustomBg: Boolean
+        get() = hasKeyboardTheme && !themeCustomBgPath.isNullOrBlank() && File(themeCustomBgPath).exists()
+
     val hasCustomGalleryPhoto: Boolean
-        get() = !hasPreset && !hasDownloadedCombo && !hasKeyboardTheme && !photoPath.isNullOrBlank() && File(photoPath).exists()
+        get() = !hasPreset && !hasGalleryBackground && !hasDownloadedCombo && !hasKeyboardTheme && !photoPath.isNullOrBlank() && File(photoPath).exists()
 
     val hasPhoto: Boolean
-        get() = hasPreset || hasKeyboardTheme || (!photoPath.isNullOrBlank() && File(photoPath).exists())
+        get() = hasPreset || hasGalleryBackground || hasKeyboardTheme || (!photoPath.isNullOrBlank() && File(photoPath).exists())
 
     val cacheKey: String
         get() = when {
+            hasThemeCustomBg -> "kbtheme_custom:$keyboardThemeId:$themeCustomBgPath:$updatedAtMs"
             hasKeyboardTheme -> "kbtheme:$keyboardThemeId:$updatedAtMs"
+            hasGalleryBackground -> "gallery:${galleryBackgroundId.orEmpty()}:$updatedAtMs"
             hasDownloadedCombo -> "combo:${downloadedThemeId.orEmpty()}:$updatedAtMs"
             hasPreset -> "preset:${presetId.orEmpty()}"
             !photoPath.isNullOrBlank() -> "file:$photoPath:$updatedAtMs"
@@ -448,11 +461,40 @@ class CustomBackgroundManager private constructor(
         }
     }
 
+    private val themeBgsDir: File by lazy {
+        runCatching {
+            File(context.filesDir, THEME_BGS_DIR_NAME).apply {
+                if (!exists()) mkdirs()
+            }
+        }.getOrElse {
+            runCatching { File(context.cacheDir, THEME_BGS_DIR_NAME) }.getOrElse { File(THEME_BGS_DIR_NAME) }
+        }
+    }
+
+    private val galleryBgsDir: File by lazy {
+        runCatching {
+            File(context.filesDir, GALLERY_BGS_DIR_NAME).apply {
+                if (!exists()) mkdirs()
+            }
+        }.getOrElse {
+            runCatching { File(context.cacheDir, GALLERY_BGS_DIR_NAME) }.getOrElse { File(GALLERY_BGS_DIR_NAME) }
+        }
+    }
+
     private val _theme = MutableStateFlow(readCurrentState())
     val theme: StateFlow<CustomPhotoTheme> = _theme.asStateFlow()
 
+    private val _hasThemeBackup = MutableStateFlow(readHasThemeBackup())
+    val hasThemeBackup: StateFlow<Boolean> = _hasThemeBackup.asStateFlow()
+
+    private val _hasVisualFxSnapshot = MutableStateFlow(readHasVisualFxSnapshot())
+    val hasVisualFxSnapshot: StateFlow<Boolean> = _hasVisualFxSnapshot.asStateFlow()
+
     private val _downloadedThemeIds = MutableStateFlow<Set<String>>(emptySet())
     val downloadedThemeIds: StateFlow<Set<String>> = _downloadedThemeIds.asStateFlow()
+
+    private val _downloadedBackgroundIds = MutableStateFlow<Set<String>>(emptySet())
+    val downloadedBackgroundIds: StateFlow<Set<String>> = _downloadedBackgroundIds.asStateFlow()
 
     private val prefListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
         runCatching {
@@ -466,6 +508,7 @@ class CustomBackgroundManager private constructor(
         }
         ioScope.launch {
             _downloadedThemeIds.value = scanDownloadedThemeIds()
+            _downloadedBackgroundIds.value = scanDownloadedBackgroundIds()
         }
     }
 
@@ -493,11 +536,61 @@ class CustomBackgroundManager private constructor(
         }.getOrDefault(false)
     }
 
+    private fun scanDownloadedBackgroundIds(): Set<String> {
+        return runCatching {
+            if (!galleryBgsDir.exists()) return@runCatching emptySet()
+            galleryBgsDir.listFiles()
+                ?.filter { it.isFile && it.length() > 0L && it.name.endsWith(".jpg") }
+                ?.map { it.name.removeSuffix(".jpg") }
+                ?.toSet()
+                .orEmpty()
+        }.getOrDefault(emptySet())
+    }
+
+    fun getGalleryBackgroundFile(bgId: String): File {
+        val safeId = bgId.replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+        runCatching { if (!galleryBgsDir.exists()) galleryBgsDir.mkdirs() }
+        return File(galleryBgsDir, "$safeId.jpg")
+    }
+
+    fun isGalleryBackgroundDownloaded(bgId: String): Boolean {
+        return runCatching {
+            val f = getGalleryBackgroundFile(bgId)
+            f.exists() && f.length() > 0L
+        }.getOrDefault(false)
+    }
+
+    fun getThemeCustomBackgroundFile(themeId: Int): File {
+        runCatching { if (!themeBgsDir.exists()) themeBgsDir.mkdirs() }
+        return File(themeBgsDir, "theme_$themeId.jpg")
+    }
+
+    fun getThemeCustomBackgroundPath(themeId: Int): String? {
+        if (themeId <= 0) return null
+        val saved = prefs?.getString("$KEY_THEME_CUSTOM_BG_PREFIX$themeId", null)
+        if (!saved.isNullOrBlank() && File(saved).exists() && File(saved).length() > 0L) {
+            return saved
+        }
+        val file = getThemeCustomBackgroundFile(themeId)
+        return if (file.exists() && file.length() > 0L) file.absolutePath else null
+    }
+
+    fun hasThemeCustomBackground(themeId: Int): Boolean = getThemeCustomBackgroundPath(themeId) != null
+
+    fun getThemeCustomDim(themeId: Int): Float? {
+        if (themeId <= 0) return null
+        val p = prefs ?: return null
+        val key = "$KEY_THEME_CUSTOM_DIM_PREFIX$themeId"
+        return if (p.contains(key)) p.getFloat(key, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA) else null
+    }
+
     private fun readCurrentState(): CustomPhotoTheme {
         return runCatching {
             val p = prefs ?: return@runCatching CustomPhotoTheme()
             val savedKbThemeId = p.getInt(KEY_KEYBOARD_THEME_ID, 0)
                 .takeIf { KeyboardThemesCatalog.findById(it) != null } ?: 0
+            val savedGalleryBgId = p.getString(KEY_GALLERY_BG_ID, null)
+                ?.takeIf { KeyboardBackgroundGallery.findById(it) != null }
             val savedDownloadedId = p.getString(KEY_DOWNLOADED_THEME_ID, null)?.takeIf { it.isNotBlank() }
             val savedPreset = p.getString(KEY_PRESET_ID, null)
                 ?.takeIf { BannerPresetCatalog.findById(it) != null }
@@ -506,19 +599,38 @@ class CustomBackgroundManager private constructor(
             val dim = p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
             val updatedAt = p.getLong(KEY_BG_UPDATED_AT, 0L)
             when {
-                savedKbThemeId > 0 -> CustomPhotoTheme(
-                    photoPath = null,
-                    presetId = null,
-                    downloadedThemeId = null,
-                    keyboardThemeId = savedKbThemeId,
-                    dimAlpha = dim,
-                    updatedAtMs = updatedAt
-                )
+                savedKbThemeId > 0 -> {
+                    val customPath = getThemeCustomBackgroundPath(savedKbThemeId)
+                    val customDim = getThemeCustomDim(savedKbThemeId) ?: dim
+                    CustomPhotoTheme(
+                        photoPath = null,
+                        presetId = null,
+                        downloadedThemeId = null,
+                        keyboardThemeId = savedKbThemeId,
+                        galleryBackgroundId = null,
+                        themeCustomBgPath = customPath,
+                        dimAlpha = customDim,
+                        updatedAtMs = updatedAt
+                    )
+                }
+                savedGalleryBgId != null -> {
+                    val file = getGalleryBackgroundFile(savedGalleryBgId)
+                    CustomPhotoTheme(
+                        photoPath = if (file.exists() && file.length() > 0L) file.absolutePath else null,
+                        presetId = null,
+                        downloadedThemeId = null,
+                        keyboardThemeId = 0,
+                        galleryBackgroundId = savedGalleryBgId,
+                        dimAlpha = dim,
+                        updatedAtMs = updatedAt
+                    )
+                }
                 savedDownloadedId != null && validPath != null -> CustomPhotoTheme(
                     photoPath = validPath,
                     presetId = null,
                     downloadedThemeId = savedDownloadedId,
                     keyboardThemeId = 0,
+                    galleryBackgroundId = null,
                     dimAlpha = dim,
                     updatedAtMs = updatedAt
                 )
@@ -527,6 +639,7 @@ class CustomBackgroundManager private constructor(
                     presetId = savedPreset,
                     downloadedThemeId = null,
                     keyboardThemeId = 0,
+                    galleryBackgroundId = null,
                     dimAlpha = dim,
                     updatedAtMs = updatedAt
                 )
@@ -539,25 +652,305 @@ class CustomBackgroundManager private constructor(
     fun reloadFromPrefs(): CustomPhotoTheme {
         val fresh = readCurrentState()
         _theme.value = fresh
+        _hasThemeBackup.value = readHasThemeBackup()
+        _hasVisualFxSnapshot.value = readHasVisualFxSnapshot()
         _downloadedThemeIds.value = scanDownloadedThemeIds()
+        _downloadedBackgroundIds.value = scanDownloadedBackgroundIds()
         return fresh
+    }
+
+    data class SavedThemeBackup(
+        val effectName: String,
+        val touchEffectName: String,
+        val paletteName: String,
+        val presetId: String?,
+        val photoPath: String?,
+        val downloadedThemeId: String?,
+        val keyboardThemeId: Int,
+        val dimAlpha: Float
+    )
+
+    private fun readHasThemeBackup(): Boolean {
+        return prefs?.getBoolean(KEY_BACKUP_ACTIVE, false) == true
+    }
+
+    /**
+     * Saves the user's current theme/background once when entering Special Effects mode.
+     * Switching between Special Effects preserves the original saved backup so Restore always works.
+     */
+    fun saveThemeBackupIfNeeded(
+        effectName: String,
+        touchEffectName: String,
+        paletteName: String
+    ) {
+        val p = prefs ?: return
+        if (p.getBoolean(KEY_BACKUP_ACTIVE, false)) return
+        val current = readCurrentState()
+        p.edit()
+            .putBoolean(KEY_BACKUP_ACTIVE, true)
+            .putString(KEY_BACKUP_EFFECT, effectName)
+            .putString(KEY_BACKUP_TOUCH_EFFECT, touchEffectName)
+            .putString(KEY_BACKUP_PALETTE, paletteName)
+            .putString(KEY_BACKUP_PRESET_ID, current.presetId)
+            .putString(KEY_BACKUP_PHOTO_PATH, current.photoPath)
+            .putString(KEY_BACKUP_DOWNLOADED_ID, current.downloadedThemeId)
+            .putInt(KEY_BACKUP_KB_THEME_ID, current.keyboardThemeId)
+            .putFloat(KEY_BACKUP_DIM, current.dimAlpha)
+            .apply()
+        _hasThemeBackup.value = true
+    }
+
+    fun clearThemeBackup() {
+        val p = prefs ?: return
+        p.edit()
+            .putBoolean(KEY_BACKUP_ACTIVE, false)
+            .remove(KEY_BACKUP_EFFECT)
+            .remove(KEY_BACKUP_TOUCH_EFFECT)
+            .remove(KEY_BACKUP_PALETTE)
+            .remove(KEY_BACKUP_PRESET_ID)
+            .remove(KEY_BACKUP_PHOTO_PATH)
+            .remove(KEY_BACKUP_DOWNLOADED_ID)
+            .remove(KEY_BACKUP_KB_THEME_ID)
+            .remove(KEY_BACKUP_DIM)
+            .apply()
+        _hasThemeBackup.value = false
+    }
+
+    fun consumeThemeBackup(): SavedThemeBackup? {
+        val p = prefs ?: return null
+        if (!p.getBoolean(KEY_BACKUP_ACTIVE, false)) return null
+        val backup = SavedThemeBackup(
+            effectName = p.getString(KEY_BACKUP_EFFECT, null) ?: "NORMAL_DEFAULT",
+            touchEffectName = p.getString(KEY_BACKUP_TOUCH_EFFECT, null) ?: "NONE",
+            paletteName = p.getString(KEY_BACKUP_PALETTE, null) ?: "CYBER_NEON",
+            presetId = p.getString(KEY_BACKUP_PRESET_ID, null),
+            photoPath = p.getString(KEY_BACKUP_PHOTO_PATH, null),
+            downloadedThemeId = p.getString(KEY_BACKUP_DOWNLOADED_ID, null),
+            keyboardThemeId = p.getInt(KEY_BACKUP_KB_THEME_ID, 0),
+            dimAlpha = p.getFloat(KEY_BACKUP_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+        )
+        val now = System.currentTimeMillis()
+        val editor = p.edit()
+            .remove(KEY_PRESET_ID)
+            .remove(KEY_BG_PATH)
+            .remove(KEY_DOWNLOADED_THEME_ID)
+            .remove(KEY_KEYBOARD_THEME_ID)
+            .putFloat(KEY_BG_DIM, backup.dimAlpha)
+            .putLong(KEY_BG_UPDATED_AT, now)
+        when {
+            backup.keyboardThemeId > 0 -> editor.putInt(KEY_KEYBOARD_THEME_ID, backup.keyboardThemeId)
+            !backup.downloadedThemeId.isNullOrBlank() && !backup.photoPath.isNullOrBlank() -> {
+                editor.putString(KEY_DOWNLOADED_THEME_ID, backup.downloadedThemeId)
+                editor.putString(KEY_BG_PATH, backup.photoPath)
+            }
+            !backup.presetId.isNullOrBlank() -> editor.putString(KEY_PRESET_ID, backup.presetId)
+            !backup.photoPath.isNullOrBlank() -> editor.putString(KEY_BG_PATH, backup.photoPath)
+        }
+        editor.apply()
+        clearThemeBackup()
+        _theme.value = readCurrentState()
+        return backup
+    }
+
+    data class SavedVisualFxSnapshot(
+        val effectName: String,
+        val touchEffectName: String,
+        val paletteName: String
+    )
+
+    private fun readHasVisualFxSnapshot(): Boolean {
+        return prefs?.getBoolean(KEY_FX_SNAPSHOT_ACTIVE, false) == true
+    }
+
+    /**
+     * Preserves the user's previous RGB Design, Touch Response, and 70 VIP Special Touch Effects
+     * ONCE when Theme Mode activates. Switching between themes never overwrites the snapshot.
+     */
+    fun saveVisualFxSnapshotIfNeeded(
+        effectName: String,
+        touchEffectName: String,
+        paletteName: String
+    ) {
+        val p = prefs ?: return
+        if (p.getBoolean(KEY_FX_SNAPSHOT_ACTIVE, false)) return
+        p.edit()
+            .putBoolean(KEY_FX_SNAPSHOT_ACTIVE, true)
+            .putString(KEY_FX_SNAPSHOT_EFFECT, effectName)
+            .putString(KEY_FX_SNAPSHOT_TOUCH, touchEffectName)
+            .putString(KEY_FX_SNAPSHOT_PALETTE, paletteName)
+            .apply()
+        _hasVisualFxSnapshot.value = true
+    }
+
+    fun consumeVisualFxSnapshot(): SavedVisualFxSnapshot? {
+        val p = prefs ?: return null
+        if (!p.getBoolean(KEY_FX_SNAPSHOT_ACTIVE, false)) return null
+        val snapshot = SavedVisualFxSnapshot(
+            effectName = p.getString(KEY_FX_SNAPSHOT_EFFECT, null) ?: "NORMAL_DEFAULT",
+            touchEffectName = p.getString(KEY_FX_SNAPSHOT_TOUCH, null) ?: "NONE",
+            paletteName = p.getString(KEY_FX_SNAPSHOT_PALETTE, null) ?: "CYBER_NEON"
+        )
+        clearVisualFxSnapshot()
+        return snapshot
+    }
+
+    fun clearVisualFxSnapshot() {
+        val p = prefs ?: return
+        p.edit()
+            .putBoolean(KEY_FX_SNAPSHOT_ACTIVE, false)
+            .remove(KEY_FX_SNAPSHOT_EFFECT)
+            .remove(KEY_FX_SNAPSHOT_TOUCH)
+            .remove(KEY_FX_SNAPSHOT_PALETTE)
+            .apply()
+        _hasVisualFxSnapshot.value = false
     }
 
     fun selectKeyboardTheme(themeId: Int): Boolean {
         if (KeyboardThemesCatalog.findById(themeId) == null) return false
         val p = prefs ?: return false
         val now = System.currentTimeMillis()
+        val themeDim = getThemeCustomDim(themeId)
+            ?: p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+        p.edit()
+            .remove(KEY_PRESET_ID)
+            .remove(KEY_GALLERY_BG_ID)
+            .remove(KEY_DOWNLOADED_THEME_ID)
+            .putInt(KEY_KEYBOARD_THEME_ID, themeId)
+            .putFloat(KEY_BG_DIM, themeDim)
+            .putLong(KEY_BG_UPDATED_AT, now)
+            .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+            .apply()
+        _theme.value = readCurrentState()
+        return true
+    }
+
+    fun selectGalleryBackground(bgId: String): Boolean {
+        if (KeyboardBackgroundGallery.findById(bgId) == null) return false
+        val p = prefs ?: return false
+        val now = System.currentTimeMillis()
         val currentDim = p.getFloat(KEY_BG_DIM, DEFAULT_DIM_ALPHA).coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
         p.edit()
             .remove(KEY_PRESET_ID)
             .remove(KEY_DOWNLOADED_THEME_ID)
-            .putInt(KEY_KEYBOARD_THEME_ID, themeId)
+            .remove(KEY_KEYBOARD_THEME_ID)
+            .putString(KEY_GALLERY_BG_ID, bgId)
             .putFloat(KEY_BG_DIM, currentDim)
             .putLong(KEY_BG_UPDATED_AT, now)
             .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
             .apply()
         _theme.value = readCurrentState()
         return true
+    }
+
+    fun selectGalleryBackgroundWithDim(bgId: String, dimAlpha: Float): Boolean {
+        if (KeyboardBackgroundGallery.findById(bgId) == null) return false
+        val p = prefs ?: return false
+        val now = System.currentTimeMillis()
+        val clampedDim = dimAlpha.coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+        p.edit()
+            .remove(KEY_PRESET_ID)
+            .remove(KEY_DOWNLOADED_THEME_ID)
+            .remove(KEY_KEYBOARD_THEME_ID)
+            .putString(KEY_GALLERY_BG_ID, bgId)
+            .putFloat(KEY_BG_DIM, clampedDim)
+            .putLong(KEY_BG_UPDATED_AT, now)
+            .putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+            .apply()
+        _theme.value = readCurrentState()
+        return true
+    }
+
+    suspend fun downloadGalleryBackground(bgId: String): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val item = KeyboardBackgroundGallery.findById(bgId)
+                ?: error("Unknown background id: $bgId")
+            val targetFile = getGalleryBackgroundFile(bgId)
+            val tempFile = File(galleryBgsDir, "${item.id}.tmp")
+            val bmp = KeyboardBackgroundGallery.renderBitmap(item, w = 960, h = 480)
+            try {
+                FileOutputStream(tempFile).use { out ->
+                    bmp.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                    out.flush()
+                }
+            } finally {
+                if (!bmp.isRecycled) bmp.recycle()
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
+            _downloadedBackgroundIds.value = scanDownloadedBackgroundIds()
+            targetFile
+        }
+    }
+
+    suspend fun saveCustomBackgroundForTheme(
+        themeId: Int,
+        bitmap: Bitmap,
+        dimAlpha: Float
+    ): Result<CustomPhotoTheme> = withContext(Dispatchers.IO) {
+        runCatching {
+            require(KeyboardThemesCatalog.findById(themeId) != null) { "Unknown theme id: $themeId" }
+            val targetFile = getThemeCustomBackgroundFile(themeId)
+            val tempFile = File(themeBgsDir, "theme_${themeId}.tmp")
+            FileOutputStream(tempFile).use { out ->
+                bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
+                out.flush()
+            }
+            if (targetFile.exists()) targetFile.delete()
+            if (!tempFile.renameTo(targetFile)) {
+                tempFile.copyTo(targetFile, overwrite = true)
+                tempFile.delete()
+            }
+            val clampedDim = dimAlpha.coerceIn(MIN_DIM_ALPHA, MAX_DIM_ALPHA)
+            val now = System.currentTimeMillis()
+            prefs?.edit()
+                ?.remove(KEY_PRESET_ID)
+                ?.remove(KEY_GALLERY_BG_ID)
+                ?.remove(KEY_DOWNLOADED_THEME_ID)
+                ?.putInt(KEY_KEYBOARD_THEME_ID, themeId)
+                ?.putString("$KEY_THEME_CUSTOM_BG_PREFIX$themeId", targetFile.absolutePath)
+                ?.putFloat("$KEY_THEME_CUSTOM_DIM_PREFIX$themeId", clampedDim)
+                ?.putFloat(KEY_BG_DIM, clampedDim)
+                ?.putLong(KEY_BG_UPDATED_AT, now)
+                ?.putBoolean(KEY_TRIAL_PRESET_SEEDED_V1, true)
+                ?.apply()
+            decodedPhotoCache.keys.filter { it.startsWith("kbtheme_custom:$themeId:") }.forEach {
+                decodedPhotoCache.remove(it)
+            }
+            val updated = readCurrentState()
+            _theme.value = updated
+            updated
+        }
+    }
+
+    fun resetThemeBackgroundToDefault(themeId: Int): Boolean {
+        if (themeId <= 0) return false
+        runCatching {
+            val file = getThemeCustomBackgroundFile(themeId)
+            if (file.exists()) file.delete()
+        }
+        val now = System.currentTimeMillis()
+        prefs?.edit()
+            ?.remove("$KEY_THEME_CUSTOM_BG_PREFIX$themeId")
+            ?.remove("$KEY_THEME_CUSTOM_DIM_PREFIX$themeId")
+            ?.putLong(KEY_BG_UPDATED_AT, now)
+            ?.apply()
+        decodedPhotoCache.keys.filter { it.startsWith("kbtheme_custom:$themeId:") }.forEach {
+            decodedPhotoCache.remove(it)
+        }
+        _theme.value = readCurrentState()
+        return true
+    }
+
+    fun clearKeyboardThemeKeepingGalleryOrClassic() {
+        val p = prefs ?: return
+        p.edit()
+            .remove(KEY_KEYBOARD_THEME_ID)
+            .putLong(KEY_BG_UPDATED_AT, System.currentTimeMillis())
+            .apply()
+        _theme.value = readCurrentState()
     }
 
     fun selectPreset(presetId: String) {
@@ -1086,10 +1479,45 @@ class CustomBackgroundManager private constructor(
             ?: theme.presetId?.let { id ->
                 proceduralBitmapCache["$id:960x480"]?.takeIf { !it.isRecycled }
             }
+            ?: theme.galleryBackgroundId?.let { id ->
+                proceduralBitmapCache["$id:960x480"]?.takeIf { !it.isRecycled }
+            }
     }
 
     fun decodeCachedBitmap(theme: CustomPhotoTheme): Bitmap? {
         getMemoryCachedBitmap(theme)?.let { return it }
+
+        // Per-theme custom cropped background takes priority when a theme is active
+        if (theme.hasThemeCustomBg) {
+            val path = theme.themeCustomBgPath ?: return null
+            val file = File(path)
+            if (file.exists() && file.length() > 0L) {
+                return runCatching {
+                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                    BitmapFactory.decodeFile(file.absolutePath, opts)
+                }.getOrNull()?.also { bmp ->
+                    putDecodedPhotoCache(theme.cacheKey, bmp)
+                }
+            }
+        }
+
+        // 108-item KeyboardBackgroundGallery item (offline downloaded JPG or rendered procedural bitmap)
+        val galleryItem = KeyboardBackgroundGallery.findById(theme.galleryBackgroundId)
+        if (galleryItem != null) {
+            val file = getGalleryBackgroundFile(galleryItem.id)
+            val bmp = if (file.exists() && file.length() > 0L) {
+                runCatching {
+                    val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+                    BitmapFactory.decodeFile(file.absolutePath, opts)
+                }.getOrNull()
+            } else {
+                null
+            } ?: runCatching { KeyboardBackgroundGallery.renderBitmap(galleryItem, 960, 480) }.getOrNull()
+            if (bmp != null) {
+                putDecodedPhotoCache(theme.cacheKey, bmp)
+            }
+            return bmp
+        }
 
         val preset = BannerPresetCatalog.findById(theme.presetId)
         if (preset != null) {
@@ -1102,8 +1530,7 @@ class CustomBackgroundManager private constructor(
                 runCatching { renderProceduralPresetBitmap(preset.id) }.getOrNull()
             }
             if (bmp != null) {
-                if (decodedPhotoCache.size > 4) decodedPhotoCache.clear()
-                decodedPhotoCache[theme.cacheKey] = bmp
+                putDecodedPhotoCache(theme.cacheKey, bmp)
             }
             return bmp
         }
@@ -1111,19 +1538,41 @@ class CustomBackgroundManager private constructor(
         val path = theme.photoPath ?: return null
         val file = File(path)
         if (!file.exists() || file.length() <= 0L) return null
-        return runCatching { BitmapFactory.decodeFile(file.absolutePath) }.getOrNull()?.also { bmp ->
-            if (decodedPhotoCache.size > 4) decodedPhotoCache.clear()
-            decodedPhotoCache[theme.cacheKey] = bmp
+        return runCatching {
+            val opts = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
+            BitmapFactory.decodeFile(file.absolutePath, opts)
+        }.getOrNull()?.also { bmp ->
+            putDecodedPhotoCache(theme.cacheKey, bmp)
         }
+    }
+
+    private fun putDecodedPhotoCache(key: String, bmp: Bitmap) {
+        if (decodedPhotoCache.size >= MAX_DECODED_CACHE_SIZE) {
+            val firstKey = decodedPhotoCache.keys.firstOrNull()
+            if (firstKey != null) decodedPhotoCache.remove(firstKey)
+        }
+        decodedPhotoCache[key] = bmp
     }
 
     private val proceduralBitmapCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
     private val decodedPhotoCache = java.util.concurrent.ConcurrentHashMap<String, Bitmap>()
 
-    /** Renders high-definition (960x480) rich vector/shader artwork for procedural themes, cached in memory. */
+    /** Renders high-definition (960x480) rich vector/shader artwork for procedural themes/gallery items, bounded LRU-like cache. */
     fun renderProceduralPresetBitmap(presetId: String, w: Int = 960, h: Int = 480): Bitmap {
         val cacheKey = "$presetId:${w}x$h"
         proceduralBitmapCache[cacheKey]?.takeIf { !it.isRecycled }?.let { return it }
+
+        if (proceduralBitmapCache.size >= MAX_PROCEDURAL_CACHE_SIZE) {
+            val firstKey = proceduralBitmapCache.keys.firstOrNull()
+            if (firstKey != null) proceduralBitmapCache.remove(firstKey)
+        }
+
+        val galleryItem = KeyboardBackgroundGallery.findById(presetId)
+        if (galleryItem != null) {
+            val bmp = KeyboardBackgroundGallery.renderBitmap(galleryItem, w, h)
+            proceduralBitmapCache[cacheKey] = bmp
+            return bmp
+        }
 
         val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bmp)
@@ -1665,8 +2114,28 @@ class CustomBackgroundManager private constructor(
         private const val KEY_BG_UPDATED_AT = "custom_bg_updated_at"
         private const val KEY_TRIAL_PRESET_SEEDED_V1 = "trial_preset_seeded_v1"
         private const val KEY_POST_TRIAL_VISUAL_REVERTED_V1 = "post_trial_visual_reverted_v1"
+        private const val KEY_BACKUP_ACTIVE = "se_backup_active"
+        private const val KEY_BACKUP_EFFECT = "se_backup_effect"
+        private const val KEY_BACKUP_TOUCH_EFFECT = "se_backup_touch_effect"
+        private const val KEY_BACKUP_PALETTE = "se_backup_palette"
+        private const val KEY_BACKUP_PRESET_ID = "se_backup_preset_id"
+        private const val KEY_BACKUP_PHOTO_PATH = "se_backup_photo_path"
+        private const val KEY_BACKUP_DOWNLOADED_ID = "se_backup_downloaded_id"
+        private const val KEY_BACKUP_KB_THEME_ID = "se_backup_kb_theme_id"
+        private const val KEY_BACKUP_DIM = "se_backup_dim"
+        private const val KEY_GALLERY_BG_ID = "gallery_bg_id"
+        private const val KEY_THEME_CUSTOM_BG_PREFIX = "theme_custom_bg_"
+        private const val KEY_THEME_CUSTOM_DIM_PREFIX = "theme_custom_dim_"
+        private const val KEY_FX_SNAPSHOT_ACTIVE = "theme_fx_snapshot_active"
+        private const val KEY_FX_SNAPSHOT_EFFECT = "theme_fx_snapshot_effect"
+        private const val KEY_FX_SNAPSHOT_TOUCH = "theme_fx_snapshot_touch"
+        private const val KEY_FX_SNAPSHOT_PALETTE = "theme_fx_snapshot_palette"
         private const val BG_FILE_NAME = "custom_bg.jpg"
         private const val THEMES_DIR_NAME = "themes"
+        private const val THEME_BGS_DIR_NAME = "theme_bgs"
+        private const val GALLERY_BGS_DIR_NAME = "backgrounds"
+        private const val MAX_DECODED_CACHE_SIZE = 5
+        private const val MAX_PROCEDURAL_CACHE_SIZE = 18
         const val DEFAULT_DIM_ALPHA = 0.346f
         const val MIN_DIM_ALPHA = 0.05f
         const val MAX_DIM_ALPHA = 0.85f

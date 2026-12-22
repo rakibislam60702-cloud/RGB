@@ -124,12 +124,13 @@ import com.example.ui.components.FeatureTourCoordinates
 import com.example.ui.components.FeatureTourTarget
 import com.example.ui.components.FinalLifetimeVipAutoBanner
 import com.example.ui.components.ForcedNewAppIcon
-import com.example.ui.components.LifetimeUnlockScreen
+import com.example.ui.components.SpecialKeyAccessScreen
 import com.example.ui.components.RakibNeonPermissionDialog
 import com.example.ui.components.SmartVoiceGuideOverlay
 import com.example.ui.components.StartupSecurityGate
 import com.example.ui.components.StudioEffectsCategory
 import com.example.ui.components.defaultItemClaimState
+import com.example.ui.screens.AdminSpecialKeyMakerScreen
 import com.example.ui.screens.DeviceInfoScreen
 import com.example.ui.screens.EffectsScreen
 import com.example.ui.screens.HardwareScreen
@@ -540,7 +541,15 @@ private fun AuthenticatedStudioContent(
     var currentTab by rememberSaveable { mutableStateOf(StudioTab.STUDIO) }
     var selectedEffectsCategory by rememberSaveable { mutableStateOf(StudioEffectsCategory.TOUCH_RESPONSES) }
     var effectsCategoryJumpTrigger by remember { mutableIntStateOf(0) }
+    val specialEntitlementState by viewModel.specialEntitlementState.collectAsStateWithLifecycle()
+    val adminSpecialKeys by viewModel.adminSpecialKeys.collectAsStateWithLifecycle()
+    val adminLastGeneratedKeys by viewModel.adminLastGeneratedKeys.collectAsStateWithLifecycle()
+    val isAdminKeysBusy by viewModel.isAdminKeysBusy.collectAsStateWithLifecycle()
+    val adminKeysStatusMessage by viewModel.adminKeysStatusMessage.collectAsStateWithLifecycle()
+    val adminKeysErrorMessage by viewModel.adminKeysErrorMessage.collectAsStateWithLifecycle()
+
     var showVipUnlockModal by rememberSaveable { mutableStateOf(false) }
+    var showAdminKeyMakerModal by rememberSaveable { mutableStateOf(false) }
     var showVipRequiredDialog by rememberSaveable { mutableStateOf(false) }
     var showMicPermissionDialog by rememberSaveable { mutableStateOf(false) }
     var micPermissionRequiresSettings by rememberSaveable { mutableStateOf(false) }
@@ -566,8 +575,12 @@ private fun AuthenticatedStudioContent(
         }
     }
 
-    val preloadRewardedAd: () -> Unit = remember(viewModel, context) {
-        { viewModel.preloadAdForActivity(context.findActivity()) }
+    val preloadRewardedAd: () -> Unit = remember(viewModel, context, isEffectiveVip) {
+        {
+            if (!isEffectiveVip) {
+                viewModel.preloadAdForActivity(context.findActivity())
+            }
+        }
     }
 
     LaunchedEffect(licenseState.isServerVerified) {
@@ -662,7 +675,6 @@ private fun AuthenticatedStudioContent(
 
     LaunchedEffect(licenseState.isAllUnlocked, isEffectiveVip) {
         if (licenseState.isAllUnlocked || isEffectiveVip) {
-            showVipUnlockModal = false
             showVipRequiredDialog = false
         }
     }
@@ -677,11 +689,15 @@ private fun AuthenticatedStudioContent(
         viewModel.skipOrCloseSmartVoiceGuide()
     }
 
-    BackHandler(enabled = showVipUnlockModal) {
+    BackHandler(enabled = showAdminKeyMakerModal) {
+        showAdminKeyMakerModal = false
+    }
+
+    BackHandler(enabled = !showAdminKeyMakerModal && showVipUnlockModal) {
         showVipUnlockModal = false
     }
 
-    BackHandler(enabled = !showVipUnlockModal && !showFeatureTour && currentTab != StudioTab.STUDIO) {
+    BackHandler(enabled = !showAdminKeyMakerModal && !showVipUnlockModal && !showFeatureTour && currentTab != StudioTab.STUDIO) {
         currentTab = StudioTab.STUDIO
     }
 
@@ -708,6 +724,7 @@ private fun AuthenticatedStudioContent(
                 }
                 Lifecycle.Event.ON_RESUME -> {
                     viewModel.refreshImeStatus()
+                    viewModel.refreshThemeEntitlementsOnResume()
                     viewModel.syncDeviceInfoOnResume()
                     viewModel.refreshClipboard()
                     viewModel.refreshDownloadedLanguages()
@@ -1067,14 +1084,14 @@ private fun AuthenticatedStudioContent(
                             onSelectEffectsCategory = { cat ->
                                 selectedEffectsCategory = cat
                                 effectsCategoryJumpTrigger++
-                                if (cat == StudioEffectsCategory.THEMES || cat == StudioEffectsCategory.ANIMATIONS) {
+                                if (cat == StudioEffectsCategory.ANIMATIONS) {
                                     viewModel.disableTouchEffectPreservingTheme()
                                 }
                             },
                             onOpenEffectsCategoryFromHome = { cat ->
                                 selectedEffectsCategory = cat
                                 effectsCategoryJumpTrigger++
-                                if (cat == StudioEffectsCategory.THEMES || cat == StudioEffectsCategory.ANIMATIONS) {
+                                if (cat == StudioEffectsCategory.ANIMATIONS) {
                                     viewModel.disableTouchEffectPreservingTheme()
                                 }
                                 currentTab = StudioTab.EFFECTS
@@ -1151,26 +1168,43 @@ private fun AuthenticatedStudioContent(
                     freeTrialDays = licenseState.adminConfig.freeTrialDays
                 )
 
-                // Dismissible Unified Lifetime VIP Unlock Modal
-                if (showVipUnlockModal && !licenseState.isAllUnlocked && !isEffectiveVip) {
-                    LifetimeUnlockScreen(
-                        licenseState = licenseState,
-                        generateDiscountedAmount = viewModel::generateDiscountedUniqueAmount,
-                        registerPendingPayment = viewModel::registerPendingPayment,
-                        buildUpiQrPayload = viewModel::buildUpiQrPayload,
-                        createUpiPaymentIntent = viewModel::createOfficialUpiIntent,
-                        onVerifyUpiResult = viewModel::verifyUpiPaymentResult,
+                // Dismissible Special Key Access Modal (replaces old payment checkout completely)
+                if (showVipUnlockModal && !showAdminKeyMakerModal) {
+                    SpecialKeyAccessScreen(
+                        specialState = specialEntitlementState,
+                        onActivateSpecialKey = viewModel::activateSpecialKey,
+                        onOpenAdminKeyMaker = {
+                            showVipUnlockModal = false
+                            showAdminKeyMakerModal = true
+                        },
                         onDismiss = { showVipUnlockModal = false },
-                        appRules = appRules
+                        onRefreshAttemptStatus = viewModel::refreshSpecialKeyAttemptStatus
+                    )
+                }
+
+                // Authorized Admin-only Special Key Maker Modal
+                if (showAdminKeyMakerModal) {
+                    AdminSpecialKeyMakerScreen(
+                        isAuthorizedAdmin = specialEntitlementState.isAuthorizedAdmin,
+                        keys = adminSpecialKeys,
+                        lastGeneratedKeys = adminLastGeneratedKeys,
+                        isBusy = isAdminKeysBusy,
+                        statusMessage = adminKeysStatusMessage,
+                        errorMessage = adminKeysErrorMessage,
+                        onRefresh = viewModel::refreshAdminSpecialKeys,
+                        onGenerateKeys = viewModel::generateAdminSpecialKeys,
+                        onRevokeOrBlock = viewModel::revokeOrBlockAdminKey,
+                        onReplaceKey = viewModel::replaceAdminSpecialKey,
+                        onDismiss = { showAdminKeyMakerModal = false }
                     )
                 }
 
                 if (showVipRequiredDialog && !licenseState.isAllUnlocked && !isEffectiveVip) {
                     RakibNeonPermissionDialog(
-                        title = "VIP Required",
-                        description = "This feature is available only for VIP members.",
-                        isVipAccent = true,
-                        primaryButtonText = "Upgrade Now",
+                        title = "Special Key Access",
+                        description = "Watch a rewarded ad on the item card to unlock it, or enter a Special Key for ad-free access.",
+                        isVipAccent = false,
+                        primaryButtonText = "Enter Special Key",
                         secondaryButtonText = "Cancel",
                         primaryTestTag = "vip_dialog_upgrade_btn",
                         secondaryTestTag = "vip_dialog_cancel_btn",
@@ -1532,6 +1566,9 @@ private fun TabContent(
     onOpenIntroFeatureGuide: () -> Unit = {},
     onStartInteractiveTour: () -> Unit = {}
 ) {
+    val hasPreviousThemeBackup by viewModel.hasPreviousThemeBackup.collectAsStateWithLifecycle()
+    val downloadedBackgroundIds by viewModel.downloadedBackgroundIds.collectAsStateWithLifecycle()
+    val hasVisualFxSnapshot by viewModel.hasVisualFxSnapshot.collectAsStateWithLifecycle()
     Crossfade(targetState = currentTab, label = "tab_crossfade") { tab ->
         when (tab) {
             StudioTab.STUDIO -> StudioScreen(
@@ -1704,7 +1741,16 @@ private fun TabContent(
                 isFeatureTourActive = isFeatureTourActive,
                 activeTourTarget = activeTourTarget,
                 featureTourCoordinates = featureTourCoordinates,
-                onTourTargetTapped = onTourTargetTapped
+                onTourTargetTapped = onTourTargetTapped,
+                hasPreviousThemeBackup = hasPreviousThemeBackup,
+                onRestorePreviousTheme = viewModel::restorePreviousTheme,
+                downloadedBackgroundIds = downloadedBackgroundIds,
+                hasVisualFxSnapshot = hasVisualFxSnapshot,
+                onTurnOffThemeAndRestoreFx = viewModel::turnOffKeyboardThemeAndRestoreFx,
+                onSaveCustomThemeBg = viewModel::saveCustomBackgroundForTheme,
+                onResetThemeBg = viewModel::resetThemeBackgroundToDefault,
+                onDownloadGalleryBackground = viewModel::downloadGalleryBackground,
+                onApplyGalleryBackground = viewModel::applyGalleryBackground
             )
 
             StudioTab.HARDWARE -> HardwareScreen(

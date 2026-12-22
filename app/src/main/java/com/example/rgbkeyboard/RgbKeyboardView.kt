@@ -35,7 +35,9 @@ import com.example.data.CustomPhotoTheme
 import com.example.data.LanguagePackManager
 import com.example.engine.BackspaceDoubleTapDetector
 import com.example.engine.CalculatorKeypadLayout
+import com.example.engine.KeySoundType
 import com.example.engine.RgbLightingEngine
+import com.example.engine.SoundEventFilter
 import com.example.engine.StylishFontEngine
 import com.example.keyboard.AdaptiveKeyboardLayoutMetrics
 import com.example.keyboard.KeyboardLayoutData
@@ -46,6 +48,8 @@ import com.example.model.LanguageCatalog
 import com.example.model.RgbEffect
 import com.example.model.TouchEffectVisualStyle
 import com.example.model.TouchTypingEffect
+import com.example.ui.theme.KeyBorderStyle
+import com.example.ui.theme.KeySurfaceStyle
 import com.example.ui.theme.KeyboardThemeItem
 import com.example.ui.theme.KeyboardThemesCatalog
 import java.util.concurrent.atomic.AtomicReference
@@ -76,6 +80,7 @@ class RgbKeyboardView @JvmOverloads constructor(
     var onBackspaceQuickDoubleTap: (() -> Unit)? = null
     var onNonBackspaceKeyDown: (() -> Unit)? = null
     var onKeyFeedback: ((Boolean) -> Unit)? = null
+    var onKeySoundFeedback: ((KeySoundType, String?) -> Unit)? = null
     var onDeleteKeyFeedback: (() -> Unit)? = null
     var onEmojiModeChanged: ((Boolean) -> Unit)? = null
     var onEmojiOpenRequested: (() -> Unit)? = null
@@ -145,6 +150,9 @@ class RgbKeyboardView @JvmOverloads constructor(
     private var cachedBackdropH: Int = -1
     private var cachedBackdropBaseShader: LinearGradient? = null
     private var cachedBackdropOverlayShader: Shader? = null
+    private val themeSurfacePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val themeAccentFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val themeFacetPath = Path()
     private val shiftArrowPath = Path()
     private val shiftFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL_AND_STROKE
@@ -503,7 +511,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             longPressTriggered = true
             shiftMode = if (shiftMode == ShiftMode.CAPS_LOCK) ShiftMode.OFF else ShiftMode.CAPS_LOCK
             if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onKeyFeedback?.invoke(true)
+            dispatchKeySoundFeedback("SHIFT", isModifier = true)
             if (shiftMode != ShiftMode.OFF) isKarBarActive = false
             rebuildKeyBoxes()
             invalidate()
@@ -521,7 +529,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             onSpaceCursorSessionChanged?.invoke(true, spaceCursorStartX, viewW, density)
             onSpaceCursorDragChanged?.invoke(true, 0f)
             if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onKeyFeedback?.invoke(true)
+            dispatchKeySoundFeedback("SHIFT", isModifier = true)
             invalidate()
             return@Runnable
         }
@@ -530,7 +538,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             // Gboard Comma/Emoji long-press opens full categorized Emoji panel
             longPressTriggered = true
             if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onKeyFeedback?.invoke(true)
+            dispatchKeySoundFeedback(active.rawKey, isModifier = true)
             releaseCurrentGlow(SystemClock.uptimeMillis())
             pressedKeyBox = null
             if (onEmojiOpenRequested != null) {
@@ -545,7 +553,7 @@ class RgbKeyboardView @JvmOverloads constructor(
             // Long-pressing ?123 jumps straight into the Calculator Number Keypad
             longPressTriggered = true
             if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-            onKeyFeedback?.invoke(true)
+            dispatchKeySoundFeedback(active.rawKey, isModifier = true)
             setNumberPadMode(true)
             return@Runnable
         }
@@ -905,7 +913,7 @@ class RgbKeyboardView @JvmOverloads constructor(
     private fun hasActiveVisualEffects(): Boolean {
         if (touchResponseBlocked || !vipVisualsEnabled) return false
         if (settings.touchEffect.isSpecialEffect &&
-            specialTouchRenderer.hasActiveAnimations(settings.touchEffect.visualStyle, SystemClock.uptimeMillis())
+            specialTouchRenderer.hasActiveAnimations(settings.touchEffect, SystemClock.uptimeMillis())
         ) {
             return true
         }
@@ -1185,20 +1193,33 @@ class RgbKeyboardView @JvmOverloads constructor(
             rebuildKeyBoxes()
         }
 
-        val hasAmbientRgb = vipVisualsEnabled && settings.effect != RgbEffect.NORMAL_DEFAULT
-        val activeKbTheme = if (vipVisualsEnabled) {
-            KeyboardThemesCatalog.findById(photoTheme.keyboardThemeId)
-        } else {
-            null
-        }
-        val allowTouchLayer = !touchResponseBlocked && vipVisualsEnabled && settings.touchEffect != TouchTypingEffect.NONE
+        val activeKbTheme = KeyboardThemesCatalog.findById(photoTheme.keyboardThemeId)
+        // Strict visual conflict prevention: while Theme Mode is ON, disable RGB & Touch/Special FX
+        val hasAmbientRgb = activeKbTheme == null && vipVisualsEnabled && settings.effect != RgbEffect.NORMAL_DEFAULT
+        val allowTouchLayer = activeKbTheme == null && !touchResponseBlocked && vipVisualsEnabled && settings.touchEffect != TouchTypingEffect.NONE
         val showKeyBorders = settings.showKeyBorders
-        val cornerRadius = maxOf(7f * density, settings.keyCornerRadiusDp * density).coerceIn(7f * density, 10f * density)
+        val cornerRadius = if (activeKbTheme != null) {
+            (activeKbTheme.keyCornerRadiusDp * density).coerceIn(3f * density, 16f * density)
+        } else {
+            maxOf(7f * density, settings.keyCornerRadiusDp * density).coerceIn(7f * density, 10f * density)
+        }
 
         // =========================================================================
         // LAYER 1A: Background Photo / Studio Theme Backdrop
         // =========================================================================
         val hasCustomPhoto = when {
+            activeKbTheme != null && photoTheme.hasThemeCustomBg -> {
+                reloadPhotoBitmapIfNeeded()
+                val drewCustom = drawCustomPhotoBackground(canvas)
+                if (!drewCustom) {
+                    drawBuiltInKeyboardThemeBackdrop(canvas, activeKbTheme)
+                } else {
+                    photoDimPaint.color = activeKbTheme.deckBackground.toInt()
+                    photoDstRect.set(0f, 0f, width.toFloat(), height.toFloat())
+                    canvas.drawRect(photoDstRect, photoDimPaint)
+                }
+                true
+            }
             activeKbTheme != null -> {
                 drawBuiltInKeyboardThemeBackdrop(canvas, activeKbTheme)
                 true
@@ -1334,55 +1355,18 @@ class RgbKeyboardView @JvmOverloads constructor(
 
             if (!hasAmbientRgb) {
                 keyBgPaint.shader = null
-                if (activeKbTheme != null && activeKbTheme.isGlassEffect) {
-                    when {
-                        isShiftLit -> {
-                            keyBgPaint.color = activeKbTheme.accentColor.toInt()
-                            canvas.drawRoundRect(rect, keyRadius, keyRadius, keyBgPaint)
-                        }
-                        box.isKarBarKey -> {
-                            keyBgPaint.color = Color.argb(56, 168, 199, 250)
-                            canvas.drawRoundRect(rect, keyRadius, keyRadius, keyBgPaint)
-                            if (showKeyBorders && directGlow <= 0.01f) {
-                                sparkBorderPaint.shader = null
-                                sparkBorderPaint.color = Color.argb(120, 226, 232, 240)
-                                sparkBorderPaint.strokeWidth = 0.8f * density
-                                canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
-                            }
-                        }
-                        else -> {
-                            drawFrostedGlassKeycap(
-                                canvas = canvas,
-                                rect = rect,
-                                keyRadius = keyRadius,
-                                isFunctionGlassKey = isFunctionGlassKey,
-                                isPressed = isPressed,
-                                showKeyBorders = showKeyBorders,
-                                drawBorder = showKeyBorders && directGlow <= 0.01f
-                            )
-                        }
-                    }
-                } else if (activeKbTheme != null) {
-                    val accentInt = activeKbTheme.accentColor.toInt()
-                    val keyBgInt = activeKbTheme.keyBackground.toInt()
-                    val specialBgInt = activeKbTheme.specialKeyBackground.toInt()
-                    val keyBorderInt = activeKbTheme.keyBorder.toInt()
-                    keyBgPaint.color = when {
-                        isShiftLit -> accentInt
-                        box.isKarBarKey -> blendColor(specialBgInt, accentInt, 0.28f)
-                        isPressed && isFunctionGlassKey -> blendColor(specialBgInt, accentInt, 0.28f)
-                        isPressed -> blendColor(keyBgInt, accentInt, 0.24f)
-                        isFunctionGlassKey -> specialBgInt
-                        else -> keyBgInt
-                    }
-                    canvas.drawRoundRect(rect, keyRadius, keyRadius, keyBgPaint)
-
-                    if (!isShiftLit && directGlow <= 0.01f && Color.alpha(keyBorderInt) > 0 && showKeyBorders) {
-                        sparkBorderPaint.shader = null
-                        sparkBorderPaint.color = keyBorderInt
-                        sparkBorderPaint.strokeWidth = 0.85f * density
-                        canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
-                    }
+                if (activeKbTheme != null) {
+                    drawPremiumThemedKeycap(
+                        canvas = canvas,
+                        rect = rect,
+                        keyRadius = keyRadius,
+                        theme = activeKbTheme,
+                        isFunctionGlassKey = isFunctionGlassKey,
+                        isPressed = isPressed,
+                        isShiftLit = isShiftLit,
+                        isKarBarKey = box.isKarBarKey,
+                        showKeyBorders = showKeyBorders && directGlow <= 0.01f
+                    )
                 } else if (hasCustomPhoto) {
                     when {
                         isShiftLit -> {
@@ -1726,14 +1710,12 @@ class RgbKeyboardView @JvmOverloads constructor(
                 }
             }
 
-            val themeKeyText = if (activeKbTheme?.isGlassEffect == true) Color.WHITE else (activeKbTheme?.keyText?.toInt() ?: Color.WHITE)
-            val themeSpecialText = if (activeKbTheme?.isGlassEffect == true) Color.WHITE else (activeKbTheme?.specialKeyText?.toInt() ?: Color.WHITE)
-            val accentContrastTint = if (activeKbTheme != null &&
-                ColorUtils.calculateLuminance(activeKbTheme.accentColor.toInt()) >= 0.45
-            ) {
-                Color.parseColor("#062E6F")
+            val themeKeyText = activeKbTheme?.keyText?.toInt() ?: Color.WHITE
+            val themeSpecialText = activeKbTheme?.specialKeyText?.toInt() ?: Color.WHITE
+            val accentContrastTint = if (activeKbTheme != null) {
+                activeKbTheme.pressedKeyText.toInt()
             } else {
-                Color.WHITE
+                Color.parseColor("#062E6F")
             }
 
             // Draw crisp Shift / Caps Lock arrow icon
@@ -1775,10 +1757,13 @@ class RgbKeyboardView @JvmOverloads constructor(
                 continue
             }
 
-            // Crisp pure white (0xE6FFFFFF) top-right micro-digit / sub-label hint with zero blur or glow
+            // Crisp top-right micro-digit / sub-label hint
             if (box.subLabel != null) {
-                val baseHintColor = if (!hasAmbientRgb && activeKbTheme != null && !activeKbTheme.isGlassEffect) {
-                    if (isFunctionGlassKey) themeSpecialText else themeKeyText
+                val baseHintColor = if (!hasAmbientRgb && activeKbTheme != null) {
+                    ColorUtils.setAlphaComponent(
+                        if (isFunctionGlassKey) themeSpecialText else themeKeyText,
+                        205
+                    )
                 } else {
                     Color.argb(230, 255, 255, 255)
                 }
@@ -1851,12 +1836,13 @@ class RgbKeyboardView @JvmOverloads constructor(
             }
             if (!hasAmbientRgb) {
                 textPaint.shader = null
-                textPaint.color = if (activeKbTheme != null && !activeKbTheme.isGlassEffect) {
+                textPaint.color = if (activeKbTheme != null) {
                     val accentInt = activeKbTheme.accentColor.toInt()
+                    val pressedTxtInt = activeKbTheme.pressedKeyText.toInt()
                     when {
-                        spaceCursorShowing -> Color.WHITE
-                        isShiftLit -> accentContrastTint
-                        isPressed -> themeKeyText
+                        spaceCursorShowing -> accentInt
+                        isShiftLit -> pressedTxtInt
+                        isPressed -> pressedTxtInt
                         effectiveTouchGlow > 0.08f -> blendColor(themeKeyText, box.neonColor, effectiveTouchGlow)
                         box.isKarBarKey || box.rawKey == "=" || box.rawKey == CalculatorKeypadLayout.KEY_TO_NUMPAD || isNumPadMath -> accentInt
                         isFunctionGlassKey || box.rawKey == "." -> themeSpecialText
@@ -1927,7 +1913,14 @@ class RgbKeyboardView @JvmOverloads constructor(
                 TouchEffectVisualStyle.RISING_EMBER -> drawMagmaEmberSparks(canvas, renderEmbers, nowMs)
                 TouchEffectVisualStyle.COMET_STREAK -> drawCometKeyTrail(canvas, renderCometPoints, nowMs)
                 else -> if (settings.touchEffect.isSpecialEffect) {
-                    specialTouchRenderer.drawOverlays(canvas, settings.touchEffect, settings.glowIntensity, nowMs)
+                    specialTouchRenderer.drawOverlays(
+                        canvas = canvas,
+                        effect = settings.touchEffect,
+                        glowIntensity = settings.glowIntensity,
+                        nowMs = nowMs,
+                        surfaceWidth = width.toFloat(),
+                        surfaceHeight = height.toFloat()
+                    )
                 }
             }
             if (renderTrails.size >= 2) {
@@ -1937,7 +1930,8 @@ class RgbKeyboardView @JvmOverloads constructor(
 
         if (!touchResponseBlocked &&
             renderGlows.isNotEmpty() &&
-            settings.touchEffect != TouchTypingEffect.SPECIAL_SOFT_SPRING
+            (!settings.touchEffect.isSpecialEffect ||
+                com.example.model.SpecialEffectsCatalog.specFor(settings.touchEffect).deformMode != com.example.model.KeyDeformMode.SOFT_SPRING)
         ) {
             drawRisingSparkBubbles(
                 canvas = canvas,
@@ -2157,24 +2151,27 @@ class RgbKeyboardView @JvmOverloads constructor(
         val iconSize = min(r.width(), r.height()) * 0.46f
 
         val iconTint: Int
-        if (activeKbTheme != null && !activeKbTheme.isGlassEffect) {
+        if (activeKbTheme != null) {
             val accentInt = activeKbTheme.accentColor.toInt()
+            val pressedInt = activeKbTheme.pressedKeyColor.toInt()
+            val elev = activeKbTheme.keyElevationDp.coerceIn(0f, 6f) * density * 0.45f
+            if (elev > 0.4f) {
+                keyShadowRect.set(r.left, r.top + elev, r.right, r.bottom + elev)
+                keyShadowPaint.color = activeKbTheme.shadowColor.toInt()
+                canvas.drawRoundRect(keyShadowRect, pillRadius, pillRadius, keyShadowPaint)
+            }
             blueActionPaint.shader = null
-            blueActionPaint.color = if (isPressed) blendColor(accentInt, Color.WHITE, 0.20f) else accentInt
+            blueActionPaint.color = if (isPressed) pressedInt else accentInt
             canvas.drawRoundRect(r, pillRadius, pillRadius, blueActionPaint)
 
             val borderInt = activeKbTheme.keyBorder.toInt()
-            if (Color.alpha(borderInt) > 0 && settings.showKeyBorders) {
+            if (Color.alpha(borderInt) > 0 && settings.showKeyBorders && activeKbTheme.borderStyle != KeyBorderStyle.NONE) {
                 sparkBorderPaint.shader = null
-                sparkBorderPaint.color = if (activeKbTheme.isGlassEffect) Color.argb(148, 255, 255, 255) else borderInt
-                sparkBorderPaint.strokeWidth = 0.85f * density
+                sparkBorderPaint.color = borderInt
+                sparkBorderPaint.strokeWidth = (activeKbTheme.borderWidthDp * density).coerceIn(0.6f * density, 1.8f * density)
                 canvas.drawRoundRect(r, pillRadius, pillRadius, sparkBorderPaint)
             }
-            iconTint = if (ColorUtils.calculateLuminance(accentInt) < 0.45) {
-                Color.WHITE
-            } else {
-                Color.parseColor("#062E6F")
-            }
+            iconTint = activeKbTheme.pressedKeyText.toInt()
         } else {
             if (cachedActionShader == null || cachedActionPressedShader == null ||
                 cachedActionLeft != r.left || cachedActionTop != r.top ||
@@ -2232,6 +2229,185 @@ class RgbKeyboardView @JvmOverloads constructor(
         }
     }
 
+    private fun drawPremiumThemedKeycap(
+        canvas: Canvas,
+        rect: RectF,
+        keyRadius: Float,
+        theme: KeyboardThemeItem,
+        isFunctionGlassKey: Boolean,
+        isPressed: Boolean,
+        isShiftLit: Boolean,
+        isKarBarKey: Boolean,
+        showKeyBorders: Boolean
+    ) {
+        val shadowColor = theme.shadowColor.toInt()
+        val elevOffset = (theme.keyElevationDp * 0.45f * density).coerceIn(0f, 3.2f * density)
+        if (!isPressed && elevOffset > 0.35f && Color.alpha(shadowColor) > 0) {
+            keyShadowRect.set(rect.left, rect.top + elevOffset, rect.right, rect.bottom + elevOffset)
+            keyShadowPaint.color = shadowColor
+            canvas.drawRoundRect(keyShadowRect, keyRadius, keyRadius, keyShadowPaint)
+        }
+
+        val accentInt = theme.accentColor.toInt()
+        val highlightInt = theme.highlightColor.toInt()
+        val borderInt = theme.keyBorder.toInt()
+        val surfAlpha = theme.keySurfaceAlpha.coerceIn(0.18f, 1f)
+
+        val topFill: Int
+        val botFill: Int
+        when {
+            isShiftLit -> {
+                topFill = accentInt
+                botFill = blendColor(accentInt, Color.BLACK, 0.14f)
+            }
+            isPressed -> {
+                topFill = theme.pressedKeyColor.toInt()
+                botFill = blendColor(theme.pressedKeyColor.toInt(), Color.BLACK, 0.12f)
+            }
+            isKarBarKey -> {
+                val baseTop = theme.specialKeyTop.toInt()
+                val baseBot = theme.specialKeyBottom.toInt()
+                topFill = blendColor(baseTop, accentInt, 0.24f)
+                botFill = blendColor(baseBot, accentInt, 0.20f)
+            }
+            isFunctionGlassKey -> {
+                topFill = theme.specialKeyTop.toInt()
+                botFill = theme.specialKeyBottom.toInt()
+            }
+            else -> {
+                topFill = theme.keyGradientTop.toInt()
+                botFill = theme.keyGradientBottom.toInt()
+            }
+        }
+
+        val adjTop = ColorUtils.setAlphaComponent(topFill, (Color.alpha(topFill) * surfAlpha).toInt().coerceIn(28, 255))
+        val adjBot = ColorUtils.setAlphaComponent(botFill, (Color.alpha(botFill) * surfAlpha).toInt().coerceIn(28, 255))
+
+        keyBgPaint.shader = LinearGradient(
+            rect.left, rect.top, rect.left, rect.bottom,
+            adjTop, adjBot,
+            Shader.TileMode.CLAMP
+        )
+        keyBgPaint.color = Color.WHITE
+        canvas.drawRoundRect(rect, keyRadius, keyRadius, keyBgPaint)
+        keyBgPaint.shader = null
+
+        // Subtle material texture overlays (never distracting, preserves crisp legends)
+        if (!isPressed && !isShiftLit) {
+            when (theme.surfaceStyle) {
+                KeySurfaceStyle.FROSTED_GLASS,
+                KeySurfaceStyle.LIQUID_PILL,
+                KeySurfaceStyle.FROSTED_ARCTIC -> {
+                    val glossH = rect.height() * 0.42f
+                    tempRect.set(rect.left + 1f * density, rect.top + 0.8f * density, rect.right - 1f * density, rect.top + glossH)
+                    themeAccentFillPaint.color = ColorUtils.setAlphaComponent(highlightInt, 42)
+                    canvas.drawRoundRect(tempRect, keyRadius * 0.8f, keyRadius * 0.8f, themeAccentFillPaint)
+                }
+                KeySurfaceStyle.CHROME_MIRROR,
+                KeySurfaceStyle.HOLO_SHEEN -> {
+                    themeAccentFillPaint.shader = LinearGradient(
+                        rect.left, rect.top, rect.right, rect.bottom,
+                        intArrayOf(
+                            Color.TRANSPARENT,
+                            ColorUtils.setAlphaComponent(highlightInt, 52),
+                            Color.TRANSPARENT
+                        ),
+                        floatArrayOf(0.15f, 0.50f, 0.85f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, themeAccentFillPaint)
+                    themeAccentFillPaint.shader = null
+                }
+                KeySurfaceStyle.BRUSHED_METAL -> {
+                    themeSurfacePaint.color = ColorUtils.setAlphaComponent(highlightInt, 24)
+                    themeSurfacePaint.strokeWidth = 0.6f * density
+                    val step = (rect.height() / 5f).coerceAtLeast(5f)
+                    var yy = rect.top + step
+                    while (yy < rect.bottom - 2f * density) {
+                        canvas.drawLine(rect.left + 3f * density, yy, rect.right - 3f * density, yy, themeSurfacePaint)
+                        yy += step
+                    }
+                }
+                KeySurfaceStyle.CARBON_WEAVE -> {
+                    themeSurfacePaint.color = Color.argb(26, 255, 255, 255)
+                    themeSurfacePaint.strokeWidth = 0.7f * density
+                    val step = 6f * density
+                    var xx = rect.left + 2f * density
+                    while (xx < rect.right - 2f * density) {
+                        canvas.drawLine(xx, rect.top + 3f * density, (xx + 4f * density).coerceAtMost(rect.right - 2f * density), rect.bottom - 3f * density, themeSurfacePaint)
+                        xx += step
+                    }
+                }
+                KeySurfaceStyle.CRYSTAL_FACET -> {
+                    themeFacetPath.reset()
+                    themeFacetPath.moveTo(rect.left + keyRadius * 0.4f, rect.top + 1f * density)
+                    themeFacetPath.lineTo(rect.left + rect.width() * 0.68f, rect.top + 1f * density)
+                    themeFacetPath.lineTo(rect.left + rect.width() * 0.30f, rect.bottom - 1f * density)
+                    themeFacetPath.lineTo(rect.left + 1f * density, rect.bottom - keyRadius * 0.4f)
+                    themeFacetPath.close()
+                    themeAccentFillPaint.color = ColorUtils.setAlphaComponent(highlightInt, 36)
+                    canvas.drawPath(themeFacetPath, themeAccentFillPaint)
+                }
+                else -> Unit
+            }
+        }
+
+        // Border styles
+        if (!isShiftLit && showKeyBorders && Color.alpha(borderInt) > 0 && theme.borderStyle != KeyBorderStyle.NONE) {
+            val bw = (theme.borderWidthDp * density).coerceIn(0.6f * density, 1.8f * density)
+            sparkBorderPaint.shader = null
+            sparkBorderPaint.strokeWidth = bw
+            when (theme.borderStyle) {
+                KeyBorderStyle.HAIRLINE, KeyBorderStyle.GLASS_EDGE -> {
+                    sparkBorderPaint.color = borderInt
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                }
+                KeyBorderStyle.DOUBLE_RIM -> {
+                    sparkBorderPaint.color = borderInt
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                    tempRect.set(rect.left + 1.8f * density, rect.top + 1.8f * density, rect.right - 1.8f * density, rect.bottom - 1.8f * density)
+                    sparkBorderPaint.color = ColorUtils.setAlphaComponent(highlightInt, 85)
+                    sparkBorderPaint.strokeWidth = 0.6f * density
+                    canvas.drawRoundRect(tempRect, (keyRadius - 1.6f * density).coerceAtLeast(2f), (keyRadius - 1.6f * density).coerceAtLeast(2f), sparkBorderPaint)
+                }
+                KeyBorderStyle.TOP_HIGHLIGHT -> {
+                    sparkBorderPaint.color = ColorUtils.setAlphaComponent(borderInt, (Color.alpha(borderInt) * 0.45f).toInt())
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                    themeSurfacePaint.color = ColorUtils.setAlphaComponent(highlightInt, 130)
+                    themeSurfacePaint.strokeWidth = 1.1f * density
+                    canvas.drawLine(rect.left + keyRadius, rect.top + 0.8f * density, rect.right - keyRadius, rect.top + 0.8f * density, themeSurfacePaint)
+                }
+                KeyBorderStyle.BEVEL_3D -> {
+                    sparkBorderPaint.color = borderInt
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                    themeSurfacePaint.color = ColorUtils.setAlphaComponent(shadowColor, 135)
+                    themeSurfacePaint.strokeWidth = 1.4f * density
+                    canvas.drawLine(rect.left + keyRadius * 0.7f, rect.bottom - 0.8f * density, rect.right - keyRadius * 0.7f, rect.bottom - 0.8f * density, themeSurfacePaint)
+                }
+                KeyBorderStyle.CORNER_ACCENT -> {
+                    sparkBorderPaint.color = ColorUtils.setAlphaComponent(borderInt, (Color.alpha(borderInt) * 0.45f).toInt())
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                    themeSurfacePaint.color = ColorUtils.setAlphaComponent(accentInt, 170)
+                    themeSurfacePaint.strokeWidth = 1.25f * density
+                    val arm = 5f * density
+                    canvas.drawLine(rect.left + 2f * density, rect.top + arm, rect.left + 2f * density, rect.top + 2f * density, themeSurfacePaint)
+                    canvas.drawLine(rect.left + 2f * density, rect.top + 2f * density, rect.left + arm, rect.top + 2f * density, themeSurfacePaint)
+                    canvas.drawLine(rect.right - arm, rect.bottom - 2f * density, rect.right - 2f * density, rect.bottom - 2f * density, themeSurfacePaint)
+                    canvas.drawLine(rect.right - 2f * density, rect.bottom - 2f * density, rect.right - 2f * density, rect.bottom - arm, themeSurfacePaint)
+                }
+                KeyBorderStyle.SOFT_GLOW -> {
+                    sparkBorderPaint.color = ColorUtils.setAlphaComponent(borderInt, 64)
+                    sparkBorderPaint.strokeWidth = bw * 2.1f
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                    sparkBorderPaint.color = borderInt
+                    sparkBorderPaint.strokeWidth = bw
+                    canvas.drawRoundRect(rect, keyRadius, keyRadius, sparkBorderPaint)
+                }
+                KeyBorderStyle.NONE -> Unit
+            }
+        }
+    }
+
     private fun drawBuiltInKeyboardThemeBackdrop(canvas: Canvas, theme: KeyboardThemeItem) {
         val wf = width.toFloat().coerceAtLeast(1f)
         val hf = height.toFloat().coerceAtLeast(1f)
@@ -2249,70 +2425,163 @@ class RgbKeyboardView @JvmOverloads constructor(
                 null,
                 Shader.TileMode.CLAMP
             )
-            cachedBackdropOverlayShader = when (theme.backdropStyle) {
-                0 -> RadialGradient(
-                    wf * 0.22f,
-                    hf * 0.25f,
-                    min(wf, hf) * 0.65f.coerceAtLeast(1f),
+            cachedBackdropOverlayShader = when (theme.backdropStyle % 12) {
+                0, 4, 6 -> RadialGradient(
+                    wf * if (theme.backdropStyle % 12 == 0) 0.24f else 0.50f,
+                    hf * if (theme.backdropStyle % 12 == 6) 0.72f else 0.26f,
+                    min(wf, hf) * 0.85f.coerceAtLeast(1f),
                     intArrayOf(glow, Color.TRANSPARENT),
                     null,
                     Shader.TileMode.CLAMP
                 )
-                2 -> RadialGradient(
+                2, 5, 9 -> RadialGradient(
                     wf * 0.78f,
                     hf * 0.30f,
-                    min(wf, hf) * 0.70f.coerceAtLeast(1f),
+                    min(wf, hf) * 0.80f.coerceAtLeast(1f),
                     intArrayOf(glow, Color.TRANSPARENT),
                     null,
                     Shader.TileMode.CLAMP
                 )
-                3 -> LinearGradient(
-                    0f, 0f, 0f, hf,
+                else -> LinearGradient(
+                    0f, 0f, wf, hf,
                     intArrayOf(
-                        ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.45f).toInt()),
+                        ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.42f).toInt()),
                         Color.TRANSPARENT,
-                        ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.35f).toInt())
+                        ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.30f).toInt())
                     ),
                     null,
                     Shader.TileMode.CLAMP
                 )
-                else -> null
             }
         }
 
         backdropBasePaint.shader = cachedBackdropBaseShader
         canvas.drawRect(0f, 0f, wf, hf, backdropBasePaint)
 
-        when (theme.backdropStyle) {
+        when (theme.backdropStyle % 12) {
             0 -> {
                 backdropGlowPaint.shader = cachedBackdropOverlayShader
-                canvas.drawCircle(wf * 0.22f, hf * 0.25f, min(wf, hf) * 0.65f, backdropGlowPaint)
+                canvas.drawCircle(wf * 0.24f, hf * 0.26f, min(wf, hf) * 0.80f, backdropGlowPaint)
                 backdropGlowPaint.shader = null
             }
             1 -> {
                 backdropWavePath.reset()
-                backdropWavePath.moveTo(0f, hf * 0.65f)
-                backdropWavePath.cubicTo(
-                    wf * 0.35f, hf * 0.45f,
-                    wf * 0.65f, hf * 0.85f,
-                    wf, hf * 0.55f
-                )
+                backdropWavePath.moveTo(0f, hf * 0.62f)
+                backdropWavePath.cubicTo(wf * 0.32f, hf * 0.40f, wf * 0.68f, hf * 0.86f, wf, hf * 0.50f)
                 backdropWavePath.lineTo(wf, hf)
                 backdropWavePath.lineTo(0f, hf)
                 backdropWavePath.close()
                 backdropGlowPaint.shader = null
-                backdropGlowPaint.color = ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.45f).toInt())
+                backdropGlowPaint.color = ColorUtils.setAlphaComponent(glow, (Color.alpha(glow) * 0.42f).toInt())
                 canvas.drawPath(backdropWavePath, backdropGlowPaint)
             }
             2 -> {
                 backdropGlowPaint.shader = cachedBackdropOverlayShader
-                canvas.drawCircle(wf * 0.78f, hf * 0.30f, min(wf, hf) * 0.70f, backdropGlowPaint)
+                canvas.drawCircle(wf * 0.78f, hf * 0.30f, min(wf, hf) * 0.76f, backdropGlowPaint)
                 backdropGlowPaint.shader = null
             }
-            else -> {
+            3 -> {
                 backdropGlowPaint.shader = cachedBackdropOverlayShader
                 canvas.drawRect(0f, 0f, wf, hf, backdropGlowPaint)
                 backdropGlowPaint.shader = null
+            }
+            4 -> {
+                // Aurora diagonal ribbons
+                backdropGlowPaint.shader = null
+                backdropGlowPaint.color = ColorUtils.setAlphaComponent(glow, 68)
+                backdropWavePath.reset()
+                backdropWavePath.moveTo(0f, hf * 0.28f)
+                backdropWavePath.cubicTo(wf * 0.35f, hf * 0.08f, wf * 0.62f, hf * 0.56f, wf, hf * 0.20f)
+                backdropWavePath.lineTo(wf, hf * 0.48f)
+                backdropWavePath.cubicTo(wf * 0.65f, hf * 0.78f, wf * 0.35f, hf * 0.30f, 0f, hf * 0.56f)
+                backdropWavePath.close()
+                canvas.drawPath(backdropWavePath, backdropGlowPaint)
+            }
+            5 -> {
+                // Nebula starfield + radial glow
+                backdropGlowPaint.shader = cachedBackdropOverlayShader
+                canvas.drawRect(0f, 0f, wf, hf, backdropGlowPaint)
+                backdropGlowPaint.shader = null
+                themeAccentFillPaint.color = Color.argb(120, 255, 255, 255)
+                for (i in 0 until 24) {
+                    val sx = ((i * 197 + theme.id * 37) % 1000) / 1000f * wf
+                    val sy = ((i * 313 + theme.id * 53) % 1000) / 1000f * hf
+                    val sr = (0.9f + (i % 3) * 0.55f) * density
+                    canvas.drawCircle(sx, sy, sr, themeAccentFillPaint)
+                }
+            }
+            6 -> {
+                // Horizon glow
+                backdropGlowPaint.shader = cachedBackdropOverlayShader
+                canvas.drawRect(0f, 0f, wf, hf, backdropGlowPaint)
+                backdropGlowPaint.shader = null
+            }
+            7 -> {
+                // Brushed diagonal metallic bands
+                backdropGlowPaint.shader = cachedBackdropOverlayShader
+                canvas.drawRect(0f, 0f, wf, hf, backdropGlowPaint)
+                backdropGlowPaint.shader = null
+                themeSurfacePaint.color = Color.argb(24, 255, 255, 255)
+                themeSurfacePaint.strokeWidth = 1.2f * density
+                var x = -hf
+                while (x < wf + hf) {
+                    canvas.drawLine(x, 0f, x + hf * 0.65f, hf, themeSurfacePaint)
+                    x += 28f * density
+                }
+            }
+            8 -> {
+                // Carbon grid micro-mesh
+                themeSurfacePaint.color = ColorUtils.setAlphaComponent(glow, 32)
+                themeSurfacePaint.strokeWidth = 0.8f * density
+                val step = 18f * density
+                var gx = 0f
+                while (gx < wf) {
+                    canvas.drawLine(gx, 0f, gx, hf, themeSurfacePaint)
+                    gx += step
+                }
+                var gy = 0f
+                while (gy < hf) {
+                    canvas.drawLine(0f, gy, wf, gy, themeSurfacePaint)
+                    gy += step
+                }
+            }
+            9 -> {
+                // Faceted crystal planes
+                backdropGlowPaint.shader = cachedBackdropOverlayShader
+                canvas.drawRect(0f, 0f, wf, hf, backdropGlowPaint)
+                backdropGlowPaint.shader = null
+                themeFacetPath.reset()
+                themeFacetPath.moveTo(wf * 0.10f, 0f)
+                themeFacetPath.lineTo(wf * 0.58f, 0f)
+                themeFacetPath.lineTo(wf * 0.34f, hf)
+                themeFacetPath.lineTo(0f, hf * 0.72f)
+                themeFacetPath.close()
+                themeAccentFillPaint.color = ColorUtils.setAlphaComponent(glow, 34)
+                canvas.drawPath(themeFacetPath, themeAccentFillPaint)
+            }
+            10 -> {
+                // Mountain silhouette mist
+                backdropWavePath.reset()
+                backdropWavePath.moveTo(0f, hf * 0.78f)
+                backdropWavePath.lineTo(wf * 0.22f, hf * 0.42f)
+                backdropWavePath.lineTo(wf * 0.46f, hf * 0.66f)
+                backdropWavePath.lineTo(wf * 0.72f, hf * 0.34f)
+                backdropWavePath.lineTo(wf, hf * 0.62f)
+                backdropWavePath.lineTo(wf, hf)
+                backdropWavePath.lineTo(0f, hf)
+                backdropWavePath.close()
+                backdropGlowPaint.shader = null
+                backdropGlowPaint.color = ColorUtils.setAlphaComponent(glow, 58)
+                canvas.drawPath(backdropWavePath, backdropGlowPaint)
+            }
+            else -> {
+                // Soft concentric caustic rings
+                backdropGlowPaint.shader = null
+                themeSurfacePaint.color = ColorUtils.setAlphaComponent(glow, 48)
+                themeSurfacePaint.strokeWidth = 1.6f * density
+                canvas.drawCircle(wf * 0.76f, hf * 0.34f, min(wf, hf) * 0.38f, themeSurfacePaint)
+                canvas.drawCircle(wf * 0.76f, hf * 0.34f, min(wf, hf) * 0.62f, themeSurfacePaint)
+                canvas.drawCircle(wf * 0.22f, hf * 0.76f, min(wf, hf) * 0.34f, themeSurfacePaint)
             }
         }
 
@@ -2818,7 +3087,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                         onNonBackspaceKeyDown?.invoke()
                         // Instant zero-lag commit directly on ACTION_DOWN!
                         committedOnDown = true
-                        onKeyFeedback?.invoke(isModifierKey(hit.rawKey) || hit.rawKey == "GLOBE")
+                        dispatchKeySoundFeedback(hit.rawKey, isModifier = isModifierKey(hit.rawKey) || hit.rawKey == "GLOBE")
                         handleKeyPress(hit.rawKey)
                         if (hit.longPressOutput != null) {
                             handler.postDelayed(longPressRunnable, LONG_PRESS_DELAY_MS)
@@ -2859,7 +3128,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                 // If previous deferred key (e.g. SPACE / SHIFT / comma) hasn't committed yet, flush it cleanly before the new thumb's key!
                 val prev = pressedKeyBox
                 if (prev != null && !committedOnDown && !longPressTriggered && !(prev.rawKey == "SPACE" && (isSpaceDragging || isSpaceCursorMode))) {
-                    onKeyFeedback?.invoke(isModifierKey(prev.rawKey) || prev.rawKey == "GLOBE")
+                    dispatchKeySoundFeedback(prev.rawKey, isModifier = isModifierKey(prev.rawKey) || prev.rawKey == "GLOBE")
                     handleKeyPress(prev.rawKey)
                 }
 
@@ -2903,7 +3172,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                     backspaceTapDetector.onNonBackspaceKey()
                     onNonBackspaceKeyDown?.invoke()
                     committedOnDown = true
-                    onKeyFeedback?.invoke(isModifierKey(hit.rawKey) || hit.rawKey == "GLOBE")
+                    dispatchKeySoundFeedback(hit.rawKey, isModifier = isModifierKey(hit.rawKey) || hit.rawKey == "GLOBE")
                     handleKeyPress(hit.rawKey)
                     if (hit.longPressOutput != null) {
                         handler.postDelayed(longPressRunnable, LONG_PRESS_DELAY_MS)
@@ -3059,12 +3328,12 @@ class RgbKeyboardView @JvmOverloads constructor(
                     if (longPressTriggered && released.rawKey == "SHIFT") {
                         // Already locked Caps Lock on long-press
                     } else if (longPressTriggered && released.longPressOutput != null) {
-                        onKeyFeedback?.invoke(false)
+                        dispatchKeySoundFeedback(released.longPressOutput, isModifier = false)
                         onKeyAction?.invoke(released.longPressOutput)
                     } else if (released.rawKey == "SPACE" && (isSpaceDragging || isSpaceCursorMode)) {
                         // Cursor hold/swipe mode — do not commit a space on release
                     } else if (!isGliding) {
-                        onKeyFeedback?.invoke(isModifierKey(released.rawKey) || released.rawKey == "GLOBE")
+                        dispatchKeySoundFeedback(released.rawKey, isModifier = isModifierKey(released.rawKey) || released.rawKey == "GLOBE")
                         handleKeyPress(released.rawKey)
                     }
                 }
@@ -3128,7 +3397,9 @@ class RgbKeyboardView @JvmOverloads constructor(
                 cornerRadius = specialRadius,
                 rowIndex = box.rowIndex,
                 colIndex = box.colIndex,
-                nowMs = nowMs
+                nowMs = nowMs,
+                touchX = touchDownX.takeIf { it > 0f } ?: box.rect.centerX(),
+                touchY = touchDownY.takeIf { it > 0f } ?: box.rect.centerY()
             )
         }
         val showPopup = !isModifierKey(box.rawKey) && box.rawKey != "SPACE" && box.rawKey != "GLOBE"
@@ -3155,7 +3426,10 @@ class RgbKeyboardView @JvmOverloads constructor(
                         activeGlows.removeAt(i)
                     }
                 }
-                if ((vipVisualsEnabled || showPopup) && activeTouchMode != TouchTypingEffect.SPECIAL_SOFT_SPRING) {
+                if ((vipVisualsEnabled || showPopup) &&
+                    (!activeTouchMode.isSpecialEffect ||
+                        com.example.model.SpecialEffectsCatalog.specFor(activeTouchMode).deformMode != com.example.model.KeyDeformMode.SOFT_SPRING)
+                ) {
                     activeGlows.add(newGlow)
                 }
 
@@ -3230,7 +3504,7 @@ class RgbKeyboardView @JvmOverloads constructor(
 
     private fun scheduleParticlePrune(nowMs: Long) {
         lastParticlePruneMs = nowMs
-        specialTouchRenderer.pruneExpired(settings.touchEffect.visualStyle, nowMs)
+        specialTouchRenderer.pruneExpired(settings.touchEffect, nowMs)
         particleScope.launch {
             val changed: Boolean
             synchronized(particleStateLock) {
@@ -3384,7 +3658,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                 when {
                     emojiBackRect.contains(event.x, event.y) -> {
                         if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                        onKeyFeedback?.invoke(true)
+                        dispatchKeySoundFeedback("ABC", isModifier = true)
                         toggleEmojiMode()
                     }
                     emojiDelRect.contains(event.x, event.y) -> {
@@ -3408,7 +3682,7 @@ class RgbKeyboardView @JvmOverloads constructor(
                             onNonBackspaceKeyDown?.invoke()
                             pressedEmoji = hit.emoji
                             if (settings.hapticEnabled) performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                            onKeyFeedback?.invoke(false)
+                            dispatchKeySoundFeedback(hit.emoji, isModifier = false)
                             onKeyAction?.invoke(hit.emoji)
                             invalidate()
                         }
@@ -3426,6 +3700,23 @@ class RgbKeyboardView @JvmOverloads constructor(
             }
         }
         return true
+    }
+
+    private fun dispatchKeySoundFeedback(rawKey: String?, isModifier: Boolean) {
+        val soundType = SoundEventFilter.classifyEvent(
+            rawKey = rawKey,
+            isModifier = isModifier
+        )
+        if (soundType == KeySoundType.DELETE) {
+            onDeleteKeyFeedback?.invoke()
+            return
+        }
+        val typedCallback = onKeySoundFeedback
+        if (typedCallback != null) {
+            typedCallback.invoke(soundType, rawKey)
+        } else {
+            onKeyFeedback?.invoke(isModifier)
+        }
     }
 
     private fun handleKeyPress(key: String) {

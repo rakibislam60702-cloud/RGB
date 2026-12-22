@@ -321,10 +321,23 @@ object MultilingualDictionaries {
     )
 
     val preservedProperNames: Set<String> = setOf(
-        "rakib", "rahim", "karim", "sadia", "nusrat", "tamim", "shakib", "farhan",
-        "mehedi", "arif", "hasan", "tanvir", "tasnim", "nadia", "fahim", "mahmud",
-        "shanto", "ripon", "sumon", "salma", "john", "sarah", "alex", "david",
-        "maya", "omar", "ali", "ayesha", "zayd", "dhaka", "bangladesh", "kolkata"
+        "rakib", "rakibul", "rakesh", "rakhi", "rahul", "rahim", "rahman", "rahat",
+        "rashed", "rashid", "rafiq", "rafiqul", "rasel", "rana", "rony", "rubel",
+        "riyad", "rifat", "riaz", "rehan", "rehana", "rima", "rina", "riya", "rohan",
+        "rohit", "raj", "rajesh", "raju", "rajiv", "karim", "kamal", "jamal", "sadia",
+        "nusrat", "tamim", "shakib", "sakib", "farhan", "mehedi", "arif", "hasan",
+        "hassan", "hossain", "hussain", "ahmed", "ahmad", "islam", "khan", "chowdhury",
+        "tanvir", "tasnim", "nadia", "fahim", "mahmud", "shanto", "ripon", "sumon",
+        "shuvo", "sabbir", "sajib", "sajid", "salma", "sumaiya", "jannat", "tania",
+        "farzana", "maliha", "sharmin", "nasrin", "fatima", "fatema", "ayesha", "aisha",
+        "zara", "zoya", "tahmid", "tahsin", "tarek", "imran", "salman", "bilal", "omar",
+        "umar", "hamza", "ali", "zayd", "arjun", "karthik", "priya", "ananya", "neha",
+        "pooja", "amit", "sumit", "vikram", "deepak", "suresh", "ramesh", "sharma",
+        "verma", "patel", "singh", "kumar", "gupta", "john", "sarah", "sara", "alex",
+        "david", "michael", "james", "emma", "olivia", "sophia", "maya", "dhaka",
+        "chattogram", "rajshahi", "khulna", "sylhet", "barishal", "rangpur", "mymensingh",
+        "bangladesh", "kolkata", "india", "delhi", "mumbai", "pakistan", "karachi",
+        "lahore", "dubai", "riyadh", "london", "america", "ami", "tumi"
     )
 
     // ── Common Typo / Misspelling Correction Maps ────────────────────────────────
@@ -666,7 +679,6 @@ object MultilingualDictionaries {
         "tmk" to listOf("ভালোবাসি", "অনেক", "বলছি"),
         "khub" to listOf("ভালো", "সুন্দর", "খুশি"),
         "onek" to listOf("ধন্যবাদ", "ভালোবাসা", "সুন্দর"),
-        "shuvo" to listOf("সকাল", "রাত্রি", "জন্মদিন"),
         "shuvo" to listOf("সকাল", "রাত্রি", "জন্মদিন"),
         "dhonnobad" to listOf("ভাই", "বন্ধু", "আপনাকে")
     )

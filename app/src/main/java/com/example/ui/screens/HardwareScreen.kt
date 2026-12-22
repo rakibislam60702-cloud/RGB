@@ -27,13 +27,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -74,9 +77,8 @@ import com.example.model.KeyboardSettings
 import com.example.model.LanguagePackUiState
 import com.example.model.SoundCategory
 import com.example.model.SwitchSoundProfile
-import com.example.ui.components.AdClaimableItemCard
 import com.example.ui.components.KeyboardSoundSelectorWithVolume
-import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.ZaraFreeBanner
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipGlassRimGoldSubtle
@@ -111,6 +113,7 @@ import com.example.ui.theme.RoyalIndigoActionButton
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
+import com.example.ui.theme.VipSatinPrimaryButton
 import com.example.ui.theme.luminousGlassCard
 
 @Composable
@@ -178,14 +181,13 @@ fun HardwareScreen(
                 )
             }
 
-            VipOfferOrActiveBanner(
-                isVip = resolvedVip,
-                rules = appRules,
-                onUpgradeClick = onOpenUnlockScreen
+            ZaraFreeBanner(
+                isAdFreeActive = resolvedVip,
+                onOpenSpecialKey = onOpenUnlockScreen
             )
 
-            // Switch Acoustics Section + Interactive Switch Audition Cap (53+ Gaming & Mechanical FX)
-            SectionTitle(title = "${stringResource(R.string.section_switch_acoustics)} · ${SwitchSoundProfile.playableEntries.size} FX")
+            // Keyboard Sound Effects (50 studio-tuned profiles + Mute / Off)
+            SectionTitle(title = "${stringResource(R.string.section_switch_acoustics)} · ${SwitchSoundProfile.playableEntries.size} Profiles")
             SwitchAuditionDeck(
                 activeProfile = settings.switchSound,
                 onAudition = { onAuditionSwitch(settings.switchSound) }
@@ -214,7 +216,7 @@ fun HardwareScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .heightIn(min = 40.dp)
+                            .heightIn(min = 48.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(if (isSelected) NeonCyanContainer else GlassCardInner)
                             .border(
@@ -223,7 +225,7 @@ fun HardwareScreen(
                                 shape = RoundedCornerShape(12.dp)
                             )
                             .clickable { selectedCategory = cat }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                             .testTag("sound_category_${cat.name.lowercase()}"),
                         contentAlignment = Alignment.Center
                     ) {
@@ -238,6 +240,11 @@ fun HardwareScreen(
                 }
             }
 
+            val profileIndexMap = remember {
+                SwitchSoundProfile.playableEntries
+                    .mapIndexed { idx, profile -> profile to (idx + 1) }
+                    .toMap()
+            }
             val visibleProfiles = remember(selectedCategory) {
                 if (selectedCategory == SoundCategory.ALL) {
                     SwitchSoundProfile.entries
@@ -254,6 +261,7 @@ fun HardwareScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 64.dp)
                                 .luminousGlassCard(
                                     shape = RoundedCornerShape(16.dp),
                                     borderBrush = if (selected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
@@ -281,8 +289,8 @@ fun HardwareScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 Icon(
-                                    imageVector = Icons.Filled.GraphicEq,
-                                    contentDescription = null,
+                                    imageVector = Icons.Filled.VolumeOff,
+                                    contentDescription = profile.displayName,
                                     tint = accent,
                                     modifier = Modifier.size(20.dp)
                                 )
@@ -305,7 +313,8 @@ fun HardwareScreen(
                                     Text(
                                         text = if (selected) "ACTIVE ✓" else "FREE",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = accent
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (selected) NeonEmerald else NeonCyan
                                     )
                                 }
                                 Text(
@@ -320,11 +329,14 @@ fun HardwareScreen(
                         val claimState = remember(claimRefreshTick, selected, resolvedVip, profile) {
                             onGetItemClaimState(soundKey, SectionCategory.SOUND_EFFECT, selected)
                         }
-                        AdClaimableItemCard(
-                            title = profile.displayName,
-                            subtitle = profile.description,
+                        val profileNumber = profileIndexMap[profile] ?: 0
+                        SoundProfileCard(
+                            profile = profile,
+                            profileNumber = profileNumber,
+                            isSelected = selected,
                             claimState = claimState,
-                            onWatchAdOrApply = {
+                            onPreview = { onAuditionSwitch(profile) },
+                            onApply = {
                                 if (claimState.isUnlocked) {
                                     onSelectSwitchSound(profile)
                                 } else {
@@ -335,35 +347,7 @@ fun HardwareScreen(
                             },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .testTag("switch_profile_${profile.name.lowercase()}"),
-                            previewSlot = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(accent.copy(alpha = 0.16f))
-                                            .border(1.dp, accent.copy(alpha = 0.55f), RoundedCornerShape(10.dp)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Filled.GraphicEq,
-                                            contentDescription = null,
-                                            tint = accent,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    }
-                                    Text(
-                                        text = profile.actuationLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = accent
-                                    )
-                                }
-                            }
+                                .testTag("switch_profile_${profile.name.lowercase()}")
                         )
                     }
                 }
@@ -807,3 +791,207 @@ private fun SetupStepRow(
         }
     }
 }
+
+@Composable
+private fun SoundProfileCard(
+    profile: SwitchSoundProfile,
+    profileNumber: Int,
+    isSelected: Boolean,
+    claimState: ItemClaimState,
+    onPreview: () -> Unit,
+    onApply: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val accent = Color(profile.accentHex)
+    val borderBrush = when {
+        isSelected -> FlagshipCyanMagentaBrush
+        claimState.isUnlocked -> FlagshipGlassRimSubtle
+        else -> Brush.linearGradient(listOf(NeonAmber.copy(alpha = 0.72f), NeonAmber.copy(alpha = 0.35f)))
+    }
+    Column(
+        modifier = modifier
+            .luminousGlassCard(
+                shape = RoundedCornerShape(16.dp),
+                borderBrush = borderBrush,
+                borderWidth = if (isSelected) 1.5.dp else 1.dp,
+                glowColor = accent,
+                glowElevation = if (isSelected) 12.dp else 6.dp,
+                surfaceColor = if (isSelected) ObsidianSurfaceVariant else ObsidianSurface
+            )
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(accent.copy(alpha = 0.16f))
+                    .border(1.dp, accent.copy(alpha = 0.58f), RoundedCornerShape(11.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.GraphicEq,
+                    contentDescription = profile.displayName,
+                    tint = accent,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = profileNumber.toString().padStart(2, '0'),
+                        fontFamily = JetBrainsMonoFamily,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = accent
+                    )
+                    Text(
+                        text = profile.displayName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = TextPrimary,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    text = "${profile.actuationLabel} · ${profile.category.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = accent.copy(alpha = 0.92f),
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(
+                        when {
+                            isSelected -> NeonEmerald.copy(alpha = 0.16f)
+                            claimState.isUnlocked -> GlassCardInner
+                            else -> NeonAmber.copy(alpha = 0.16f)
+                        }
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = when {
+                            isSelected -> NeonEmerald.copy(alpha = 0.70f)
+                            claimState.isUnlocked -> GlassBorder
+                            else -> NeonAmber.copy(alpha = 0.55f)
+                        },
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = if (isSelected) "ACTIVE ✓" else claimState.statusChipText,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = when {
+                        isSelected -> NeonEmerald
+                        claimState.isUnlocked -> NeonCyan
+                        else -> NeonAmber
+                    },
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+
+        Text(
+            text = profile.description,
+            style = MaterialTheme.typography.bodySmall,
+            color = TextSecondary,
+            maxLines = 2
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            RoyalIndigoActionButton(
+                onClick = onPreview,
+                emphasized = false,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .testTag("sound_preview_${profile.id}")
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.PlayArrow,
+                    contentDescription = "Preview ${profile.displayName}",
+                    tint = NeonCyan,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(4.dp))
+                Text(
+                    text = "Preview",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextPrimary,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+
+            if (!claimState.isUnlocked) {
+                VipSatinPrimaryButton(
+                    onClick = onApply,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .heightIn(min = 48.dp)
+                        .testTag("sound_apply_${profile.id}")
+                ) {
+                    Text(
+                        text = claimState.actionButtonText,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            } else {
+                RoyalIndigoActionButton(
+                    onClick = onApply,
+                    emphasized = isSelected,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .weight(1.2f)
+                        .heightIn(min = 48.dp)
+                        .testTag("sound_apply_${profile.id}")
+                ) {
+                    if (isSelected) {
+                        Icon(
+                            imageVector = Icons.Filled.Check,
+                            contentDescription = "Active",
+                            tint = NeonEmerald,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                    }
+                    Text(
+                        text = if (isSelected) "Active" else "Apply",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = if (isSelected) NeonEmerald else ActionTextSoftWhite,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+        }
+    }
+}
+

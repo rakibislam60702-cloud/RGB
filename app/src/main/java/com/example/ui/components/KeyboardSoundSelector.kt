@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.Icon
@@ -64,16 +65,15 @@ private data class FeaturedSoundOption(
 
 private val FeaturedTypingSounds = listOf(
     FeaturedSoundOption(SwitchSoundProfile.SILENT, "Mute / Off", "settings_sound_silent"),
-    FeaturedSoundOption(SwitchSoundProfile.COMPUTER_MECHANICAL, "Computer Mechanical", "settings_sound_pc_mechanical"),
-    FeaturedSoundOption(SwitchSoundProfile.CLICKY_BLUE, "Gaming Blue Switch", "settings_sound_gaming_blue"),
-    FeaturedSoundOption(SwitchSoundProfile.HOLY_PANDA_THOCK, "Tactile Thock", "settings_sound_tactile_thock"),
-    FeaturedSoundOption(SwitchSoundProfile.CREAMY_PEBBLE_POP, "Soft Bubble", "settings_sound_soft_bubble")
+    FeaturedSoundOption(SwitchSoundProfile.MECHANICAL_BLUE, "Mechanical Blue", "settings_sound_mechanical_blue"),
+    FeaturedSoundOption(SwitchSoundProfile.MECHANICAL_BROWN, "Mechanical Brown", "settings_sound_mechanical_brown"),
+    FeaturedSoundOption(SwitchSoundProfile.LAPTOP_PREMIUM, "Laptop Premium", "settings_sound_laptop_premium"),
+    FeaturedSoundOption(SwitchSoundProfile.ZARA_SIGNATURE, "Zara Signature", "settings_sound_zara_signature")
 )
 
 /**
- * Reusable Typing Sound selector (Mute/Off, Computer Mechanical, Gaming Blue Switch,
- * Tactile Thock, Soft Bubble + full catalog status) with 0–100% Volume slider and
- * Silent-on-Delete toggle.
+ * Reusable Typing Sound selector (Mute/Off + curated quick profiles from the 50-profile library)
+ * with 0–100% Volume slider and enforced Always-Silent Backspace/Delete indicator.
  */
 @Composable
 fun KeyboardSoundSelectorWithVolume(
@@ -89,7 +89,10 @@ fun KeyboardSoundSelectorWithVolume(
     onGetItemClaimState: (String, SectionCategory, Boolean) -> ItemClaimState = { _, cat, sel ->
         defaultItemClaimState(cat, sel, isVip = isEffectiveVip)
     },
-    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() }
+    onClaimAndApply: (String, SectionCategory, () -> Unit) -> Unit = { _, _, onUnlocked -> onUnlocked() },
+    showAdControls: Boolean = true,
+    allProfilesFree: Boolean = false,
+    onLockedProfileClick: (() -> Unit)? = null
 ) {
     Column(
         modifier = modifier
@@ -166,6 +169,96 @@ fun KeyboardSoundSelectorWithVolume(
                                 softWrap = false
                             )
                         }
+                    } else if (!showAdControls) {
+                        val soundKey = MonetizationKeys.soundProfileKey(option.profile)
+                        val claimState = remember(claimRefreshTick, isSelected, isEffectiveVip, option.profile) {
+                            onGetItemClaimState(soundKey, SectionCategory.SOUND_EFFECT, isSelected)
+                        }
+                        val unlocked = allProfilesFree || claimState.isUnlocked || isEffectiveVip
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) ObsidianSurfaceVariant else GlassCardInner)
+                                .border(
+                                    width = if (isSelected) 1.3.dp else 1.dp,
+                                    brush = if (isSelected) FlagshipCyanMagentaBrush else FlagshipGlassRimSubtle,
+                                    shape = RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    if (unlocked) {
+                                        onSelectProfile(option.profile)
+                                    } else {
+                                        onLockedProfileClick?.invoke()
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag(option.tag),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.GraphicEq,
+                                    contentDescription = null,
+                                    tint = if (isSelected) accent else accent.copy(alpha = 0.85f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+                                    Text(
+                                        text = option.label,
+                                        color = if (isSelected) NeonCyan else TextPrimary,
+                                        fontSize = 14.sp,
+                                        fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Normal,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                    Text(
+                                        text = option.profile.actuationLabel,
+                                        color = TextSecondary,
+                                        fontSize = 11.sp,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                if (!isSelected && !unlocked) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Lock,
+                                        contentDescription = null,
+                                        tint = NeonAmber,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Text(
+                                    text = when {
+                                        isSelected -> "Active ✓"
+                                        allProfilesFree -> "FREE"
+                                        unlocked -> "Ready"
+                                        else -> "VIP"
+                                    },
+                                    color = when {
+                                        isSelected -> NeonEmerald
+                                        allProfilesFree || unlocked -> NeonCyan
+                                        else -> NeonAmber
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                        }
                     } else {
                         val soundKey = MonetizationKeys.soundProfileKey(option.profile)
                         val claimState = remember(claimRefreshTick, isSelected, isEffectiveVip, option.profile) {
@@ -228,8 +321,7 @@ fun KeyboardSoundSelectorWithVolume(
                 .clip(RoundedCornerShape(12.dp))
                 .background(GlassCardInner)
                 .border(1.dp, GlassBorder, RoundedCornerShape(12.dp))
-                .clickable { onMuteOnDeleteChange(!settings.muteSoundOnDelete) }
-                .padding(horizontal = 12.dp, vertical = 8.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
                 .testTag("sound_toggle_mute_delete"),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
@@ -244,23 +336,20 @@ fun KeyboardSoundSelectorWithVolume(
                     softWrap = false
                 )
                 Text(
-                    text = "Keep cross / delete key silent while typing",
+                    text = "Always silent on Backspace, Delete & Clear-All",
                     color = TextSecondary,
                     fontSize = 11.5.sp,
                     maxLines = 1
                 )
             }
             Spacer(modifier = Modifier.width(8.dp))
-            Switch(
-                checked = settings.muteSoundOnDelete,
-                onCheckedChange = onMuteOnDeleteChange,
-                colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color.White,
-                    checkedTrackColor = NeonCyan,
-                    uncheckedThumbColor = TextSecondary,
-                    uncheckedTrackColor = GlassCardSurface,
-                    uncheckedBorderColor = GlassBorderStrong
-                )
+            Text(
+                text = "ALWAYS ON",
+                color = NeonEmerald,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

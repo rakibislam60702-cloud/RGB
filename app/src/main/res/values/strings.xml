@@ -62,8 +62,8 @@
     <!-- Hardware / Feel Tab -->
     <string name="feel_header">Hardware &amp; Feel</string>
     <string name="feel_subtitle">Dial in switch acoustics, tactile haptics, and ergonomic layout.</string>
-    <string name="section_switch_acoustics">Mechanical Switch Profile</string>
-    <string name="switch_test_prompt">Tap switch cap to audition acoustic &amp; haptic response</string>
+    <string name="section_switch_acoustics">Keyboard Sound Effects</string>
+    <string name="switch_test_prompt">Tap cap to preview active typing sound &amp; haptic</string>
     <string name="section_haptics">Haptic Feedback</string>
     <string name="label_haptic_enabled">Tactile Key Vibration</string>
     <string name="label_haptic_strength">Actuation Strength</string>

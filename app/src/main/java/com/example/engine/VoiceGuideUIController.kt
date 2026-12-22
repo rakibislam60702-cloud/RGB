@@ -84,12 +84,12 @@ class VoiceGuideUIController(
             initialValue = VoiceGuideUiModel.from(engine.state.value)
         )
 
-    fun startGuide(forceRestart: Boolean = false) {
-        engine.openGuide(forceRestart = forceRestart)
+    fun startGuide(forceRestart: Boolean = false, imeStatus: ImeStatus? = null) {
+        engine.openGuide(forceRestart = forceRestart, imeStatus = imeStatus)
     }
 
-    fun startOnFirstLaunchIfNeeded() {
-        engine.openGuideIfFirstLaunch()
+    fun startOnFirstLaunchIfNeeded(imeStatus: ImeStatus? = null) {
+        engine.openGuideIfFirstLaunch(imeStatus = imeStatus)
     }
 
     fun onReplayClicked() {
@@ -125,6 +125,10 @@ class VoiceGuideUIController(
             }
             else -> Unit
         }
+    }
+
+    fun onImeStatusUpdated(imeStatus: ImeStatus) {
+        engine.onImeStatusUpdated(imeStatus)
     }
 
     fun onExternalSystemSetupReturned(imeStatus: ImeStatus) {

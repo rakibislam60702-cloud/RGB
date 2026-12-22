@@ -110,6 +110,11 @@ class VoiceGuideStepManager(
         return orderedSteps.getOrNull(nextIdx)
     }
 
+    fun nextLoopStep(current: VoiceGuideStep): VoiceGuideStep {
+        val nextIdx = (indexOf(current) + 1) % orderedSteps.size
+        return orderedSteps[nextIdx]
+    }
+
     fun hasNext(current: VoiceGuideStep): Boolean {
         return indexOf(current) < orderedSteps.lastIndex
     }

@@ -140,13 +140,15 @@ object RomanizedBengaliEngine {
             if (ordered.size < limit) ordered.add(it)
         }
 
-        // 4. Variation group & phonetic normalizations from bn_phonetic_rules.json
-        val normalizedInput = normalizePhonetic(lower, bundle.phoneticRules)
-        val variationMatches = findPhoneticAndFuzzyMatches(lower, normalizedInput, bundle, limit = 6)
-        variationMatches.forEach { if (ordered.size < limit) ordered.add(it) }
-
-        // 5. Prefix targets from bn_romanized.bin
+        // 4. Direct prefix targets from bn_romanized.bin (ranked before fuzzy edit guesses)
         prefixTargets.forEach { if (ordered.size < limit) ordered.add(it) }
+
+        // 5. Variation group & phonetic normalizations from bn_phonetic_rules.json (only if slots remain)
+        if (ordered.size < limit) {
+            val normalizedInput = normalizePhonetic(lower, bundle.phoneticRules)
+            val variationMatches = findPhoneticAndFuzzyMatches(lower, normalizedInput, bundle, limit = limit - ordered.size)
+            variationMatches.forEach { if (ordered.size < limit) ordered.add(it) }
+        }
 
         // 6. Fuzzy MultilingualSpellChecker + PowerfulBanglaEngine phonetic transliteration fallback
         if (ordered.size < limit) {
@@ -224,7 +226,7 @@ object RomanizedBengaliEngine {
         bundle.romanToBangla.entries.forEach { (romanKey, banglaWord) ->
             if (romanKey == lower) return@forEach
             val weight = bundle.romanWeights[romanKey] ?: 10_000
-            val phonKey = normalizePhonetic(romanKey, bundle.phoneticRules)
+            val phonKey = bundle.normalizedRomanKeys[romanKey] ?: normalizePhonetic(romanKey, bundle.phoneticRules)
             if (phonKey == normalizedInput) {
                 scored.add(banglaWord to (200_000 + weight))
                 return@forEach

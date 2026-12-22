@@ -140,13 +140,10 @@ class NoLoginKeyboardManager(context: Context) {
     }
 
     fun initializeMobileAds() {
-        if (isRunningInRobolectric() || adsInitialized) return
-        adsInitialized = true
-        runCatching {
-            MobileAds.initialize(appContext) {}
-        }.onFailure { err ->
-            adsInitialized = false
-            Log.w(TAG, "MobileAds initialize deferred: ${err.message}")
+        val isVip = runCatching { KeyboardMonetizationEngine.getInstance(appContext).isUserVip() }.getOrDefault(false)
+        if (isVip || isRunningInRobolectric() || adsInitialized) return
+        if (KeyboardMonetizationEngine.initializeMobileAdsOnce(appContext, isVip = false)) {
+            adsInitialized = true
         }
     }
 
@@ -455,13 +452,13 @@ class NoLoginKeyboardManager(context: Context) {
         adUnitId: String = AdMobConfig.REWARDED_AD_UNIT_ID,
         useTestFallback: Boolean = false
     ) {
-        if (isRunningInRobolectric()) return
-        FinalKeyboardAndAdsFix.initAndPreloadAds(activity.applicationContext)
+        val isVip = runCatching { KeyboardMonetizationEngine.getInstance(appContext).isUserVip() }.getOrDefault(false)
+        if (isVip || isRunningInRobolectric()) return
         if (!isOnline() || loadingAd || loadedRewardedAd != null) return
         loadingAd = true
         initializeMobileAds()
 
-        val targetUnitId = if (useTestFallback) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else adUnitId
+        val targetUnitId = if (useTestFallback || com.example.BuildConfig.DEBUG) FinalKeyboardAndAdsFix.FALLBACK_TEST_REWARDED_ID else adUnitId
         mainHandler.post {
             runCatching {
                 RewardedAd.load(

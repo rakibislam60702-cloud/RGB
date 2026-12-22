@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Timer
@@ -47,7 +46,6 @@ import com.example.data.RewardAdUiState
 import com.example.ui.components.ForcedNewAppIcon
 import com.example.ui.components.BlueVerifiedBadge
 import com.example.ui.components.KeyboardSoundSelectorWithVolume
-import com.example.ui.components.VipOfferOrActiveBanner
 import androidx.compose.material.icons.filled.Vibration
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -141,7 +139,6 @@ import com.example.ui.theme.RoyalViolet
 import com.example.ui.theme.TextMuted
 import com.example.ui.theme.TextPrimary
 import com.example.ui.theme.TextSecondary
-import com.example.ui.theme.VipSatinPrimaryButton
 import com.example.ui.theme.RakibNeonThemeTokens
 import com.example.ui.theme.luminousGlassCard
 import com.example.ui.theme.rememberNeonBorderBrush
@@ -195,10 +192,6 @@ fun SettingsScreen(
     var learnedWordsCleared by remember { mutableStateOf(false) }
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
 
-    LaunchedEffect(Unit) {
-        onPreloadRewardedAd()
-    }
-
     LaunchedEffect(copiedDeviceId) {
         if (copiedDeviceId) {
             delay(2_000L)
@@ -251,12 +244,6 @@ fun SettingsScreen(
                     )
                 }
             }
-
-            VipOfferOrActiveBanner(
-                isVip = resolvedVip,
-                rules = appRules,
-                onUpgradeClick = onOpenUnlockScreen
-            )
 
             // Quick Gboard-style Theme Customizer & Key Borders Card
             SettingsCard(
@@ -363,7 +350,7 @@ fun SettingsScreen(
                 val isSilent = settings.switchSound == SwitchSoundProfile.SILENT
                 Text(
                     text = if (isSilent) {
-                        "Sound muted · 54+ Gaming, Computer Mechanical & ASMR FX available in Feel tab"
+                        "Sound muted · 50 studio-tuned keyboard sound profiles available in Feel tab"
                     } else {
                         "Active FX: ${settings.switchSound.displayName} · Volume ${settings.soundVolumePercent.toInt()}%"
                     },
@@ -381,7 +368,10 @@ fun SettingsScreen(
                     isEffectiveVip = resolvedVip,
                     claimRefreshTick = claimRefreshTick,
                     onGetItemClaimState = onGetItemClaimState,
-                    onClaimAndApply = onClaimAndApply
+                    onClaimAndApply = onClaimAndApply,
+                    showAdControls = false,
+                    allProfilesFree = true,
+                    onLockedProfileClick = null
                 )
 
                 Spacer(modifier = Modifier.height(2.dp))
@@ -569,33 +559,21 @@ fun SettingsScreen(
                 }
             }
 
-            // 5. VIP License Status & True Hardware Device ID (RK-XXXXXXXX)
+            // 5. License Status & True Hardware Device ID (RK-XXXXXXXX)
             val isVipOrAllFree = resolvedVip
             SettingsCard(
                 icon = if (isVipOrAllFree) Icons.Filled.Verified else Icons.Filled.Timer,
-                iconTint = RoyalGold,
+                iconTint = if (isVipOrAllFree) RoyalGold else NeonCyan,
                 title = strings.settingsSectionVip,
                 bodyFont = bodyFont
             ) {
-                val statusBg = when {
-                    isVipOrAllFree -> PillMutedGoldBg
-                    licenseState.isFreeStandardMode -> PillVioletBg
-                    else -> PillIceBlueBg
-                }
-                val statusBorder = when {
-                    isVipOrAllFree -> PillMutedGoldBorder
-                    licenseState.isFreeStandardMode -> PillVioletBorder
-                    else -> PillIceBlueBorder
-                }
-                val statusTextColor = when {
-                    isVipOrAllFree -> PillMutedGoldText
-                    licenseState.isFreeStandardMode -> PillVioletText
-                    else -> PillIceBlueText
-                }
+                val statusBg = if (isVipOrAllFree) PillMutedGoldBg else PillIceBlueBg
+                val statusBorder = if (isVipOrAllFree) PillMutedGoldBorder else PillIceBlueBorder
+                val statusTextColor = if (isVipOrAllFree) PillMutedGoldText else PillIceBlueText
                 val statusLabel = if (isVipOrAllFree) {
                     if (licenseState.isPaidOrAdminVip) licenseState.formattedVipPillText else "👑 VIP Verified"
                 } else {
-                    "⭐ FREE • Standard Mode"
+                    "All Settings Free • Standard Mode"
                 }
 
                 // Status badge pill
@@ -694,40 +672,14 @@ fun SettingsScreen(
                     fontSize = 11.5.sp,
                     color = TextSecondary
                 )
-
-                if (!licenseState.isAllUnlocked) {
-                    VipSatinPrimaryButton(
-                        onClick = onOpenUnlockScreen,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_btn_unlock_vip")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.LockOpen,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = strings.settingsUnlockVipBtn,
-                            fontFamily = bodyFont,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
-                    }
-                }
             }
 
-            run {
-                val hostActivity = remember(context) { context.findActivity() }
-                SettingsCard(
-                    icon = Icons.Filled.AccountCircle,
-                    iconTint = NeonCyan,
-                    title = "Google Account, Cloud Sync & Support",
-                    bodyFont = bodyFont
-                ) {
+            SettingsCard(
+                icon = Icons.Filled.AccountCircle,
+                iconTint = NeonCyan,
+                title = "Google Account & Cloud Sync",
+                bodyFont = bodyFont
+            ) {
                     if (accountSummary != null) {
                         Row(
                             modifier = Modifier
@@ -768,10 +720,9 @@ fun SettingsScreen(
                             }
                         }
 
-                        val feedbackMsg = cloudSyncError ?: rewardAdUiState.errorMessage
-                            ?: cloudSyncMessage ?: rewardAdUiState.statusMessage
+                        val feedbackMsg = cloudSyncError ?: cloudSyncMessage
                         if (!feedbackMsg.isNullOrBlank()) {
-                            val isError = cloudSyncError != null || rewardAdUiState.errorMessage != null
+                            val isError = cloudSyncError != null
                             Text(
                                 text = feedbackMsg,
                                 fontFamily = bodyFont,
@@ -812,21 +763,18 @@ fun SettingsScreen(
                         }
                     } else {
                         Text(
-                            text = "Optional: Connect your Google account to back up keyboard settings across devices (${remoteControlConfig.lifetimePriceText()}).",
+                            text = "Optional: Connect your Google account to back up keyboard settings across devices.",
                             fontFamily = bodyFont,
                             fontSize = 12.sp,
                             color = TextSecondary
                         )
 
-                        val feedbackMsg = googleSignInError ?: rewardAdUiState.errorMessage
-                            ?: rewardAdUiState.statusMessage
-                        if (!feedbackMsg.isNullOrBlank()) {
-                            val isError = googleSignInError != null || rewardAdUiState.errorMessage != null
+                        if (!googleSignInError.isNullOrBlank()) {
                             Text(
-                                text = feedbackMsg,
+                                text = googleSignInError,
                                 fontFamily = bodyFont,
                                 fontSize = 12.sp,
-                                color = if (isError) NeonAmber else NeonEmerald
+                                color = NeonAmber
                             )
                         }
 
@@ -863,35 +811,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    RoyalIndigoActionButton(
-                        onClick = { onWatchRewardedAd(hostActivity) },
-                        enabled = !rewardAdUiState.isShowingAd,
-                        emphasized = rewardAdUiState.isAdReady,
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 48.dp)
-                            .testTag("settings_btn_watch_rewarded_ad")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Filled.PlayCircleOutline,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = when {
-                                rewardAdUiState.isShowingAd -> "Playing Support Ad..."
-                                rewardAdUiState.isAdReady -> "Watch Support Rewarded Ad"
-                                rewardAdUiState.isLoadingAd -> "Loading Rewarded Ad..."
-                                else -> "Prepare Support Rewarded Ad"
-                            },
-                            fontFamily = bodyFont,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
                     if (accountSummary != null) {
                         OutlinedButton(
                             onClick = onSignOut,
@@ -916,7 +835,6 @@ fun SettingsScreen(
                             )
                         }
                     }
-                }
             }
 
             Spacer(modifier = Modifier.height(12.dp))

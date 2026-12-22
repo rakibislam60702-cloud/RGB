@@ -300,10 +300,10 @@
                             android:layout_height="26dp"
                             android:layout_marginEnd="4dp"
                             android:contentDescription="@string/cd_ai_hub"
-                            android:paddingHorizontal="9dp"
-                            android:paddingVertical="3.5dp"
-                            android:scaleType="centerInside"
-                            android:src="@drawable/ic_kb_ai_feather" />
+                            android:paddingHorizontal="4dp"
+                            android:paddingVertical="2dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/ic_kb_cloud_play" />
 
                         <ImageButton
                             android:id="@+id/btnKeyboardSettings"

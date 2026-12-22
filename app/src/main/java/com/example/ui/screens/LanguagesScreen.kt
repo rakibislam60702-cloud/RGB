@@ -63,7 +63,7 @@ import com.example.data.SectionCategory
 import com.example.model.LanguageCatalog
 import com.example.model.LanguagePackUiState
 import com.example.ui.components.AdClaimableItemCard
-import com.example.ui.components.VipOfferOrActiveBanner
+import com.example.ui.components.ZaraFreeBanner
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.theme.FlagshipCyanMagentaBrush
 import com.example.ui.theme.FlagshipEmeraldCyanBrush
@@ -163,10 +163,9 @@ fun LanguagesScreen(
                 )
             }
 
-            VipOfferOrActiveBanner(
-                isVip = resolvedVip,
-                rules = appRules,
-                onUpgradeClick = onOpenUnlockScreen
+            ZaraFreeBanner(
+                isAdFreeActive = resolvedVip,
+                onOpenSpecialKey = onOpenUnlockScreen
             )
 
             // Active Globe Key Cycle Card + Local JSON Storage Readout
@@ -315,10 +314,7 @@ fun LanguagesScreen(
             }
 
             // Built-in Cards (English + Indian Banglish BN-EN)
-            val vipPriceMeta = RemoteAdminConfig.formatPlanBadgeEn(
-                licenseState.adminConfig.vipPrice,
-                licenseState.adminConfig.vipDurationDays
-            )
+            val vipPriceMeta = "Ad-Supported / Special Key"
             languagePacks.filter { it.catalog.isBuiltIn }.forEach { builtInPack ->
                 if (builtInPack.catalog.isVipOnly) {
                     val claimState = remember(claimRefreshTick, builtInPack.isActive, resolvedVip) {
@@ -428,7 +424,7 @@ fun LanguagesScreen(
 private fun LanguagePackCard(
     state: LanguagePackUiState,
     isVipLocked: Boolean = false,
-    vipPriceLabel: String = "Lifetime VIP",
+    vipPriceLabel: String = "Special Key",
     onDownloadAndEnable: () -> Unit,
     onToggleEnabled: (Boolean) -> Unit,
     onSelectLanguage: () -> Unit,
@@ -615,8 +611,8 @@ private fun LanguagePackCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 val metaText = when {
-                    isVipLocked -> "${item.locale} · 🔒 VIP Feature ($vipPriceLabel)"
-                    item.isBuiltIn && item.isVipOnly -> "${item.locale} · 👑 VIP Active"
+                    isVipLocked -> "${item.locale} · 🔒 $vipPriceLabel"
+                    item.isBuiltIn && item.isVipOnly -> "${item.locale} · ✓ Unlocked"
                     item.isBuiltIn -> "${item.locale} · Built-in free layout"
                     state.isDownloaded -> {
                         val kb = String.format(Locale.US, "%.1f KB", state.fileSizeBytes.coerceAtLeast(100L) / 1024f)

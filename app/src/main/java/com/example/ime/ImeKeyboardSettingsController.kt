@@ -90,8 +90,9 @@ class ImeKeyboardSettingsController(
                 color = cyanBright
             )
             addToggleRow(card, "Quick Sound", soundOnTop) { enabled ->
-                val target = if (enabled) SwitchSoundProfile.COMPUTER_MECHANICAL else SwitchSoundProfile.SILENT
+                val target = if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
                 FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
+                feedbackEngine.preloadProfile(target)
                 feedbackEngine.triggerSwitchAudition(
                     profile = target,
                     hapticEnabled = latestSettings.hapticEnabled,
@@ -139,9 +140,10 @@ class ImeKeyboardSettingsController(
         // 2. Key Sound
         addSectionCard("Key Sound") { card ->
             val soundOn = settings.switchSound != SwitchSoundProfile.SILENT
-            addToggleRow(card, "Mechanical Key Sounds", soundOn) { enabled ->
-                val target = if (enabled) SwitchSoundProfile.COMPUTER_MECHANICAL else SwitchSoundProfile.SILENT
+            addToggleRow(card, "Keypress Sound Effects", soundOn) { enabled ->
+                val target = if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
                 FinalProductionKeyboardSuite.updateQuickSettings(context, soundEnabled = enabled)
+                feedbackEngine.preloadProfile(target)
                 feedbackEngine.triggerSwitchAudition(
                     profile = target,
                     hapticEnabled = latestSettings.hapticEnabled,
@@ -154,10 +156,10 @@ class ImeKeyboardSettingsController(
                 card = card,
                 items = listOf(
                     SwitchSoundProfile.SILENT to "Mute / Off",
-                    SwitchSoundProfile.COMPUTER_MECHANICAL to "Computer Mechanical",
-                    SwitchSoundProfile.CLICKY_BLUE to "Gaming Blue Switch",
-                    SwitchSoundProfile.HOLY_PANDA_THOCK to "Tactile Thock",
-                    SwitchSoundProfile.CREAMY_PEBBLE_POP to "Soft Bubble"
+                    SwitchSoundProfile.MECHANICAL_BLUE to "Mechanical Blue",
+                    SwitchSoundProfile.MECHANICAL_BROWN to "Mechanical Brown",
+                    SwitchSoundProfile.LAPTOP_PREMIUM to "Laptop Premium",
+                    SwitchSoundProfile.ZARA_SIGNATURE to "Zara Signature"
                 ),
                 selected = settings.switchSound
             ) { profile ->
@@ -165,6 +167,7 @@ class ImeKeyboardSettingsController(
                     context,
                     soundEnabled = profile != SwitchSoundProfile.SILENT
                 )
+                feedbackEngine.preloadProfile(profile)
                 feedbackEngine.triggerSwitchAudition(
                     profile = profile,
                     hapticEnabled = latestSettings.hapticEnabled,
@@ -174,9 +177,7 @@ class ImeKeyboardSettingsController(
                 persistAsync { preferencesRepository.updateSwitchSound(profile) }
             }
             addSoundVolumeRow(card, soundOn, settings.soundVolumePercent)
-            addToggleRow(card, "Silent on Delete / Backspace", settings.muteSoundOnDelete) { mute ->
-                persistAsync { preferencesRepository.updateMuteSoundOnDelete(mute) }
-            }
+            addSubLabel(card, "Backspace / Delete is always silent in every profile.", color = Color.parseColor("#34D399"))
         }
 
         // 3. Vibration

@@ -44,7 +44,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
 
     private val authStateListener = FirebaseAuth.AuthStateListener { firebaseAuth ->
         val user = firebaseAuth.currentUser
-        _authState.value = if (user != null) {
+        _authState.value = if (user != null && !user.isAnonymous) {
             AuthUiState.Authenticated(user.toSummary())
         } else {
             val current = _authState.value
@@ -66,7 +66,8 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun attemptAutoSignInIfNeeded(context: Context) {
-        if (autoSignInAttempted || auth?.currentUser != null) return
+        val currentUser = auth?.currentUser
+        if (autoSignInAttempted || (currentUser != null && !currentUser.isAnonymous)) return
         autoSignInAttempted = true
         viewModelScope.launch {
             val current = _authState.value
@@ -130,7 +131,7 @@ class AuthViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun resolveInitialState(user: FirebaseUser?): AuthUiState {
-        return if (user != null) {
+        return if (user != null && !user.isAnonymous) {
             AuthUiState.Authenticated(user.toSummary())
         } else {
             AuthUiState.SignedOut()

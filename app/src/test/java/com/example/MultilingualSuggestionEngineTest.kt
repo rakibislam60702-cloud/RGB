@@ -64,36 +64,80 @@ class MultilingualSuggestionEngineTest {
     }
 
     @Test
-    fun `romanized bengali transliteration handles spelling variations and full phrases`() {
-        val ami = SmartWordPredictor.predict("ami", "en")
+    fun `romanized bengali transliteration handles spelling variations and full phrases in bengali mode`() {
+        val ami = SmartWordPredictor.predict("ami", "bn")
         assertEquals("আমি", ami.suggestions.first())
         assertEquals(LanguageDetector.DetectedLanguage.ROMAN_BENGALI, ami.detectedLanguage)
 
-        val amiValoSpace = SmartWordPredictor.predict("ami valo ", "en")
+        val amiValoSpace = SmartWordPredictor.predict("ami valo ", "bn")
         assertEquals("আছি", amiValoSpace.suggestions.first())
 
-        val amiValoAchi = SmartWordPredictor.predict("ami valo achi", "en")
+        val amiValoAchi = SmartWordPredictor.predict("ami valo achi", "bn")
         assertEquals("আছি", amiValoAchi.suggestions.first())
 
-        val bhaloVariant = SmartWordPredictor.predict("bhalo", "en")
+        val bhaloVariant = SmartWordPredictor.predict("bhalo", "bn")
         assertEquals("ভালো", bhaloVariant.suggestions.first())
 
-        val tumiKemon = SmartWordPredictor.predict("tumi kemon ", "en")
+        val tumiKemon = SmartWordPredictor.predict("tumi kemon ", "bn")
         assertTrue(tumiKemon.suggestions.any { it.startsWith("আছো") })
 
-        val tumiKemonAcho = SmartWordPredictor.predict("tumi kemon acho", "en")
+        val tumiKemonAcho = SmartWordPredictor.predict("tumi kemon acho", "bn")
         assertEquals("আছো", tumiKemonAcho.suggestions.first())
 
-        val tomakeBhalobashi = SmartWordPredictor.predict("ami tomake bhalobashi", "en")
+        val tomakeBhalobashi = SmartWordPredictor.predict("ami tomake bhalobashi", "bn")
         assertEquals("ভালোবাসি", tomakeBhalobashi.suggestions.first())
 
-        val amarNamRakib = SmartWordPredictor.predict("amar nam rakib", "en")
+        val amarNamRakib = SmartWordPredictor.predict("amar nam rakib", "bn")
         assertEquals("রাকিব", amarNamRakib.suggestions.first())
 
         // VIP Banglish (`bn_en`) continues to enforce strictly Romanized output
         val vipBanglish = SmartWordPredictor.predict("ami", "bn_en")
         assertTrue(vipBanglish.suggestions.isNotEmpty())
         assertFalse(vipBanglish.suggestions.any { BengaliTransliterator.containsBengaliScript(it) })
+    }
+
+    @Test
+    fun `english mode returns strictly latin suggestions for tumi and ami while bengali script returns bengali`() {
+        // Test 1: tumi in English mode -> Latin/English suggestions only
+        val tumiEn = SmartWordPredictor.predict("tumi", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, tumiEn.detectedLanguage)
+        assertTrue(tumiEn.suggestions.isNotEmpty())
+        assertFalse((tumiEn.suggestions + tumiEn.extraSuggestions).any { BengaliTransliterator.containsBengaliScript(it) })
+        assertTrue(tumiEn.suggestions.any { it.equals("tumi", ignoreCase = true) })
+
+        // Test 2: তুমি -> Bengali script suggestions
+        val tumiBn = SmartWordPredictor.predict("তুমি", "bn")
+        assertEquals(LanguageDetector.DetectedLanguage.BENGALI, tumiBn.detectedLanguage)
+        assertTrue(tumiBn.suggestions.any { BengaliTransliterator.containsBengaliScript(it) })
+
+        val tumiBnInEnMode = SmartWordPredictor.predict("তুমি", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.BENGALI, tumiBnInEnMode.detectedLanguage)
+        assertTrue(tumiBnInEnMode.suggestions.any { BengaliTransliterator.containsBengaliScript(it) })
+
+        // Test 3: ami in English mode -> Latin/English suggestions only
+        val amiEn = SmartWordPredictor.predict("ami", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, amiEn.detectedLanguage)
+        assertTrue(amiEn.suggestions.isNotEmpty())
+        assertFalse((amiEn.suggestions + amiEn.extraSuggestions).any { BengaliTransliterator.containsBengaliScript(it) })
+        assertTrue(amiEn.suggestions.any { it.equals("ami", ignoreCase = true) })
+
+        // Test 4: আমি -> Bengali script suggestions
+        val amiBn = SmartWordPredictor.predict("আমি", "bn")
+        assertEquals(LanguageDetector.DetectedLanguage.BENGALI, amiBn.detectedLanguage)
+        assertTrue(amiBn.suggestions.any { BengaliTransliterator.containsBengaliScript(it) })
+
+        val amiBnInEnMode = SmartWordPredictor.predict("আমি", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.BENGALI, amiBnInEnMode.detectedLanguage)
+        assertTrue(amiBnInEnMode.suggestions.any { BengaliTransliterator.containsBengaliScript(it) })
+
+        // Test 5: Switching between English and Bengali modes keeps transliteration intact in Bengali mode
+        val tumiSpaceEn = SmartWordPredictor.predict("tumi ", "en")
+        assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, tumiSpaceEn.detectedLanguage)
+        assertFalse((tumiSpaceEn.suggestions + tumiSpaceEn.extraSuggestions).any { BengaliTransliterator.containsBengaliScript(it) })
+
+        val tumiInBnMode = SmartWordPredictor.predict("tumi", "bn")
+        assertEquals(LanguageDetector.DetectedLanguage.ROMAN_BENGALI, tumiInBnMode.detectedLanguage)
+        assertEquals("তুমি", tumiInBnMode.suggestions.first())
     }
 
     @Test
@@ -114,14 +158,14 @@ class MultilingualSuggestionEngineTest {
 
     @Test
     fun `mixed bengali english and roman bengali english switch dynamically per token`() {
-        val amiPart = SmartWordPredictor.predict("ami", "en")
+        val amiPart = SmartWordPredictor.predict("ami", "bn")
         assertEquals("আমি", amiPart.suggestions.first())
 
-        val goodPart = SmartWordPredictor.predict("ami good", "en")
+        val goodPart = SmartWordPredictor.predict("ami good", "bn")
         assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, goodPart.detectedLanguage)
         assertTrue(goodPart.suggestions.any { it.equals("good", ignoreCase = true) })
 
-        val achiPart = SmartWordPredictor.predict("ami good achi", "en")
+        val achiPart = SmartWordPredictor.predict("ami good achi", "bn")
         assertEquals(LanguageDetector.DetectedLanguage.ROMAN_BENGALI, achiPart.detectedLanguage)
         assertEquals("আছি", achiPart.suggestions.first())
 
@@ -223,20 +267,21 @@ class MultilingualSuggestionEngineTest {
     }
 
     @Test
-    fun `romanized bengali ranks multiple transliterations and allows staying in english without forced conversion`() {
-        val kothay = SmartWordPredictor.predict("kothay", "en")
+    fun `romanized bengali ranks multiple transliterations in bengali mode and english mode stays latin`() {
+        val kothay = SmartWordPredictor.predict("kothay", "bn")
         assertTrue(kothay.suggestions.contains("কোথায়"))
 
-        val kemonAcho = SmartWordPredictor.predict("Kemon acho", "en")
+        val kemonAcho = SmartWordPredictor.predict("Kemon acho", "bn")
         assertTrue(kemonAcho.suggestions.contains("আছো"))
 
         // English words mixed inside sentence stay English without forced Bengali conversion
         val englishStay = SmartWordPredictor.predict("Ami tomorrow office", "en")
         assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, englishStay.detectedLanguage)
         assertTrue(englishStay.suggestions.any { it.equals("office", ignoreCase = true) })
+        assertFalse((englishStay.suggestions + englishStay.extraSuggestions).any { BengaliTransliterator.containsBengaliScript(it) })
 
-        // Multiple Romanized transliteration options available in primary + overflow
-        val bhalo = SmartWordPredictor.predict("valo", "en")
+        // Multiple Romanized transliteration options available in Bengali mode primary + overflow
+        val bhalo = SmartWordPredictor.predict("valo", "bn")
         val allBhalo = bhalo.suggestions + bhalo.extraSuggestions
         assertTrue(allBhalo.contains("ভালো"))
         assertTrue(allBhalo.contains("ভালোবাসি"))

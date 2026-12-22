@@ -111,6 +111,8 @@ import com.example.keyboard.LanguageLayoutMeasurementEngine
 import com.example.keyboard.LanguageLayoutSpec
 import com.example.keyboard.ResponsiveKeyboardMetrics
 import com.example.keyboard.SpacebarPrecisionCursorEngine
+import com.example.ui.theme.KeyboardThemeItem
+import com.example.ui.theme.KeyboardThemesCatalog
 import com.example.model.EmojiCatalog
 import com.example.model.EmojiSkinTone
 import com.example.model.KeyboardHeightPreset
@@ -176,14 +178,7 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun isAiHubAllowed(state: LicenseUiState = currentLicenseState): Boolean {
-        val vip = isServiceEffectiveVip(state)
-        return state.isAiHubUnlocked ||
-            vip ||
-            monetizationEngine.isSectionItemUnlocked(
-                uniqueItemId = MonetizationKeys.AI_HUB_ITEM_ID,
-                category = SectionCategory.AI_FEATURE,
-                isVip = vip
-            )
+        return true
     }
 
     private fun isRgbEffectAllowed(effect: RgbEffect, state: LicenseUiState = currentLicenseState): Boolean {
@@ -199,8 +194,15 @@ class RgbKeyboardService : InputMethodService() {
     }
 
     private fun isTouchEffectAllowed(fx: TouchTypingEffect, state: LicenseUiState = currentLicenseState): Boolean {
-        if (fx == TouchTypingEffect.NONE || fx.isSpecialEffect) return true
+        if (fx == TouchTypingEffect.NONE) return true
         val vip = isServiceEffectiveVip(state)
+        // All 70 Special Effects unlock via VIP or 2 completed Rewarded Ads (15 days per effect).
+        if (fx.isSpecialEffect) {
+            return vip || monetizationEngine.isSpecialEffectUnlocked(
+                effectKey = MonetizationKeys.touchEffectKey(fx),
+                isVip = false
+            )
+        }
         return state.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect) ||
             vip ||
             monetizationEngine.isSectionItemUnlocked(
@@ -408,6 +410,7 @@ class RgbKeyboardService : InputMethodService() {
     private var currentFieldPrivacyPolicy = InputPrivacyGuard.FieldPrivacyPolicy()
     private var spellCheckerBridge: AndroidSpellCheckerBridge? = null
     private var lastRenderedSuggestions: List<String> = emptyList()
+    private var latestSuggestionTokenLength: Int = 0
     private var lastRenderedVipState: Boolean? = null
     private var lastRenderedSmartEnabled: Boolean? = null
     private var lastRenderedBanglaChipLabel: String = ""
@@ -451,7 +454,13 @@ class RgbKeyboardService : InputMethodService() {
             if (!isEmojiBackspaceRepeating) return
             val heldMs = SystemClock.uptimeMillis() - emojiBackspaceHoldStartMs
             emojiBackspaceTapDetector.onBackspaceHoldRepeat()
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "DEL"
+            )
             if (heldMs >= BACKSPACE_WORD_ACCEL_MS) {
                 handleDeletePreviousWord()
                 uiHandler.postDelayed(this, BACKSPACE_WORD_INTERVAL_MS)
@@ -486,6 +495,7 @@ class RgbKeyboardService : InputMethodService() {
             EmojiCompatHelper.ensureInitialized(applicationContext)
             emojiUsageManager = EmojiUsageManager.getInstance(applicationContext)
             currentSettings = runCatching { preferencesRepository.getCachedSettingsSnapshot() }.getOrElse { KeyboardSettings() }
+            runCatching { feedbackEngine.preloadProfile(currentSettings.switchSound) }
             currentPhotoTheme = runCatching { customBackgroundManager.reloadFromPrefs() }.getOrElse { CustomPhotoTheme() }
             currentLicenseState = runCatching { trialLicenseManager.refreshState() }.getOrElse { LicenseUiState() }
             runCatching { PremiumStickerPrefs.ensureLoaded(applicationContext) }
@@ -749,7 +759,13 @@ class RgbKeyboardService : InputMethodService() {
         styleAllClearPill(btnInlineAllClear)
         btnInlineAllClear?.visibility = View.GONE
         btnInlineAllClear?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "CLEAR_ALL"
+            )
             handleClearAllInputText()
         }
         styleVoiceStatusBar()
@@ -846,7 +862,13 @@ class RgbKeyboardService : InputMethodService() {
             enterStickerSearchTypingMode()
         }
         btnStickerSearchClear?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "CLEAR"
+            )
             stickerSearchQuery = ""
             refreshStickerSearchDraftViews()
             populateStickerStyleSelector(scrollToTop = true)
@@ -910,7 +932,13 @@ class RgbKeyboardService : InputMethodService() {
             enterEmojiSearchTypingMode()
         }
         btnEmojiSearchClear?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "CLEAR"
+            )
             emojiSearchQuery = ""
             refreshEmojiSearchViews()
             renderEmojiSections(scrollToTop = true)
@@ -973,7 +1001,13 @@ class RgbKeyboardService : InputMethodService() {
         floatingAllClearPopup = root.findViewById(R.id.floatingAllClearPopup)
         styleAllClearPill(floatingAllClearPopup)
         floatingAllClearPopup?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "CLEAR_ALL"
+            )
             handleClearAllInputText()
         }
 
@@ -1056,8 +1090,23 @@ class RgbKeyboardService : InputMethodService() {
         rgbView.onKeyFeedback = { isModifier ->
             feedbackEngine.triggerKeyFeedback(currentSettings, isModifier)
         }
+        rgbView.onKeySoundFeedback = { soundType, rawKey ->
+            feedbackEngine.triggerKeyFeedback(
+                settings = currentSettings,
+                isModifier = soundType == com.example.engine.KeySoundType.MODIFIER,
+                isDeleteKey = soundType == com.example.engine.KeySoundType.DELETE,
+                soundType = soundType,
+                rawKey = rawKey
+            )
+        }
         rgbView.onDeleteKeyFeedback = {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "DEL"
+            )
         }
         rgbView.onLanguageToggleRequested = {
             handleToggleLanguage()
@@ -1236,7 +1285,13 @@ class RgbKeyboardService : InputMethodService() {
             launchManualImagePicker()
         }
         btnClipboardClear?.setOnClickListener {
-            feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+            feedbackEngine.triggerKeyFeedback(
+                currentSettings,
+                isModifier = true,
+                isDeleteKey = true,
+                soundType = com.example.engine.KeySoundType.DELETE,
+                rawKey = "CLEAR_ALL"
+            )
             clipboardManager.clearAll()
         }
         btnClipboardClose?.setOnClickListener {
@@ -1255,7 +1310,13 @@ class RgbKeyboardService : InputMethodService() {
                     val nowDelMs = SystemClock.uptimeMillis()
                     val isQuickDoubleTap = emojiBackspaceTapDetector.onBackspaceDown(nowDelMs)
                     handleBackspace()
-                    feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true, isDeleteKey = true)
+                    feedbackEngine.triggerKeyFeedback(
+                        currentSettings,
+                        isModifier = true,
+                        isDeleteKey = true,
+                        soundType = com.example.engine.KeySoundType.DELETE,
+                        rawKey = "DEL"
+                    )
                     isEmojiBackspaceRepeating = true
                     emojiBackspaceHoldStartMs = nowDelMs
                     uiHandler.removeCallbacks(emojiBackspaceRepeatRunnable)
@@ -1394,9 +1455,8 @@ class RgbKeyboardService : InputMethodService() {
                 currentSettings = revertedSettings
                 keyboardView?.updateSettings(revertedSettings)
             }
-            if (!currentPhotoTheme.hasCustomGalleryPhoto && currentPhotoTheme.hasPhoto) {
+            if (!currentPhotoTheme.hasCustomGalleryPhoto && currentPhotoTheme.hasPhoto && currentPhotoTheme.keyboardThemeId <= 0 && !currentPhotoTheme.hasGalleryBackground) {
                 val itemId: String = when {
-                    currentPhotoTheme.keyboardThemeId > 0 -> MonetizationKeys.studioThemeKey(currentPhotoTheme.keyboardThemeId)
                     !currentPhotoTheme.downloadedThemeId.isNullOrBlank() -> currentPhotoTheme.downloadedThemeId.orEmpty()
                     else -> currentPhotoTheme.presetId.orEmpty()
                 }
@@ -1750,16 +1810,29 @@ class RgbKeyboardService : InputMethodService() {
                 keyboardView?.visibility = View.VISIBLE
             }
             val isVipVisuals = true
-            val boardBgColor = Color.parseColor("#1F2024")
+            val activeKbTheme = activeKbThemeOrNull()
+            val boardBgColor = activeKbTheme?.photoPrimaryColor?.toInt() ?: Color.parseColor("#1F2024")
             imeKeyboardContainer?.setBackgroundColor(boardBgColor)
             suggestionRowContainer?.setBackgroundColor(Color.TRANSPARENT)
             suggestionBar?.setBackgroundColor(Color.TRANSPARENT)
             keyboardView?.setVipVisualsEnabled(isVipVisuals)
-            keyboardView?.setTouchResponseBlocked(currentSettings.touchEffect == TouchTypingEffect.NONE)
+            keyboardView?.setTouchResponseBlocked(activeKbTheme != null || currentSettings.touchEffect == TouchTypingEffect.NONE)
             keyboardView?.updateSettings(currentSettings)
             styleTopToolbar(topBar)
             updateToolbarTints()
             refreshSuggestions(immediate = true)
+        }
+    }
+
+    private fun activeKbThemeOrNull(): KeyboardThemeItem? {
+        val id = currentPhotoTheme.keyboardThemeId
+        if (id <= 0) return null
+        val theme = KeyboardThemesCatalog.findById(id) ?: return null
+        val vip = isServiceEffectiveVip()
+        return if (vip || monetizationEngine.isThemeUnlockValid(MonetizationKeys.studioThemeKey(id), isVip = false)) {
+            theme
+        } else {
+            null
         }
     }
 
@@ -1830,42 +1903,67 @@ class RgbKeyboardService : InputMethodService() {
         val tileDarkBg = Color.parseColor("#0D1324")
         val tileRingRadius = 8.5f * density
 
+        val activeKbTheme = activeKbThemeOrNull()
+        val themeIconColor = activeKbTheme?.toolbarIconColor?.toInt()
+        val themeAccent = activeKbTheme?.accentColor?.toInt()
+        val themeTileBg = activeKbTheme?.suggestionBg?.toInt() ?: tileDarkBg
+        val themeStroke = activeKbTheme?.keyBorder?.toInt()
+
         if (originLauncherAnimator == null) {
             btnLauncher?.setColorFilter(
-                if (isLauncherOpen) activeCyan else Color.parseColor("#CBD5E1"),
+                when {
+                    isLauncherOpen -> themeAccent ?: activeCyan
+                    themeIconColor != null -> themeIconColor
+                    else -> Color.parseColor("#CBD5E1")
+                },
                 PorterDuff.Mode.SRC_IN
             )
             btnLauncher?.background = GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 10f * density
-                setColor(if (isLauncherOpen) Color.parseColor("#13294B") else Color.parseColor("#10141E"))
+                setColor(
+                    when {
+                        isLauncherOpen && themeAccent != null -> androidx.core.graphics.ColorUtils.setAlphaComponent(themeAccent, 48)
+                        isLauncherOpen -> Color.parseColor("#13294B")
+                        activeKbTheme != null -> themeTileBg
+                        else -> Color.parseColor("#10141E")
+                    }
+                )
                 if (isLauncherOpen) {
-                    setStroke((1.35f * density).toInt().coerceAtLeast(1), activeCyan)
+                    setStroke((1.35f * density).toInt().coerceAtLeast(1), themeAccent ?: activeCyan)
                 }
             }
         }
 
         val emojiActive = activeOverlay == OverlayMode.EMOJI
-        btnEmoji?.clearColorFilter()
+        if (themeIconColor != null && activeKbTheme != null) {
+            btnEmoji?.setColorFilter(if (emojiActive) (themeAccent ?: emojiCyan) else themeIconColor, PorterDuff.Mode.SRC_IN)
+        } else {
+            btnEmoji?.clearColorFilter()
+        }
         btnEmoji?.background = if (emojiActive) {
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = tileRingRadius
                 setColor(Color.TRANSPARENT)
-                setStroke((1.5f * density).toInt().coerceAtLeast(1), emojiCyan)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), themeAccent ?: emojiCyan)
             }
         } else {
             null
         }
 
         val stickerActive = activeOverlay == OverlayMode.STICKER_SELECTOR || isStickerSearchTypingMode
-        btnSticker?.clearColorFilter()
+        if (themeIconColor != null && activeKbTheme != null) {
+            btnSticker?.setColorFilter(if (stickerActive) (themeAccent ?: stickerPink) else themeIconColor, PorterDuff.Mode.SRC_IN)
+        } else {
+            btnSticker?.clearColorFilter()
+        }
         btnSticker?.background = if (stickerActive) {
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = tileRingRadius
                 setColor(Color.TRANSPARENT)
-                setStroke((1.5f * density).toInt().coerceAtLeast(1), stickerPink)
+                setStroke((1.5f * density).toInt().coerceAtLeast(1), themeAccent ?: stickerPink)
             }
         } else {
             null
@@ -1873,28 +1971,46 @@ class RgbKeyboardService : InputMethodService() {
 
         val clipActive = activeOverlay == OverlayMode.CLIPBOARD
         btnClipboard?.setColorFilter(
-            if (clipActive) activeCyan else clipElectricBlue,
+            when {
+                clipActive -> themeAccent ?: activeCyan
+                themeIconColor != null -> themeIconColor
+                else -> clipElectricBlue
+            },
             PorterDuff.Mode.SRC_IN
         )
         btnClipboard?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = tileRingRadius
-            setColor(if (clipActive) Color.parseColor("#162B54") else tileDarkBg)
+            setColor(
+                when {
+                    clipActive && themeAccent != null -> androidx.core.graphics.ColorUtils.setAlphaComponent(themeAccent, 48)
+                    clipActive -> Color.parseColor("#162B54")
+                    else -> themeTileBg
+                }
+            )
             setStroke(
                 ((if (clipActive) 1.5f else 1.0f) * density).toInt().coerceAtLeast(1),
-                if (clipActive) activeCyan else Color.parseColor("#883B82F6")
+                when {
+                    clipActive -> themeAccent ?: activeCyan
+                    themeStroke != null -> themeStroke
+                    else -> Color.parseColor("#883B82F6")
+                }
             )
         }
 
-        btnLauncherCopy?.setColorFilter(Color.parseColor("#26F7FD"), PorterDuff.Mode.SRC_IN)
+        btnLauncherCopy?.setColorFilter(themeIconColor ?: Color.parseColor("#26F7FD"), PorterDuff.Mode.SRC_IN)
         btnLauncherCopy?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = tileRingRadius
-            setColor(tileDarkBg)
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#8826F7FD"))
+            setColor(themeTileBg)
+            setStroke((1.0f * density).toInt().coerceAtLeast(1), themeStroke ?: Color.parseColor("#8826F7FD"))
         }
 
-        btnMic?.clearColorFilter()
+        if (themeIconColor != null && !latestVoiceState.isListening) {
+            btnMic?.setColorFilter(themeIconColor, PorterDuff.Mode.SRC_IN)
+        } else {
+            btnMic?.clearColorFilter()
+        }
         btnMic?.background = if (latestVoiceState.isListening) {
             val micActiveStroke = if (latestVoiceState.isLockedContinuous) activeGold else activeVoice
             GradientDrawable().apply {
@@ -1907,7 +2023,7 @@ class RgbKeyboardService : InputMethodService() {
             GradientDrawable().apply {
                 shape = GradientDrawable.RECTANGLE
                 cornerRadius = 999f * density
-                setColor(Color.parseColor("#121726"))
+                setColor(if (activeKbTheme != null) themeTileBg else Color.parseColor("#121726"))
             }
         }
 
@@ -1915,16 +2031,30 @@ class RgbKeyboardService : InputMethodService() {
         val settingsCyan = Color.parseColor("#00DFFF")
         val settingsHighlight = Color.parseColor("#66F5FF")
         btnKeyboardSettings?.setColorFilter(
-            if (settingsActive) settingsHighlight else settingsCyan,
+            when {
+                settingsActive -> themeAccent ?: settingsHighlight
+                themeIconColor != null -> themeIconColor
+                else -> settingsCyan
+            },
             PorterDuff.Mode.SRC_IN
         )
         btnKeyboardSettings?.background = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
             cornerRadius = tileRingRadius
-            setColor(if (settingsActive) Color.parseColor("#183254") else tileDarkBg)
+            setColor(
+                when {
+                    settingsActive && themeAccent != null -> androidx.core.graphics.ColorUtils.setAlphaComponent(themeAccent, 48)
+                    settingsActive -> Color.parseColor("#183254")
+                    else -> themeTileBg
+                }
+            )
             setStroke(
                 ((if (settingsActive) 1.5f else 1.0f) * density).toInt().coerceAtLeast(1),
-                if (settingsActive) settingsHighlight else Color.parseColor("#8800DFFF")
+                when {
+                    settingsActive -> themeAccent ?: settingsHighlight
+                    themeStroke != null -> themeStroke
+                    else -> Color.parseColor("#8800DFFF")
+                }
             )
         }
 
@@ -1952,6 +2082,8 @@ class RgbKeyboardService : InputMethodService() {
             cornerRadius = (aiRadiusPx - aiStrokePx).coerceAtLeast(1f)
         }
         btnAiHub?.apply {
+            clearColorFilter()
+            imageTintList = null
             background = LayerDrawable(arrayOf(aiBorderRing, aiInnerFill)).apply {
                 setLayerInset(1, aiStrokePx, aiStrokePx, aiStrokePx, aiStrokePx)
             }
@@ -2751,6 +2883,7 @@ class RgbKeyboardService : InputMethodService() {
             }
         }
 
+        latestSuggestionTokenLength = prediction.currentTokenLength
         if (effectiveSuggestions == lastRenderedSuggestions &&
             isVip == lastRenderedVipState &&
             smartEnabled == lastRenderedSmartEnabled &&
@@ -2925,6 +3058,7 @@ class RgbKeyboardService : InputMethodService() {
                 } else {
                     baseTypeface
                 }
+                val activeKbThemeForChip = activeKbThemeOrNull()
                 val isPrimaryRank = rankIndex == 0
                 val wordChip = TextView(this).apply {
                     text = displaySuggestion
@@ -2937,7 +3071,12 @@ class RgbKeyboardService : InputMethodService() {
                         paint.textSkewX = fontOption.skewX
                     }
                     setTextColor(
-                        if (isPrimaryRank) Color.parseColor("#F8FAFC") else Color.parseColor("#D5E3F7")
+                        when {
+                            activeKbThemeForChip != null && isPrimaryRank -> activeKbThemeForChip.suggestionHighlight.toInt()
+                            activeKbThemeForChip != null -> activeKbThemeForChip.suggestionText.toInt()
+                            isPrimaryRank -> Color.parseColor("#F8FAFC")
+                            else -> Color.parseColor("#D5E3F7")
+                        }
                     )
                     gravity = Gravity.CENTER
                     maxLines = 1
@@ -2950,16 +3089,24 @@ class RgbKeyboardService : InputMethodService() {
                     )
                     background = GradientDrawable(
                         GradientDrawable.Orientation.LEFT_RIGHT,
-                        if (isPrimaryRank) {
-                            intArrayOf(Color.parseColor("#0B162E"), Color.parseColor("#102242"))
-                        } else {
-                            intArrayOf(Color.parseColor("#111726"), Color.parseColor("#151D30"))
+                        when {
+                            activeKbThemeForChip != null -> intArrayOf(
+                                activeKbThemeForChip.suggestionBg.toInt(),
+                                activeKbThemeForChip.suggestionBg.toInt()
+                            )
+                            isPrimaryRank -> intArrayOf(Color.parseColor("#0B162E"), Color.parseColor("#102242"))
+                            else -> intArrayOf(Color.parseColor("#111726"), Color.parseColor("#151D30"))
                         }
                     ).apply {
                         cornerRadius = 8.5f * density
                         setStroke(
                             (if (isPrimaryRank) 1.35f * density else 1f * density).toInt().coerceAtLeast(1),
-                            if (isPrimaryRank) Color.parseColor("#00DFFF") else Color.parseColor("#2A4166")
+                            when {
+                                activeKbThemeForChip != null && isPrimaryRank -> activeKbThemeForChip.suggestionHighlight.toInt()
+                                activeKbThemeForChip != null -> activeKbThemeForChip.keyBorder.toInt()
+                                isPrimaryRank -> Color.parseColor("#00DFFF")
+                                else -> Color.parseColor("#2A4166")
+                            }
                         )
                     }
                     layoutParams = LinearLayout.LayoutParams(
@@ -2970,7 +3117,7 @@ class RgbKeyboardService : InputMethodService() {
                     }
                     setOnClickListener {
                         feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = false)
-                        applyWordSuggestion(suggestion, prediction.currentTokenLength)
+                        applyWordSuggestion(suggestion, latestSuggestionTokenLength)
                     }
                 }
                 container.addView(wordChip)
@@ -3199,10 +3346,14 @@ class RgbKeyboardService : InputMethodService() {
         val shell = topBarScroll ?: return
         val density = resources.displayMetrics.density
         val radiusPx = 12f * density
+        val activeKbTheme = activeKbThemeOrNull()
         shell.background = GradientDrawable().apply {
-            setColor(Color.parseColor("#0B0E18"))
+            setColor(activeKbTheme?.toolbarBg?.toInt() ?: Color.parseColor("#0B0E18"))
             cornerRadius = radiusPx
-            setStroke((1.0f * density).toInt().coerceAtLeast(1), Color.parseColor("#243B64"))
+            setStroke(
+                (1.0f * density).toInt().coerceAtLeast(1),
+                activeKbTheme?.keyBorder?.toInt() ?: Color.parseColor("#243B64")
+            )
         }
         shell.clipToOutline = true
     }
@@ -3341,7 +3492,13 @@ class RgbKeyboardService : InputMethodService() {
                 sendCustomImageSticker(entry)
             },
             onCustomStickerDelete = { entry ->
-                feedbackEngine.triggerKeyFeedback(currentSettings, isModifier = true)
+                feedbackEngine.triggerKeyFeedback(
+                    currentSettings,
+                    isModifier = true,
+                    isDeleteKey = true,
+                    soundType = com.example.engine.KeySoundType.DELETE,
+                    rawKey = "DELETE"
+                )
                 deleteCustomImageSticker(entry)
             }
         )
@@ -5174,6 +5331,9 @@ class RgbKeyboardService : InputMethodService() {
             settings
         }
         currentSettings = effectiveSettings
+        if (::feedbackEngine.isInitialized) {
+            feedbackEngine.preloadProfile(effectiveSettings.switchSound)
+        }
         updateKeyboardHeightForLanguage(effectiveSettings.activeLanguageId)
         keyboardView?.setVipVisualsEnabled(true)
         keyboardView?.setTouchResponseBlocked(effectiveSettings.touchEffect == TouchTypingEffect.NONE)

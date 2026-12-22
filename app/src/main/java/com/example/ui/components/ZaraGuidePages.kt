@@ -65,6 +65,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.R
 import com.example.model.ImeStatus
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -155,13 +156,6 @@ internal fun ZaraWelcomeScreen(
             .navigationBarsPadding()
             .testTag("zara_welcome_screen")
     ) {
-        OnboardingTopRightSkipButton(
-            onSkip = onSkip,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 14.dp)
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -318,6 +312,15 @@ internal fun ZaraWelcomeScreen(
                 }
             }
         }
+
+        // Drawn LAST with high zIndex so the full-screen scrollable Column never blocks SKIP clicks.
+        OnboardingTopRightSkipButton(
+            onSkip = onSkip,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(10f)
+                .padding(top = 10.dp, end = 14.dp)
+        )
     }
 }
 
@@ -379,13 +382,6 @@ internal fun ZaraCompletionScreen(
             .navigationBarsPadding()
             .testTag("zara_completion_screen")
     ) {
-        OnboardingTopRightSkipButton(
-            onSkip = onSkip,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 14.dp)
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -547,6 +543,15 @@ internal fun ZaraCompletionScreen(
                 }
             }
         }
+
+        // Drawn LAST with high zIndex so the full-screen scrollable Column never blocks SKIP clicks.
+        OnboardingTopRightSkipButton(
+            onSkip = onSkip,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(10f)
+                .padding(top = 10.dp, end = 14.dp)
+        )
     }
 }
 

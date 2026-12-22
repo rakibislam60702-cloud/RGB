@@ -1,6 +1,7 @@
 package com.example.ui.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -23,7 +24,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -287,153 +290,11 @@ fun GlowingFeatherGlyphIcon(
     modifier: Modifier = Modifier,
     isActive: Boolean = false
 ) {
-    Canvas(modifier = modifier.size(18.dp)) {
-        val w = size.width
-        val h = size.height
-        val unit = minOf(w, h)
-        val ox = (w - unit) * 0.5f
-        val oy = (h - unit) * 0.5f
-
-        fun pt(x: Float, y: Float) = Offset(ox + unit * x, oy + unit * y)
-
-        // Subtle purple + electric-blue/cyan aura behind the feather
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(if (isActive) 0x5CA855F7 else 0x458B5CF6),
-                    Color(0x1E7C3AED),
-                    Color.Transparent
-                ),
-                center = pt(0.45f, 0.56f),
-                radius = unit * 0.48f
-            ),
-            radius = unit * 0.48f,
-            center = pt(0.45f, 0.56f)
-        )
-
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    Color(if (isActive) 0x7A00E5FF else 0x6000DFFF),
-                    Color(0x2E2563EB),
-                    Color.Transparent
-                ),
-                center = pt(0.55f, 0.43f),
-                radius = unit * 0.46f
-            ),
-            radius = unit * 0.46f,
-            center = pt(0.55f, 0.43f)
-        )
-
-        // Feather vane silhouette (diagonal bottom-left to top-right with crisp barb notches)
-        val featherPath = Path().apply {
-            val baseLeft = pt(0.32f, 0.63f)
-            moveTo(baseLeft.x, baseLeft.y)
-            // Upper-left edge sweeping toward upper-right tip with clean barb notch
-            cubicTo(
-                ox + unit * 0.30f, oy + unit * 0.47f,
-                ox + unit * 0.37f, oy + unit * 0.35f,
-                ox + unit * 0.47f, oy + unit * 0.27f
-            )
-            lineTo(ox + unit * 0.51f, oy + unit * 0.35f)
-            lineTo(ox + unit * 0.53f, oy + unit * 0.23f)
-            cubicTo(
-                ox + unit * 0.62f, oy + unit * 0.17f,
-                ox + unit * 0.72f, oy + unit * 0.14f,
-                ox + unit * 0.81f, oy + unit * 0.14f
-            )
-            // Pointed plume tip curving down the lower-right edge with two crisp notches
-            cubicTo(
-                ox + unit * 0.80f, oy + unit * 0.25f,
-                ox + unit * 0.75f, oy + unit * 0.35f,
-                ox + unit * 0.69f, oy + unit * 0.42f
-            )
-            lineTo(ox + unit * 0.60f, oy + unit * 0.43f)
-            lineTo(ox + unit * 0.65f, oy + unit * 0.47f)
-            cubicTo(
-                ox + unit * 0.61f, oy + unit * 0.52f,
-                ox + unit * 0.58f, oy + unit * 0.55f,
-                ox + unit * 0.55f, oy + unit * 0.57f
-            )
-            lineTo(ox + unit * 0.47f, oy + unit * 0.57f)
-            lineTo(ox + unit * 0.51f, oy + unit * 0.61f)
-            cubicTo(
-                ox + unit * 0.45f, oy + unit * 0.66f,
-                ox + unit * 0.39f, oy + unit * 0.68f,
-                ox + unit * 0.35f, oy + unit * 0.67f
-            )
-            close()
-        }
-
-        // Outer neon cyan/blue bloom rim around feather
-        drawPath(
-            path = featherPath,
-            color = Color(if (isActive) 0xAA66F5FF else 0x8000DFFF),
-            style = Stroke(width = unit * 0.065f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-        )
-
-        // Luminous white -> cyan -> electric blue -> subtle violet feather fill
-        drawPath(
-            path = featherPath,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFFFFFFFF),
-                    Color(0xFFA8F9FF),
-                    Color(0xFF1ED8FF),
-                    Color(0xFF3B82F6),
-                    Color(0xFF8B5CF6)
-                ),
-                start = pt(0.79f, 0.16f),
-                end = pt(0.28f, 0.72f)
-            )
-        )
-
-        // Quill stem & central rachis spine
-        val quillPath = Path().apply {
-            moveTo(ox + unit * 0.20f, oy + unit * 0.85f)
-            quadraticTo(
-                ox + unit * 0.42f, oy + unit * 0.54f,
-                ox + unit * 0.71f, oy + unit * 0.24f
-            )
-        }
-        drawPath(
-            path = quillPath,
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0xFF66F5FF),
-                    Color(0xFFE6FFFF),
-                    Color(0xFF00B8FF)
-                ),
-                start = pt(0.20f, 0.85f),
-                end = pt(0.71f, 0.24f)
-            ),
-            style = Stroke(width = unit * 0.062f, cap = StrokeCap.Round)
-        )
-
-        // Three delicate 4-point cyan/white sparkles flanking the feather
-        fun drawSparkle(cx: Float, cy: Float, r: Float, color: Color) {
-            val sx = ox + unit * cx
-            val sy = oy + unit * cy
-            val sr = unit * r
-            val sparkle = Path().apply {
-                moveTo(sx, sy - sr)
-                quadraticTo(sx, sy, sx + sr, sy)
-                quadraticTo(sx, sy, sx, sy + sr)
-                quadraticTo(sx, sy, sx - sr, sy)
-                quadraticTo(sx, sy, sx, sy - sr)
-                close()
-            }
-            drawCircle(
-                color = Color(0x4500E5FF),
-                radius = sr * 1.05f,
-                center = Offset(sx, sy)
-            )
-            drawPath(path = sparkle, color = color)
-        }
-
-        drawSparkle(0.29f, 0.26f, 0.068f, Color(0xFFECFFFF))
-        drawSparkle(0.20f, 0.43f, 0.048f, Color(0xFF66F5FF))
-        drawSparkle(0.76f, 0.69f, 0.062f, Color(0xFF9DF8FF))
-    }
+    Image(
+        painter = painterResource(id = R.drawable.ic_kb_cloud_play),
+        contentDescription = null,
+        contentScale = ContentScale.Fit,
+        modifier = modifier
+    )
 }
 

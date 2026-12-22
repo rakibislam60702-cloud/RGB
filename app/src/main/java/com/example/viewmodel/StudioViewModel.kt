@@ -41,9 +41,13 @@ import com.example.data.RemoteControlConfig
 import com.example.data.RewardAdUiState
 import com.example.data.ScreenshotClip
 import com.example.data.SectionCategory
+import com.example.data.SpecialEntitlementUiState
+import com.example.data.SpecialKeyActivationResult
+import com.example.data.SpecialKeyManager
+import com.example.data.SpecialKeyRecord
+import com.example.data.SpecialKeyStatus
 import com.example.data.StartupStatus
 import com.example.data.TrialLicenseManager
-import com.example.data.UpiVerificationResult
 import com.example.data.UserCloudProfile
 import com.example.data.resolveFirestoreUserMessage
 import com.example.emoji.EmojiCompatHelper
@@ -174,6 +178,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         KeyboardMonetizationEngine.getInstance(application)
     }.getOrNull()
 
+    private val specialKeyManager: SpecialKeyManager? = runCatching {
+        SpecialKeyManager.getInstance(application)
+    }.getOrNull()
+
     private val _entryState = MutableStateFlow<EntryState>(EntryState.EnterDirectly)
     val entryState: StateFlow<EntryState> = _entryState.asStateFlow()
 
@@ -231,16 +239,52 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         customBackgroundManager?.theme
     }.getOrNull() ?: MutableStateFlow(CustomPhotoTheme()).asStateFlow()
 
+    val hasPreviousThemeBackup: StateFlow<Boolean> = runCatching {
+        customBackgroundManager?.hasThemeBackup
+    }.getOrNull() ?: MutableStateFlow(false).asStateFlow()
+
     val downloadedThemeIds: StateFlow<Set<String>> = runCatching {
         customBackgroundManager?.downloadedThemeIds
     }.getOrNull() ?: MutableStateFlow(emptySet<String>()).asStateFlow()
+
+    val downloadedBackgroundIds: StateFlow<Set<String>> = runCatching {
+        customBackgroundManager?.downloadedBackgroundIds
+    }.getOrNull() ?: MutableStateFlow(emptySet<String>()).asStateFlow()
+
+    val hasVisualFxSnapshot: StateFlow<Boolean> = runCatching {
+        customBackgroundManager?.hasVisualFxSnapshot
+    }.getOrNull() ?: MutableStateFlow(false).asStateFlow()
 
     val licenseState: StateFlow<LicenseUiState> = runCatching {
         trialLicenseManager?.licenseState
     }.getOrNull() ?: MutableStateFlow(LicenseUiState()).asStateFlow()
 
-    val isEffectiveVip: StateFlow<Boolean> = combine(_monetizationVip, licenseState) { mVip, lic ->
-        mVip || lic.isPaidOrAdminVip
+    private val fallbackSpecialState = MutableStateFlow(SpecialEntitlementUiState()).asStateFlow()
+    val specialEntitlementState: StateFlow<SpecialEntitlementUiState> = runCatching {
+        specialKeyManager?.entitlementState
+    }.getOrNull() ?: fallbackSpecialState
+
+    private val _adminSpecialKeys = MutableStateFlow<List<SpecialKeyRecord>>(emptyList())
+    val adminSpecialKeys: StateFlow<List<SpecialKeyRecord>> = _adminSpecialKeys.asStateFlow()
+
+    private val _adminLastGeneratedKeys = MutableStateFlow<List<SpecialKeyRecord>>(emptyList())
+    val adminLastGeneratedKeys: StateFlow<List<SpecialKeyRecord>> = _adminLastGeneratedKeys.asStateFlow()
+
+    private val _isAdminKeysBusy = MutableStateFlow(false)
+    val isAdminKeysBusy: StateFlow<Boolean> = _isAdminKeysBusy.asStateFlow()
+
+    private val _adminKeysStatusMessage = MutableStateFlow<String?>(null)
+    val adminKeysStatusMessage: StateFlow<String?> = _adminKeysStatusMessage.asStateFlow()
+
+    private val _adminKeysErrorMessage = MutableStateFlow<String?>(null)
+    val adminKeysErrorMessage: StateFlow<String?> = _adminKeysErrorMessage.asStateFlow()
+
+    val isEffectiveVip: StateFlow<Boolean> = combine(
+        _monetizationVip,
+        licenseState,
+        specialEntitlementState
+    ) { mVip, lic, special ->
+        special.isAdFreeActive || mVip || lic.isPaidOrAdminVip
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.Eagerly,
@@ -362,7 +406,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private val uiLanguagePrefs = runCatching {
         application.getSharedPreferences(PREFS_UI_LANGUAGE, Context.MODE_PRIVATE)
     }.getOrNull()
-    private val initialSetupCompleted: Boolean = runCatching {
+    private var initialSetupCompleted: Boolean = runCatching {
         (onboardingPrefs?.getBoolean(KEY_SETUP_COMPLETED, false) ?: false) ||
             (onboardingPrefs?.getBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, false) ?: false)
     }.getOrDefault(false)
@@ -608,13 +652,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun isAiHubUnlockedNow(state: LicenseUiState = licenseState.value): Boolean {
-        return state.isAiHubUnlocked ||
-            isEffectiveVip.value ||
-            monetizationEngine?.isSectionItemUnlocked(
-                uniqueItemId = MonetizationKeys.AI_HUB_ITEM_ID,
-                category = SectionCategory.AI_FEATURE,
-                isVip = isEffectiveVip.value
-            ) == true
+        return true
     }
 
     fun isBanglishUnlockedNow(state: LicenseUiState = licenseState.value): Boolean {
@@ -639,7 +677,17 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun isTouchEffectAllowed(fx: TouchTypingEffect, state: LicenseUiState = licenseState.value): Boolean {
-        if (fx == TouchTypingEffect.NONE || fx.isSpecialEffect) return true
+        if (fx == TouchTypingEffect.NONE) return true
+        // All 70 Special Effects unlock via VIP or 2 completed Rewarded Ads (15 days per effect).
+        if (fx.isSpecialEffect) {
+            return isEffectiveVip.value ||
+                state.isAllUnlocked ||
+                state.isPaidOrAdminVip ||
+                monetizationEngine?.isSpecialEffectUnlocked(
+                    effectKey = MonetizationKeys.touchEffectKey(fx),
+                    isVip = false
+                ) == true
+        }
         return state.isThemeItemUnlocked(fx.id, isPermanentlyFree = !fx.isVipEffect) ||
             isEffectiveVip.value ||
             monetizationEngine?.isSectionItemUnlocked(
@@ -665,7 +713,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun isSoundAllowed(profile: SwitchSoundProfile): Boolean {
-        if (profile == SwitchSoundProfile.SILENT) return true
+        // Keyboard Settings quick sound profiles are free for all users.
+        if (profile in SETTINGS_FREE_SOUND_PROFILES) return true
         return isEffectiveVip.value ||
             monetizationEngine?.isSectionItemUnlocked(
                 uniqueItemId = MonetizationKeys.soundProfileKey(profile),
@@ -725,7 +774,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             activity = activity,
             uniqueItemId = uniqueItemId,
             category = category,
-            isVip = false,
+            isVip = isVip,
             onResult = { unlocked, feedback ->
                 _claimRefreshTick.update { it + 1 }
                 onResult(unlocked, feedback)
@@ -751,12 +800,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun preloadAdForActivity(activity: Activity?) {
+        val isVip = isEffectiveVip.value
+        if (isVip) return
         if (activity != null) {
-            runCatching { FinalKeyboardAndAdsFix.initAndPreloadAds(activity) }
-            runCatching { FinalProductionKeyboardSuite.preloadRewardedAd(activity) }
-            runCatching { FullAndFinalKeyboardEngine.preloadRewarded(activity) }
+            runCatching { monetizationEngine?.preloadRewardedAd(activity, isVip = false) }
             runCatching { noLoginKeyboardManager?.preloadAd(activity) }
-            runCatching { monetizationEngine?.preloadRewardedAd(activity) }
         }
         runCatching { adSecurityManager?.preloadRewardedAd() }
     }
@@ -767,6 +815,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         type: KeyboardFeatureType,
         onDone: (Boolean, String, ItemLockState) -> Unit = { _, _, _ -> }
     ) {
+        val isVip = isEffectiveVip.value || licenseState.value.isAllUnlocked || licenseState.value.hasVipAccess
+        if (isVip) {
+            onDone(true, "Unlocked", getItemLockState(itemId, type))
+            return
+        }
         if (activity == null) {
             onDone(false, "Please reopen the app window to watch a rewarded ad.", getItemLockState(itemId, type))
             return
@@ -780,7 +833,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             activity = activity,
             itemId = itemId,
             type = type,
-            isVip = licenseState.value.isAllUnlocked || licenseState.value.hasVipAccess,
+            isVip = false,
             onDone = onDone
         )
     }
@@ -789,6 +842,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         activity: Activity?,
         category: FeatureCategory = FeatureCategory.AI_FEATURE
     ) {
+        if (isEffectiveVip.value) return
         val mgr = adSecurityManager ?: return
         mgr.initializeMobileAds()
         mgr.showRewardedAd(
@@ -968,67 +1022,113 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    fun generateDiscountedUniqueAmount(baseAmountInr: Int): String {
-        return trialLicenseManager?.generateDiscountedUniqueAmount(baseAmountInr)
-            ?: String.format(java.util.Locale.US, "%.2f", baseAmountInr.coerceAtLeast(1).toDouble())
+    fun activateSpecialKey(
+        rawKey: String,
+        onResult: (SpecialKeyActivationResult) -> Unit
+    ) {
+        val mgr = specialKeyManager
+        if (mgr == null) {
+            onResult(SpecialKeyActivationResult.ServerError("Special Key service unavailable."))
+            return
+        }
+        viewModelScope.launch {
+            val result = mgr.activateKey(rawKey)
+            if (result is SpecialKeyActivationResult.Success) {
+                _claimRefreshTick.update { it + 1 }
+            }
+            onResult(result)
+        }
     }
 
-    fun registerPendingPayment(
-        planScope: String,
-        baseAmountInr: Int,
-        uniqueAmountFormatted: String,
-        durationDays: Int
-    ): String {
-        return trialLicenseManager?.registerPendingPayment(
-            planScope = planScope,
-            baseAmountInr = baseAmountInr,
-            uniqueAmountFormatted = uniqueAmountFormatted,
-            durationDays = durationDays
-        ).orEmpty()
+    fun refreshSpecialKeyEntitlementOnResume() {
+        val mgr = specialKeyManager ?: return
+        mgr.refreshLocalStateSnapshot()
+        viewModelScope.launch {
+            mgr.refreshAdminAuthorization()
+            mgr.refreshEntitlementFromServer()
+            _claimRefreshTick.update { it + 1 }
+        }
     }
 
-    fun createOfficialUpiIntent(
-        planScope: String = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-        amountInr: Int? = null,
-        uniqueAmountFormatted: String? = null,
-        durationDays: Int? = null
-    ): Pair<String, Intent> {
-        return trialLicenseManager?.createOfficialUpiIntent(
-            planScope = planScope,
-            overrideAmountInr = amountInr,
-            uniqueAmountFormatted = uniqueAmountFormatted,
-            overrideDurationDays = durationDays
-        ) ?: ("" to Intent(Intent.ACTION_VIEW))
+    fun refreshSpecialKeyAttemptStatus() {
+        val mgr = specialKeyManager ?: return
+        viewModelScope.launch {
+            mgr.refreshAttemptGuardStatus()
+        }
     }
 
-    fun verifyUpiPaymentResult(
-        resultCode: Int,
-        data: Intent?,
-        expectedTxnRef: String?,
-        planScope: String = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-        purchasedDurationDays: Int? = null
-    ): UpiVerificationResult {
-        return trialLicenseManager?.verifyUpiIntentResult(
-            resultCode = resultCode,
-            data = data,
-            expectedTxnRef = expectedTxnRef,
-            planScope = planScope,
-            purchasedDurationDays = purchasedDurationDays
-        ) ?: UpiVerificationResult.Cancelled
+    fun refreshAdminSpecialKeys() {
+        val mgr = specialKeyManager ?: return
+        viewModelScope.launch {
+            _isAdminKeysBusy.value = true
+            _adminKeysErrorMessage.value = null
+            mgr.refreshAdminAuthorization()
+            val res = mgr.listKeysForAdmin()
+            res.onSuccess { list ->
+                _adminSpecialKeys.value = list
+            }.onFailure { err ->
+                _adminKeysErrorMessage.value = err.message ?: "Failed to load Special Keys."
+            }
+            _isAdminKeysBusy.value = false
+        }
     }
 
-    fun buildUpiQrPayload(
-        planScope: String = TrialLicenseManager.PLAN_SCOPE_VIP_FEATURES,
-        amountInr: Int? = null,
-        uniqueAmountFormatted: String? = null,
-        durationDays: Int? = null
-    ): String {
-        return trialLicenseManager?.buildUpiQrPayload(
-            planScope = planScope,
-            overrideAmountInr = amountInr,
-            uniqueAmountFormatted = uniqueAmountFormatted,
-            overrideDurationDays = durationDays
-        ).orEmpty()
+    fun generateAdminSpecialKeys(count: Int, note: String = "") {
+        val mgr = specialKeyManager ?: return
+        viewModelScope.launch {
+            _isAdminKeysBusy.value = true
+            _adminKeysErrorMessage.value = null
+            _adminKeysStatusMessage.value = null
+            val res = mgr.generateKeysForAdmin(count = count, note = note)
+            res.onSuccess { created ->
+                _adminLastGeneratedKeys.value = created
+                _adminKeysStatusMessage.value = "Generated ${created.size} unique Special ${if (created.size == 1) "Key" else "Keys"}."
+                mgr.listKeysForAdmin().onSuccess { _adminSpecialKeys.value = it }
+            }.onFailure { err ->
+                _adminKeysErrorMessage.value = err.message ?: "Failed to generate Special Keys."
+            }
+            _isAdminKeysBusy.value = false
+        }
+    }
+
+    fun revokeOrBlockAdminKey(keyHash: String, newStatus: SpecialKeyStatus) {
+        val mgr = specialKeyManager ?: return
+        viewModelScope.launch {
+            _isAdminKeysBusy.value = true
+            _adminKeysErrorMessage.value = null
+            _adminKeysStatusMessage.value = null
+            val res = mgr.revokeOrBlockKeyForAdmin(keyHash, newStatus)
+            res.onSuccess {
+                _adminKeysStatusMessage.value = "Key marked as ${newStatus.displayLabel}."
+                mgr.listKeysForAdmin().onSuccess { _adminSpecialKeys.value = it }
+            }.onFailure { err ->
+                _adminKeysErrorMessage.value = err.message ?: "Failed to update key status."
+            }
+            _isAdminKeysBusy.value = false
+        }
+    }
+
+    fun replaceAdminSpecialKey(oldKeyHash: String, note: String = "") {
+        val mgr = specialKeyManager ?: return
+        viewModelScope.launch {
+            _isAdminKeysBusy.value = true
+            _adminKeysErrorMessage.value = null
+            _adminKeysStatusMessage.value = null
+            val res = mgr.replaceKeyForAdmin(oldKeyHash, note)
+            res.onSuccess { replacement ->
+                _adminLastGeneratedKeys.value = listOf(replacement)
+                _adminKeysStatusMessage.value = "Old key revoked & replacement key created."
+                mgr.listKeysForAdmin().onSuccess { _adminSpecialKeys.value = it }
+            }.onFailure { err ->
+                _adminKeysErrorMessage.value = err.message ?: "Failed to replace key."
+            }
+            _isAdminKeysBusy.value = false
+        }
+    }
+
+    fun clearAdminKeyMessages() {
+        _adminKeysStatusMessage.value = null
+        _adminKeysErrorMessage.value = null
     }
 
     fun refreshImeStatus() {
@@ -1059,24 +1159,31 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             isSelected = isSelected
         )
         _imeStatus.value = updated
+        voiceGuideUIController.onImeStatusUpdated(updated)
 
         hasInitializedImeStatus = true
     }
 
     private fun markOnboardingPersistedCompleted() {
+        initialSetupCompleted = true
         runCatching {
             onboardingPrefs?.edit()
                 ?.putBoolean(KEY_SETUP_COMPLETED, true)
                 ?.putBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, true)
-                ?.apply()
+                ?.commit()
         }
+        runCatching { voiceGuideProgressManager.markGuideCompleted() }
     }
 
     fun startSmartVoiceGuideOnFirstLaunchIfNeeded() {
-        if (initialSetupCompleted || voiceGuideProgressManager.isGuideCompleted()) {
+        val prefsDone = runCatching {
+            (onboardingPrefs?.getBoolean(KEY_SETUP_COMPLETED, false) ?: false) ||
+                (onboardingPrefs?.getBoolean(KEY_HAS_COMPLETED_FEATURE_TOUR, false) ?: false)
+        }.getOrDefault(false)
+        if (initialSetupCompleted || prefsDone || voiceGuideProgressManager.isGuideCompleted()) {
             return
         }
-        voiceGuideUIController.startOnFirstLaunchIfNeeded()
+        voiceGuideUIController.startOnFirstLaunchIfNeeded(_imeStatus.value)
     }
 
     fun openSmartVoiceGuide() {
@@ -1085,7 +1192,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         pendingExternalFlow = ExternalSettingsFlowType.NONE
         _onboardingStage.value = ZaraOnboardingStage.NONE
         _isGuideReplayMode.value = true
-        voiceGuideUIController.startGuide(forceRestart = true)
+        voiceGuideUIController.startGuide(forceRestart = true, imeStatus = _imeStatus.value)
     }
 
     fun onSmartVoiceGuideExternalLaunch(flowType: ExternalSettingsFlowType) {
@@ -1181,7 +1288,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun triggerDeleteFeedback() {
-        feedbackEngine?.triggerKeyFeedback(settings.value, isModifier = true, isDeleteKey = true)
+        feedbackEngine?.triggerKeyFeedback(
+            settings = settings.value,
+            isModifier = true,
+            isDeleteKey = true,
+            soundType = com.example.engine.KeySoundType.DELETE,
+            rawKey = "DEL"
+        )
     }
 
     fun auditionSwitch(profile: SwitchSoundProfile, volumePercent: Float = settings.value.soundVolumePercent) {
@@ -1728,6 +1841,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         viewModelScope.launch {
             repository?.updateEffect(effect)
             if (effect != RgbEffect.NORMAL_DEFAULT) {
+                customBackgroundManager?.clearVisualFxSnapshot()
                 repository?.updateTouchEffect(TouchTypingEffect.NONE)
                 customBackgroundManager?.clearCustomPhoto()
             }
@@ -1738,17 +1852,38 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val latest = trialLicenseManager?.refreshState() ?: licenseState.value
         if (!isTouchEffectAllowed(touchEffect, latest)) return
         viewModelScope.launch {
+            val current = settings.value
+            if (touchEffect != TouchTypingEffect.NONE) {
+                customBackgroundManager?.clearVisualFxSnapshot()
+            }
+            if (touchEffect.isSpecialEffect && !current.touchEffect.isSpecialEffect) {
+                customBackgroundManager?.saveThemeBackupIfNeeded(
+                    effectName = current.effect.name,
+                    touchEffectName = current.touchEffect.name,
+                    paletteName = current.palette.name
+                )
+            }
             repository?.updateTouchEffect(touchEffect)
             if (touchEffect != TouchTypingEffect.NONE) {
-                if (settings.value.effect != RgbEffect.NORMAL_DEFAULT) {
+                if (current.effect != RgbEffect.NORMAL_DEFAULT) {
                     repository?.updateEffect(RgbEffect.NORMAL_DEFAULT)
                 }
-                if (!touchEffect.isSpecialEffect) {
-                    customBackgroundManager?.selectPreset(
-                        BannerPresetCatalog.defaultBannerForTouchEffect(touchEffect)
-                    )
-                }
+                customBackgroundManager?.selectPreset(
+                    BannerPresetCatalog.defaultBannerForTouchEffect(touchEffect)
+                )
             }
+        }
+    }
+
+    fun restorePreviousTheme() {
+        val backup = customBackgroundManager?.consumeThemeBackup() ?: return
+        viewModelScope.launch {
+            val prevEffect = RgbEffect.fromSavedName(backup.effectName)
+            val prevTouch = TouchTypingEffect.fromSavedName(backup.touchEffectName)
+            val prevPalette = RgbPalette.entries.firstOrNull { it.name == backup.paletteName } ?: RgbPalette.entries.first()
+            repository?.updateEffect(prevEffect)
+            repository?.updateTouchEffect(prevTouch)
+            repository?.updatePalette(prevPalette)
         }
     }
 
@@ -1770,6 +1905,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
 
     fun setSwitchSound(profile: SwitchSoundProfile) {
         if (!isSoundAllowed(profile)) return
+        feedbackEngine?.preloadProfile(profile)
         viewModelScope.launch { repository?.updateSwitchSound(profile) }
         auditionSwitch(profile, settings.value.soundVolumePercent)
     }
@@ -1937,19 +2073,138 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /** Applies any of the 51 built-in Studio & Glass themes cleanly across both preview and system IME. */
-    fun applyKeyboardTheme(theme: KeyboardThemeItem) {
-        val latest = trialLicenseManager?.refreshState() ?: licenseState.value
-        val key = MonetizationKeys.studioThemeKey(theme.id)
-        if (!isThemeOrBannerAllowed(key, isPermanentlyFree = false, state = latest)) return
-        if (customBackgroundManager?.selectKeyboardTheme(theme.id) == true) {
-            viewModelScope.launch {
-                if (settings.value.effect != RgbEffect.NORMAL_DEFAULT) {
-                    repository?.updateEffect(RgbEffect.NORMAL_DEFAULT)
-                }
-                if (settings.value.touchEffect != TouchTypingEffect.NONE) {
+    fun isKeyboardThemeUnlocked(themeId: Int): Boolean {
+        val vip = isEffectiveVip.value
+        if (vip) return true
+        return monetizationEngine?.isThemeUnlockValid(
+            themeKey = MonetizationKeys.studioThemeKey(themeId),
+            isVip = false
+        ) == true
+    }
+
+    fun refreshThemeEntitlementsOnResume() {
+        val latest = runCatching { trialLicenseManager?.refreshState() }.getOrNull() ?: licenseState.value
+        val specialActive = specialKeyManager?.isAdFreeActiveNow() == true
+        val vip = specialActive || isEffectiveVip.value || latest.isPaidOrAdminVip
+        refreshSpecialKeyEntitlementOnResume()
+        runCatching { monetizationEngine?.refreshServerClockInBackground() }
+        val themeKeys = com.example.ui.theme.KeyboardThemesCatalog.allThemes.map {
+            MonetizationKeys.studioThemeKey(it.id)
+        }
+        monetizationEngine?.refreshAllThemeLocks(themeKeys = themeKeys, isVip = vip)
+        val specialKeys = TouchTypingEffect.specialEffects.map {
+            MonetizationKeys.touchEffectKey(it)
+        }
+        monetizationEngine?.refreshAllSpecialEffectLocks(effectKeys = specialKeys, isVip = vip)
+        if (!vip) {
+            val activeThemeId = customPhotoTheme.value.keyboardThemeId
+            if (activeThemeId > 0 && !isKeyboardThemeUnlocked(activeThemeId)) {
+                customBackgroundManager?.clearKeyboardThemeKeepingGalleryOrClassic()
+            }
+            val activeTouch = settings.value.touchEffect
+            if (activeTouch.isSpecialEffect && !isTouchEffectAllowed(activeTouch, latest)) {
+                viewModelScope.launch {
                     repository?.updateTouchEffect(TouchTypingEffect.NONE)
                 }
+            }
+        }
+        _claimRefreshTick.update { it + 1 }
+    }
+
+    /**
+     * Applies any unlocked Premium Theme cleanly across preview and system IME.
+     * Snapshots previous RGB/Touch/Special FX so turning Theme Mode OFF restores them intact.
+     * Never modifies Sound settings.
+     */
+    fun applyKeyboardTheme(theme: KeyboardThemeItem) {
+        if (!isKeyboardThemeUnlocked(theme.id)) {
+            _claimRefreshTick.update { it + 1 }
+            return
+        }
+        val bgMgr = customBackgroundManager ?: return
+        val current = settings.value
+        bgMgr.saveVisualFxSnapshotIfNeeded(
+            effectName = current.effect.name,
+            touchEffectName = current.touchEffect.name,
+            paletteName = current.palette.name
+        )
+        if (bgMgr.selectKeyboardTheme(theme.id)) {
+            viewModelScope.launch {
+                if (current.effect != RgbEffect.NORMAL_DEFAULT) {
+                    repository?.updateEffect(RgbEffect.NORMAL_DEFAULT)
+                }
+                if (current.touchEffect != TouchTypingEffect.NONE) {
+                    repository?.updateTouchEffect(TouchTypingEffect.NONE)
+                }
+            }
+        }
+    }
+
+    /** Turns Theme Mode OFF and restores the user's prior valid RGB/Touch/Special FX selections. */
+    fun turnOffKeyboardThemeAndRestoreFx() {
+        val bgMgr = customBackgroundManager ?: return
+        bgMgr.clearKeyboardThemeKeepingGalleryOrClassic()
+        val snapshot = bgMgr.consumeVisualFxSnapshot() ?: return
+        val latest = trialLicenseManager?.refreshState() ?: licenseState.value
+        viewModelScope.launch {
+            val prevEffect = RgbEffect.fromSavedName(snapshot.effectName)
+            val prevTouch = TouchTypingEffect.fromSavedName(snapshot.touchEffectName)
+            val prevPalette = RgbPalette.entries.firstOrNull { it.name == snapshot.paletteName } ?: RgbPalette.entries.first()
+            repository?.updatePalette(prevPalette)
+            if (prevEffect != RgbEffect.NORMAL_DEFAULT && isRgbEffectAllowed(prevEffect, latest)) {
+                repository?.updateEffect(prevEffect)
+            }
+            if (prevTouch != TouchTypingEffect.NONE && isTouchEffectAllowed(prevTouch, latest)) {
+                repository?.updateTouchEffect(prevTouch)
+            }
+        }
+    }
+
+    /** Saves a cropped custom background strictly bound to a specific theme ID. */
+    fun saveCustomBackgroundForTheme(
+        themeId: Int,
+        bitmap: android.graphics.Bitmap,
+        dimAlpha: Float,
+        showKeyBorders: Boolean
+    ) {
+        viewModelScope.launch {
+            customBackgroundManager?.saveCustomBackgroundForTheme(themeId, bitmap, dimAlpha)
+            repository?.updateShowKeyBorders(showKeyBorders)
+        }
+    }
+
+    /** Resets a theme's custom background back to its own original default background. */
+    fun resetThemeBackgroundToDefault(themeId: Int) {
+        customBackgroundManager?.resetThemeBackgroundToDefault(themeId)
+    }
+
+    fun hasThemeCustomBackground(themeId: Int): Boolean {
+        return customBackgroundManager?.hasThemeCustomBackground(themeId) == true
+    }
+
+    /** Downloads & caches one of the 108 Studio Background Gallery items locally for offline use. */
+    fun downloadGalleryBackground(bgId: String) {
+        val bgMgr = customBackgroundManager ?: return
+        viewModelScope.launch {
+            bgMgr.downloadGalleryBackground(bgId)
+        }
+    }
+
+    /** Applies any of the 108 Studio Background Gallery items (ad-free). */
+    fun applyGalleryBackground(
+        bgId: String,
+        dimAlpha: Float = CustomBackgroundManager.DEFAULT_DIM_ALPHA,
+        showKeyBorders: Boolean? = null
+    ) {
+        val bgMgr = customBackgroundManager ?: return
+        viewModelScope.launch {
+            bgMgr.downloadGalleryBackground(bgId)
+            bgMgr.selectGalleryBackgroundWithDim(bgId, dimAlpha)
+            if (showKeyBorders != null) {
+                repository?.updateShowKeyBorders(showKeyBorders)
+            }
+            if (settings.value.effect != RgbEffect.NORMAL_DEFAULT) {
+                repository?.updateEffect(RgbEffect.NORMAL_DEFAULT)
             }
         }
     }
@@ -2223,5 +2478,12 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         private const val KEY_SETUP_COMPLETED = "setup_completed"
         private const val PREFS_UI_LANGUAGE = "ai_keyboard_ui_lang_prefs"
         private const val KEY_APP_UI_LANGUAGE = "app_ui_language"
+        val SETTINGS_FREE_SOUND_PROFILES: Set<SwitchSoundProfile> = setOf(
+            SwitchSoundProfile.SILENT,
+            SwitchSoundProfile.MECHANICAL_BLUE,
+            SwitchSoundProfile.MECHANICAL_BROWN,
+            SwitchSoundProfile.LAPTOP_PREMIUM,
+            SwitchSoundProfile.ZARA_SIGNATURE
+        )
     }
 }

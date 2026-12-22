@@ -331,7 +331,7 @@ fun KeyboardSettingsPanel(
                     checked = isSoundOn,
                     onCheckedChange = { enabled ->
                         onSelectSwitchSound(
-                            if (enabled) SwitchSoundProfile.COMPUTER_MECHANICAL else SwitchSoundProfile.SILENT
+                            if (enabled) SwitchSoundProfile.DEFAULT_PROFILE else SwitchSoundProfile.SILENT
                         )
                     },
                     testTag = "kb_set_sound_toggle"
@@ -339,10 +339,10 @@ fun KeyboardSettingsPanel(
                 val soundProfiles = remember {
                     listOf(
                         SwitchSoundProfile.SILENT to "Mute / Off",
-                        SwitchSoundProfile.COMPUTER_MECHANICAL to "Computer Mechanical",
-                        SwitchSoundProfile.CLICKY_BLUE to "Gaming Blue Switch",
-                        SwitchSoundProfile.HOLY_PANDA_THOCK to "Tactile Thock",
-                        SwitchSoundProfile.CREAMY_PEBBLE_POP to "Soft Bubble"
+                        SwitchSoundProfile.MECHANICAL_BLUE to "Mechanical Blue",
+                        SwitchSoundProfile.MECHANICAL_BROWN to "Mechanical Brown",
+                        SwitchSoundProfile.LAPTOP_PREMIUM to "Laptop Premium",
+                        SwitchSoundProfile.ZARA_SIGNATURE to "Zara Signature"
                     )
                 }
                 SettingsChipStrip(
@@ -357,9 +357,9 @@ fun KeyboardSettingsPanel(
                     onPreviewVolume = onAuditionSoundVolume
                 )
                 SettingsToggleRow(
-                    label = "Silent on Delete / Backspace",
-                    checked = settings.muteSoundOnDelete,
-                    onCheckedChange = onMuteSoundOnDeleteChange,
+                    label = "Silent Delete / Backspace (Always On)",
+                    checked = true,
+                    onCheckedChange = { onMuteSoundOnDeleteChange(true) },
                     testTag = "kb_set_mute_delete_toggle"
                 )
             }

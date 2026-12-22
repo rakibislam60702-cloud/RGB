@@ -38,7 +38,7 @@ enum class TouchEffectVisualStyle {
 }
 
 /**
- * 208 AI & Physics Touch-Reactive Typing Effects + 10 Free Special Effects + NONE (Off/Clean).
+ * 208 AI & Physics Touch-Reactive Typing Effects + 70 VIP Special Effects + NONE (Off/Clean).
  * Layer cleanly on top of any active Background Theme, Banner, or Ambient RGB Animation.
  */
 enum class TouchTypingEffect(
@@ -407,7 +407,7 @@ enum class TouchTypingEffect(
     CYBERNETIC_SHOCKWAVE(
         id = "cybernetic_shockwave",
         displayName = "🤖 Cybernetic Shockwave",
-        shortLabel = "Cyber Wave",
+        shortLabel = "Cyber Shock",
         badge = "🤖 Wave",
         description = "Neon magenta-aqua cyber ring pulses outward across the keycap matrix",
         category = TouchEffectCategory.CYBER_LASER,
@@ -669,8 +669,8 @@ enum class TouchTypingEffect(
         description = "Full rainbow spectrum wave expands cleanly on every touch",
         category = TouchEffectCategory.PRISM_CHRONO,
         visualStyle = TouchEffectVisualStyle.RADIAL_SHOCKWAVE,
-        primaryHex = 0xFFFF2E93,
-        secondaryHex = 0xFF00E5FF
+        primaryHex = 0xFF00F5D4,
+        secondaryHex = 0xFFFFBE0B
     ),
     TEMPORAL_ECHO(
         id = "temporal_echo",
@@ -737,8 +737,8 @@ enum class TouchTypingEffect(
         description = "Expanding electric sapphire ring syncs across your finger taps",
         category = TouchEffectCategory.AI_NEURAL,
         visualStyle = TouchEffectVisualStyle.RADIAL_SHOCKWAVE,
-        primaryHex = 0xFF38BDF8,
-        secondaryHex = 0xFF818CF8
+        primaryHex = 0xFF2563EB,
+        secondaryHex = 0xFF22D3EE
     ),
     DEEP_MATRIX_TAP(
         id = "deep_matrix_tap",
@@ -821,7 +821,7 @@ enum class TouchTypingEffect(
     VOID_GRAVITY(
         id = "void_gravity",
         displayName = "🕳️ Void Gravity",
-        shortLabel = "Void Pull",
+        shortLabel = "Void Gravity",
         badge = "🕳️ Void",
         description = "Deep indigo gravitational implosion pulls neon light inward",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -843,7 +843,7 @@ enum class TouchTypingEffect(
     ORBITAL_ECLIPSE(
         id = "orbital_eclipse",
         displayName = "🌑 Orbital Eclipse",
-        shortLabel = "Eclipse",
+        shortLabel = "Orbital Eclipse",
         badge = "🌑 Eclipse",
         description = "Solar corona gold ring orbits around sleek shadowed key edges",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -865,7 +865,7 @@ enum class TouchTypingEffect(
     STARLIGHT_TRACE(
         id = "starlight_trace",
         displayName = "🌠 Starlight Trace",
-        shortLabel = "Starlight",
+        shortLabel = "Star Trace",
         badge = "🌠 Star",
         description = "Silver-cyan starlight comet thread follows high-speed typing bursts",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -876,7 +876,7 @@ enum class TouchTypingEffect(
     COSMIC_SINGULARITY(
         id = "cosmic_singularity",
         displayName = "🌀 Cosmic Singularity",
-        shortLabel = "Singularity",
+        shortLabel = "Cosmic Vortex",
         badge = "🌀 Vortex",
         description = "Concentrated magenta-cyan gravity well snaps crisply on touch",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -1031,8 +1031,8 @@ enum class TouchTypingEffect(
 
     SOLAR_FLARE_EMBER(
         id = "solar_flare_ember",
-        displayName = "☀️ Solar Flare",
-        shortLabel = "Solar Flare",
+        displayName = "☀️ Solar Ember",
+        shortLabel = "Solar Ember",
         badge = "☀️ Solar",
         description = "Sun-core gold embers drift upward from every warm keystroke",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
@@ -1076,7 +1076,7 @@ enum class TouchTypingEffect(
     GLACIER_CRACK(
         id = "glacier_crack",
         displayName = "❄️ Glacier Crack",
-        shortLabel = "Glacier",
+        shortLabel = "Glacier Crack",
         badge = "❄️ Frost",
         description = "Crisp white-mint frost fractures flash brightly along key outlines",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
@@ -1098,7 +1098,7 @@ enum class TouchTypingEffect(
     THUNDER_BOLT_CLOUD(
         id = "thunder_bolt_cloud",
         displayName = "🌩️ Thunder Cloud",
-        shortLabel = "Thunder",
+        shortLabel = "Thunder Cloud",
         badge = "🌩️ Storm",
         description = "Electric storm-blue lightning arcs crackle across row & column",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
@@ -1120,7 +1120,7 @@ enum class TouchTypingEffect(
     PHOENIX_ASH(
         id = "phoenix_ash",
         displayName = "🔥 Phoenix Ash",
-        shortLabel = "Phoenix",
+        shortLabel = "Phoenix Ash",
         badge = "🔥 Ember",
         description = "Rose-amber glowing embers float upward with silky fadeout",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
@@ -1209,7 +1209,7 @@ enum class TouchTypingEffect(
     ROSE_QUARTZ_PULSE(
         id = "rose_quartz_pulse",
         displayName = "🌸 Rose Quartz",
-        shortLabel = "Rose Quartz",
+        shortLabel = "Rose Pulse",
         badge = "🌸 Rose",
         description = "Delicate rose-gold crystal ripple blooms smoothly on every tap",
         category = TouchEffectCategory.PRISM_CHRONO,
@@ -1654,7 +1654,7 @@ enum class TouchTypingEffect(
     QUASAR_TAIL(
         id = "quasar_tail",
         displayName = "💫 Quasar Tail",
-        shortLabel = "Quasar",
+        shortLabel = "Quasar Tail",
         badge = "💫 Tail",
         description = "Bright turquoise-lime comet ribbon links rapid key presses",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -1665,7 +1665,7 @@ enum class TouchTypingEffect(
     SUPERNOVA_SOFT(
         id = "supernova_soft",
         displayName = "🌟 Supernova Silk",
-        shortLabel = "Supernova",
+        shortLabel = "Supernova Silk",
         badge = "🌟 Silk",
         description = "Radiant coral-gold expansion wave softens gently after impact",
         category = TouchEffectCategory.QUANTUM_SPACE,
@@ -1927,8 +1927,8 @@ enum class TouchTypingEffect(
         description = "Smooth ruby-amber flames drift upward gracefully on every keypress",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
         visualStyle = TouchEffectVisualStyle.RISING_EMBER,
-        primaryHex = 0xFFFF2A55,
-        secondaryHex = 0xFFFFB703
+        primaryHex = 0xFFDC2626,
+        secondaryHex = 0xFFF59E0B
     ),
     BLUE_TORCH_FLAME(
         id = "blue_torch_flame",
@@ -1988,7 +1988,7 @@ enum class TouchTypingEffect(
     GLACIER_CRYSTAL_MIST(
         id = "glacier_crystal_mist",
         displayName = "❄️ Glacier Crystal",
-        shortLabel = "Glacier",
+        shortLabel = "Glacier Mist",
         badge = "❄️ Ice",
         description = "Crisp arctic ice facets chill pressed keys and close neighbors",
         category = TouchEffectCategory.PLASMA_ELEMENTAL,
@@ -2384,141 +2384,937 @@ enum class TouchTypingEffect(
         secondaryHex = 0xFFC4B5FD
     ),
 
-    // --- 🌟 SPECIAL TOUCH RESPONSE EFFECTS PACK (10 Free Original Evaluation FX) ---
-    SPECIAL_AURORA_RIPPLE(
-        id = "special_aurora_ripple",
-        displayName = "Aurora Ripple",
-        shortLabel = "Aurora Ripple",
-        badge = "Free",
-        description = "Blue-purple glowing ripple expands smoothly in energy rings from the pressed key.",
+    // --- ✨ 70 VIP SPECIAL EFFECTS PACK (7 Categories × 10 Unique Effects, Zero Ads) ---
+
+    // 1. Fire & Flame (10)
+    VIP_SE_INFERNO_PLUME(
+        id = "vip_se_inferno_plume",
+        displayName = "Inferno Plume",
+        shortLabel = "Inferno Plume",
+        badge = "VIP",
+        description = "Roaring orange flame plumes flare upward from the exact touch point across the row.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF5722,
+        secondaryHex = 0xFFFFAB00,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CRIMSON_BLAZE(
+        id = "vip_se_crimson_blaze",
+        displayName = "Crimson Blaze",
+        shortLabel = "Crimson Blaze",
+        badge = "VIP",
+        description = "Intense scarlet flame tongues surge higher across adjacent keys with rapid flicker.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF1744,
+        secondaryHex = 0xFFFF9100,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_EMBER_FOUNTAIN(
+        id = "vip_se_ember_fountain",
+        displayName = "Ember Fountain",
+        shortLabel = "Ember Fountain",
+        badge = "VIP",
+        description = "Glowing charcoal sparks erupt upward in graceful gravity arcs over the keyboard.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF7043,
+        secondaryHex = 0xFFFFD54F,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_PHOENIX_SPARKS(
+        id = "vip_se_phoenix_sparks",
+        displayName = "Phoenix Sparks",
+        shortLabel = "Phoenix Sparks",
+        badge = "VIP",
+        description = "Rose-gold phoenix embers scatter high and shimmer with silky feathered trails.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF4081,
+        secondaryHex = 0xFFFFCA28,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_MAGMA_RING(
+        id = "vip_se_magma_ring",
+        displayName = "Magma Ring",
+        shortLabel = "Magma Ring",
+        badge = "VIP",
+        description = "Cracked molten shock rings expand outward from the touched key and cool gracefully.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF3D00,
+        secondaryHex = 0xFFFFB300,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_OBSIDIAN_LAVA(
+        id = "vip_se_obsidian_lava",
+        displayName = "Obsidian Lava",
+        shortLabel = "Obsidian Lava",
+        badge = "VIP",
+        description = "Deep volcanic magma waves pulse wider with intense ruby-orange rim heat.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFD50000,
+        secondaryHex = 0xFFFF6D00,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_DRAGON_BREATH(
+        id = "vip_se_dragon_breath",
+        displayName = "Dragon Breath",
+        shortLabel = "Dragon Breath",
+        badge = "VIP",
+        description = "Wide sweeping torrent of golden dragon fire rushes left and right across keys.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF6D00,
+        secondaryHex = 0xFFFFEA00,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_HELLFIRE_WAVE(
+        id = "vip_se_hellfire_wave",
+        displayName = "Hellfire Wave",
+        shortLabel = "Hellfire Wave",
+        badge = "VIP",
+        description = "Rolling horizontal inferno ribbons sweep the full keyboard width on every tap.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFE65100,
+        secondaryHex = 0xFFFF5252,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_SOLAR_CORONA(
+        id = "vip_se_solar_corona",
+        displayName = "Solar Corona",
+        shortLabel = "Solar Corona",
+        badge = "VIP",
+        description = "Radiant solar flare rays burst symmetrically around the pressed keycap.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFFB300,
+        secondaryHex = 0xFFFFF59D,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_AMBER_FLARE(
+        id = "vip_se_amber_flare",
+        displayName = "Amber Flare",
+        shortLabel = "Amber Flare",
+        badge = "VIP",
+        description = "Warm golden corona petals bloom briskly with soft shimmering ember motes.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
+        primaryHex = 0xFFFF9100,
+        secondaryHex = 0xFFFFE082,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 2. Lightning & Thunder (10)
+    VIP_SE_ZEUS_BOLT(
+        id = "vip_se_zeus_bolt",
+        displayName = "Zeus Bolt",
+        shortLabel = "Zeus Bolt",
+        badge = "VIP",
+        description = "Jagged high-voltage cyan lightning forks radiate outward from your touch point.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00E5FF,
+        secondaryHex = 0xFF40C4FF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_AZURE_STRIKE(
+        id = "vip_se_azure_strike",
+        displayName = "Azure Strike",
+        shortLabel = "Azure Strike",
+        badge = "VIP",
+        description = "Crisp sapphire storm bolts snap diagonally across nearby rows with flash cores.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF2979FF,
+        secondaryHex = 0xFF00E5FF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CROSS_ARC(
+        id = "vip_se_cross_arc",
+        displayName = "Cross Arc",
+        shortLabel = "Cross Arc",
+        badge = "VIP",
+        description = "Live electric arcs crackle down the full row and column through the pressed key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00F0FF,
+        secondaryHex = 0xFF84FFFF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_HYPER_VOLTAGE(
+        id = "vip_se_hyper_voltage",
+        displayName = "Hyper Voltage",
+        shortLabel = "Hyper Voltage",
+        badge = "VIP",
+        description = "Twin violet-cyan plasma arcs snap rapidly across horizontal and vertical axes.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFFD500F9,
+        secondaryHex = 0xFF00E5FF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_TESLA_RING(
+        id = "vip_se_tesla_ring",
+        displayName = "Tesla Ring",
+        shortLabel = "Tesla Ring",
+        badge = "VIP",
+        description = "Crackling serrated electricity rings ripple outward around the touched key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF18FFFF,
+        secondaryHex = 0xFF7C4DFF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_VIOLET_COIL(
+        id = "vip_se_violet_coil",
+        displayName = "Violet Coil",
+        shortLabel = "Violet Coil",
+        badge = "VIP",
+        description = "Charged indigo Tesla rings pulse cleanly across multiple key columns.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF7C4DFF,
+        secondaryHex = 0xFFE040FB,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_STORM_FLASH(
+        id = "vip_se_storm_flash",
+        displayName = "Storm Flash",
+        shortLabel = "Storm Flash",
+        badge = "VIP",
+        description = "Dramatic atmospheric thunder sheet flash accompanied by branching sky bolts.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF80D8FF,
+        secondaryHex = 0xFF448AFF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_MONSOON_SURGE(
+        id = "vip_se_monsoon_surge",
+        displayName = "Monsoon Surge",
+        shortLabel = "Monsoon Surge",
+        badge = "VIP",
+        description = "Rolling blue thunder wash sweeps wide while crisp sparks dance on impact.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00B0FF,
+        secondaryHex = 0xFFB3E5FC,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CHAIN_SPARK(
+        id = "vip_se_chain_spark",
+        displayName = "Chain Spark",
+        shortLabel = "Chain Spark",
+        badge = "VIP",
+        description = "Chained zig-zag electric micro-sparks leap horizontally from node to node.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00E5FF,
+        secondaryHex = 0xFFFFEA00,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_GOLD_THUNDER(
+        id = "vip_se_gold_thunder",
+        displayName = "Gold Thunder",
+        shortLabel = "Gold Thunder",
+        badge = "VIP",
+        description = "Royal amber chain lightning streaks sharply across the full keyboard width.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFFFFD600,
+        secondaryHex = 0xFFFFAB00,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 3. Aurora & Cosmic (10)
+    VIP_SE_AURORA_RIBBON(
+        id = "vip_se_aurora_ribbon",
+        displayName = "Aurora Ribbon",
+        shortLabel = "Aurora Ribbon",
+        badge = "VIP",
+        description = "Silky northern lights ribbon waves glide smoothly across the full keyboard.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
         primaryHex = 0xFF38BDF8,
         secondaryHex = 0xFF8B5CF6,
-        isVipEffect = false,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_LIQUID_GLASS_PRESS(
-        id = "special_liquid_glass_press",
-        displayName = "Liquid Glass Press",
-        shortLabel = "Liquid Glass",
-        badge = "Free",
-        description = "Key dips gently like liquid glass while a glossy reflection sweeps across.",
+    VIP_SE_BOREALIS_SILK(
+        id = "vip_se_borealis_silk",
+        displayName = "Borealis Silk",
+        shortLabel = "Borealis Silk",
+        badge = "VIP",
+        description = "Luminous emerald-to-violet aurora curtains sweep gracefully from your tap.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF10B981,
+        secondaryHex = 0xFF8B5CF6,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_NEBULA_SWIRL(
+        id = "vip_se_nebula_swirl",
+        displayName = "Nebula Swirl",
+        shortLabel = "Nebula Swirl",
+        badge = "VIP",
+        description = "Deep space violet and magenta spiral arms curl outward around the key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF8B5CF6,
+        secondaryHex = 0xFFEC4899,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_COSMIC_SPIRAL(
+        id = "vip_se_cosmic_spiral",
+        displayName = "Cosmic Spiral",
+        shortLabel = "Cosmic Spiral",
+        badge = "VIP",
+        description = "Multi-arm galaxy vortex spins smoothly with bright stardust nodes.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF6366F1,
+        secondaryHex = 0xFF22D3EE,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_METEOR_STREAK(
+        id = "vip_se_meteor_streak",
+        displayName = "Meteor Streak",
+        shortLabel = "Meteor Streak",
+        badge = "VIP",
+        description = "Diagonal shooting stars blaze across the keyboard through your touch point.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF7DD3FC,
+        secondaryHex = 0xFFC084FC,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_COMET_SHOWER(
+        id = "vip_se_comet_shower",
+        displayName = "Comet Shower",
+        shortLabel = "Comet Shower",
+        badge = "VIP",
+        description = "Cascading icy comets streak rapidly across keys leaving luminous dust tails.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFFE879F9,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_GRAVITY_WELL(
+        id = "vip_se_gravity_well",
+        displayName = "Gravity Well",
+        shortLabel = "Gravity Well",
+        badge = "VIP",
+        description = "Concentrated orbital rings pull inward toward the pressed key with cosmic pull.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFFA855F7,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_EVENT_HORIZON(
+        id = "vip_se_event_horizon",
+        displayName = "Event Horizon",
+        shortLabel = "Event Horizon",
+        badge = "VIP",
+        description = "Tight glowing singularity rings collapse softly into a crisp photon rim.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF4F46E5,
+        secondaryHex = 0xFFF43F5E,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_STARBURST_NOVA(
+        id = "vip_se_starburst_nova",
+        displayName = "Starburst Nova",
+        shortLabel = "Starburst Nova",
+        badge = "VIP",
+        description = "Four-point diamond star flares burst radially with sparkling halo rings.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFFFDE047,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_SUPERNOVA_HALO(
+        id = "vip_se_supernova_halo",
+        displayName = "Supernova Halo",
+        shortLabel = "Supernova Halo",
+        badge = "VIP",
+        description = "Expanding stellar halo explodes into twinkling starlight across all rows.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFFE879F9,
+        secondaryHex = 0xFF67E8F9,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 4. Liquid Glass (10)
+    VIP_SE_CRYSTAL_REFRACT(
+        id = "vip_se_crystal_refract",
+        displayName = "Crystal Refract",
+        shortLabel = "Crystal Refract",
+        badge = "VIP",
+        description = "Liquid glass key depression with crisp glossy diagonal light refraction.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
         primaryHex = 0xFFE0F2FE,
         secondaryHex = 0xFF7DD3FC,
-        isVipEffect = false,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_JELLY_FLEX(
-        id = "special_jelly_flex",
-        displayName = "Jelly Flex",
-        shortLabel = "Jelly Flex",
-        badge = "Free",
-        description = "Soft jelly squash-and-stretch flexes on press and rebounds with damped spring motion.",
+    VIP_SE_DIAMOND_LENS(
+        id = "vip_se_diamond_lens",
+        displayName = "Diamond Lens",
+        shortLabel = "Diamond Lens",
+        badge = "VIP",
+        description = "Refractive faceted glass specular band glints cleanly across neighboring keys.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFFF8FAFC,
+        secondaryHex = 0xFF818CF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_MERCURY_RIPPLE(
+        id = "vip_se_mercury_ripple",
+        displayName = "Mercury Ripple",
+        shortLabel = "Mercury Ripple",
+        badge = "VIP",
+        description = "Thick glossy liquid-metal waves swell outward with soft mirror highlights.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFFCBD5E1,
+        secondaryHex = 0xFF94A3B8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CHROME_LIQUID(
+        id = "vip_se_chrome_liquid",
+        displayName = "Chrome Liquid",
+        shortLabel = "Chrome Liquid",
+        badge = "VIP",
+        description = "Fluid icy-silver mercury rings gleam brightly as they expand from the key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFFE2E8F0,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CAUSTIC_PRISM(
+        id = "vip_se_caustic_prism",
+        displayName = "Caustic Prism",
+        shortLabel = "Caustic Prism",
+        badge = "VIP",
+        description = "Holographic rainbow glass caustic sweep glides across the pressed area.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.HOLO_PRISM,
+        primaryHex = 0xFF67E8F9,
+        secondaryHex = 0xFFF472B6,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_OPAL_SHEEN(
+        id = "vip_se_opal_sheen",
+        displayName = "Opal Sheen",
+        shortLabel = "Opal Sheen",
+        badge = "VIP",
+        description = "Soft iridescent pearl-glass reflection flows smoothly across adjacent keys.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.HOLO_PRISM,
+        primaryHex = 0xFFFBCFE8,
+        secondaryHex = 0xFFA5F3FC,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_JELLY_WAVE(
+        id = "vip_se_jelly_wave",
+        displayName = "Jelly Wave",
+        shortLabel = "Jelly Wave",
+        badge = "VIP",
+        description = "Soft elastic jelly squash-and-stretch sends wobbly translucent ripples outward.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.JELLY_FLEX,
         primaryHex = 0xFFF472B6,
         secondaryHex = 0xFF38BDF8,
-        isVipEffect = false,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_ELECTRIC_TRACE(
-        id = "special_electric_trace",
-        displayName = "Electric Trace",
-        shortLabel = "Electric Trace",
-        badge = "Free",
-        description = "Clean, controlled cyan electric lines trace rapidly inside the pressed key.",
+    VIP_SE_VELVET_GEL(
+        id = "vip_se_velvet_gel",
+        displayName = "Velvet Gel",
+        shortLabel = "Velvet Gel",
+        badge = "VIP",
+        description = "Plush lavender gel cushion flexes smoothly with glossy spring rebound rings.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
-        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
-        primaryHex = 0xFF00E5FF,
-        secondaryHex = 0xFFE0FBFC,
-        isVipEffect = false,
+        visualStyle = TouchEffectVisualStyle.JELLY_FLEX,
+        primaryHex = 0xFFC084FC,
+        secondaryHex = 0xFFF9A8D4,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_INK_BLOOM(
-        id = "special_ink_bloom",
-        displayName = "Ink Bloom",
-        shortLabel = "Ink Bloom",
-        badge = "Free",
-        description = "Colorful watercolor ink glow blooms smoothly inside the key and dissolves cleanly.",
+    VIP_SE_AQUA_SPLASH(
+        id = "vip_se_aqua_splash",
+        displayName = "Aqua Splash",
+        shortLabel = "Aqua Splash",
+        badge = "VIP",
+        description = "Clear water droplets splash outward in arcs with crisp expanding surface rings.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFF38BDF8,
+        secondaryHex = 0xFFA5F3FC,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_FROST_DROPLET(
+        id = "vip_se_frost_droplet",
+        displayName = "Frost Droplet",
+        shortLabel = "Frost Droplet",
+        badge = "VIP",
+        description = "Glacial glass beads radiate outward leaving subtle frosted water halos.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFF7DD3FC,
+        secondaryHex = 0xFFE0F2FE,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 5. Energy & Plasma (10)
+    VIP_SE_PLASMA_VORTEX(
+        id = "vip_se_plasma_vortex",
+        displayName = "Plasma Vortex",
+        shortLabel = "Plasma Vortex",
+        badge = "VIP",
+        description = "Twisting electric-pink plasma ribbons spiral outward across the keyboard.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.INK_BLOOM,
         primaryHex = 0xFFFF2A85,
         secondaryHex = 0xFF7B2FFF,
-        isVipEffect = false,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_HOLO_PRISM(
-        id = "special_holo_prism",
-        displayName = "Holo Prism",
-        shortLabel = "Holo Prism",
-        badge = "Free",
-        description = "Iridescent rainbow highlight sweeps cleanly across the pressed keycap.",
+    VIP_SE_MAGENTA_CORE(
+        id = "vip_se_magenta_core",
+        displayName = "Magenta Core",
+        shortLabel = "Magenta Core",
+        badge = "VIP",
+        description = "High-energy neon magenta vortex flares sharply with luminous gold arcs.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.INK_BLOOM,
+        primaryHex = 0xFFEC4899,
+        secondaryHex = 0xFF00E5FF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_HEX_SHIELD(
+        id = "vip_se_hex_shield",
+        displayName = "Hex Shield",
+        shortLabel = "Hex Shield",
+        badge = "VIP",
+        description = "Expanding futuristic hexagonal energy grid pulses outward from your finger.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00E5FF,
+        secondaryHex = 0xFF3B82F6,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_AEGIS_PULSE(
+        id = "vip_se_aegis_pulse",
+        displayName = "Aegis Pulse",
+        shortLabel = "Aegis Pulse",
+        badge = "VIP",
+        description = "Multi-layer neon honeycomb barrier rings flare across nearby rows cleanly.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF8B5CF6,
+        secondaryHex = 0xFF00F5D4,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_BEAM_SWEEP(
+        id = "vip_se_beam_sweep",
+        displayName = "Beam Sweep",
+        shortLabel = "Beam Sweep",
+        badge = "VIP",
+        description = "Focused laser energy beam sweeps horizontally across the full keyboard width.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.HOLO_PRISM,
+        primaryHex = 0xFFFF2A85,
+        secondaryHex = 0xFF00E5FF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_PRISM_LASER(
+        id = "vip_se_prism_laser",
+        displayName = "Prism Laser",
+        shortLabel = "Prism Laser",
+        badge = "VIP",
+        description = "Razor-thin spectrum beams slice left and right from the exact press spot.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.HOLO_PRISM,
         primaryHex = 0xFF00F5D4,
-        secondaryHex = 0xFFF472B6,
-        isVipEffect = false,
+        secondaryHex = 0xFFD946EF,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_MAGNETIC_ORBIT(
-        id = "special_magnetic_orbit",
-        displayName = "Magnetic Orbit",
-        shortLabel = "Magnetic Orbit",
-        badge = "Free",
-        description = "Small luminous particles orbit gracefully around the pressed key and fade away.",
+    VIP_SE_ORBIT_ATOM(
+        id = "vip_se_orbit_atom",
+        displayName = "Orbit Atom",
+        shortLabel = "Orbit Atom",
+        badge = "VIP",
+        description = "Elliptical electron orbits spin smoothly around the pressed keycap core.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.MAGNETIC_ORBIT,
         primaryHex = 0xFF38BDF8,
         secondaryHex = 0xFFC084FC,
-        isVipEffect = false,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_EMBER_GLOW(
-        id = "special_ember_glow",
-        displayName = "Ember Glow",
-        shortLabel = "Ember Glow",
-        badge = "Free",
-        description = "Warm amber and golden glow fills the key with subtle drifting motes.",
+    VIP_SE_QUANTUM_RING(
+        id = "vip_se_quantum_ring",
+        displayName = "Quantum Ring",
+        shortLabel = "Quantum Ring",
+        badge = "VIP",
+        description = "Synchronized cyan and lime atomic rings whirl swiftly with bright nodes.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
-        visualStyle = TouchEffectVisualStyle.EMBER_GLOW,
-        primaryHex = 0xFFFF9E00,
-        secondaryHex = 0xFFFFD166,
-        isVipEffect = false,
+        visualStyle = TouchEffectVisualStyle.MAGNETIC_ORBIT,
+        primaryHex = 0xFF00F5D4,
+        secondaryHex = 0xFFA855F7,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_SOFT_SPRING(
-        id = "special_soft_spring",
-        displayName = "Soft Spring",
-        shortLabel = "Soft Spring",
-        badge = "Free",
-        description = "Key smoothly scales down on tap and springs back cleanly with zero extra lights.",
+    VIP_SE_SHOCK_PULSE(
+        id = "vip_se_shock_pulse",
+        displayName = "Shock Pulse",
+        shortLabel = "Shock Pulse",
+        badge = "VIP",
+        description = "Thick concentric sonic energy rings radiate evenly across the keybed.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
-        visualStyle = TouchEffectVisualStyle.SOFT_SPRING,
-        primaryHex = 0xFF94A3B8,
-        secondaryHex = 0xFFCBD5E1,
-        isVipEffect = false,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFFF43F5E,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
         isSpecialEffect = true
     ),
-    SPECIAL_PIXEL_BURST(
-        id = "special_pixel_burst",
-        displayName = "Pixel Burst",
-        shortLabel = "Pixel Burst",
-        badge = "Free",
-        description = "Crisp digital square pixels burst briefly from the pressed key and fade away.",
+    VIP_SE_KINETIC_BLAST(
+        id = "vip_se_kinetic_blast",
+        displayName = "Kinetic Blast",
+        shortLabel = "Kinetic Blast",
+        badge = "VIP",
+        description = "Punchy multi-ring shockwave bursts outward with crisp radial energy dashes.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFFFF5E7E,
+        secondaryHex = 0xFFFACC15,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 6. Nature & Elements (10)
+    VIP_SE_SAKURA_DRIFT(
+        id = "vip_se_sakura_drift",
+        displayName = "Sakura Drift",
+        shortLabel = "Sakura Drift",
+        badge = "VIP",
+        description = "Delicate cherry blossom petals float gently away from the tapped key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.INK_BLOOM,
+        primaryHex = 0xFFF9A8D4,
+        secondaryHex = 0xFFF472B6,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_BLOSSOM_BREEZE(
+        id = "vip_se_blossom_breeze",
+        displayName = "Blossom Breeze",
+        shortLabel = "Blossom Breeze",
+        badge = "VIP",
+        description = "Soft pastel petals sweep sideways on a spring breeze across the rows.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.INK_BLOOM,
+        primaryHex = 0xFFFBCFE8,
+        secondaryHex = 0xFFFB7185,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_FROST_SHATTER(
+        id = "vip_se_frost_shatter",
+        displayName = "Frost Shatter",
+        shortLabel = "Frost Shatter",
+        badge = "VIP",
+        description = "Sharp crystalline ice shards burst outward from the pressed key and melt.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFF67E8F9,
+        secondaryHex = 0xFFE0F2FE,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_GLACIER_BLOOM(
+        id = "vip_se_glacier_bloom",
+        displayName = "Glacier Bloom",
+        shortLabel = "Glacier Bloom",
+        badge = "VIP",
+        description = "Geometric snowflake frost branches expand cleanly across neighboring keys.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFFA5F3FC,
+        secondaryHex = 0xFF0EA5E9,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_OCEAN_CREST(
+        id = "vip_se_ocean_crest",
+        displayName = "Ocean Crest",
+        shortLabel = "Ocean Crest",
+        badge = "VIP",
+        description = "Rolling teal ocean wave crests glide smoothly across the keyboard width.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF06B6D4,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CORAL_TIDE(
+        id = "vip_se_coral_tide",
+        displayName = "Coral Tide",
+        shortLabel = "Coral Tide",
+        badge = "VIP",
+        description = "Layered seafoam wave ribbons wash gently outward with sunlit spray.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF14B8A6,
+        secondaryHex = 0xFF67E8F9,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_RAINDROP_RING(
+        id = "vip_se_raindrop_ring",
+        displayName = "Raindrop Ring",
+        shortLabel = "Raindrop Ring",
+        badge = "VIP",
+        description = "Calm concentric pond ripples shimmer outward like rain on dark glass.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFF7DD3FC,
+        secondaryHex = 0xFF60A5FA,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_MIST_POND(
+        id = "vip_se_mist_pond",
+        displayName = "Mist Pond",
+        shortLabel = "Mist Pond",
+        badge = "VIP",
+        description = "Soft emerald-aqua water rings linger peacefully and dissolve cleanly.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.LIQUID_GLASS_PRESS,
+        primaryHex = 0xFF34D399,
+        secondaryHex = 0xFF67E8F9,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_EMERALD_LEAF(
+        id = "vip_se_emerald_leaf",
+        displayName = "Emerald Leaf",
+        shortLabel = "Emerald Leaf",
+        badge = "VIP",
+        description = "Glowing emerald leaves swirl gracefully outward from the touch location.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.MAGNETIC_ORBIT,
+        primaryHex = 0xFF10B981,
+        secondaryHex = 0xFF84CC16,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_JADE_WIND(
+        id = "vip_se_jade_wind",
+        displayName = "Jade Wind",
+        shortLabel = "Jade Wind",
+        badge = "VIP",
+        description = "Crisp jade foliage currents curl softly across keys on each tap.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.MAGNETIC_ORBIT,
+        primaryHex = 0xFF34D399,
+        secondaryHex = 0xFF2DD4BF,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+
+    // 7. Gaming & Cyber (10)
+    VIP_SE_MATRIX_BURST(
+        id = "vip_se_matrix_burst",
+        displayName = "Matrix Burst",
+        shortLabel = "Matrix Burst",
+        badge = "VIP",
+        description = "Vertical streams of neon green digital bars cascade down from your touch.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.PIXEL_BURST,
+        primaryHex = 0xFF00E676,
+        secondaryHex = 0xFF69F0AE,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CODE_CASCADE(
+        id = "vip_se_code_cascade",
+        displayName = "Code Cascade",
+        shortLabel = "Code Cascade",
+        badge = "VIP",
+        description = "Dual-tone emerald and cyan digital rain drops streak across columns.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.PIXEL_BURST,
+        primaryHex = 0xFF10B981,
+        secondaryHex = 0xFF06B6D4,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_PIXEL_EXPLOSION(
+        id = "vip_se_pixel_explosion",
+        displayName = "Pixel Explosion",
+        shortLabel = "Pixel Explosion",
+        badge = "VIP",
+        description = "Crisp retro arcade pixel cubes blast outward and vanish with clean snap.",
         category = TouchEffectCategory.SPECIAL_EFFECTS,
         visualStyle = TouchEffectVisualStyle.PIXEL_BURST,
         primaryHex = 0xFF00F5D4,
         secondaryHex = 0xFFFACC15,
-        isVipEffect = false,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_ARCADE_VOXEL(
+        id = "vip_se_arcade_voxel",
+        displayName = "Arcade Voxel",
+        shortLabel = "Arcade Voxel",
+        badge = "VIP",
+        description = "Vibrant neon square voxels ricochet energetically across adjacent keys.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.PIXEL_BURST,
+        primaryHex = 0xFFA855F7,
+        secondaryHex = 0xFFFACC15,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_GLITCH_SLICE(
+        id = "vip_se_glitch_slice",
+        displayName = "Glitch Slice",
+        shortLabel = "Glitch Slice",
+        badge = "VIP",
+        description = "Chromatic RGB scanline bars glitch horizontally across the active row.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00F0FF,
+        secondaryHex = 0xFFFF006E,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CHRONO_ERROR(
+        id = "vip_se_chrono_error",
+        displayName = "Chrono Error",
+        shortLabel = "Chrono Error",
+        badge = "VIP",
+        description = "High-contrast cyberpunk slice bars jitter across the full width briefly.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF7B2FFF,
+        secondaryHex = 0xFF00F5D4,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_RADAR_SWEEP(
+        id = "vip_se_radar_sweep",
+        displayName = "Radar Sweep",
+        shortLabel = "Radar Sweep",
+        badge = "VIP",
+        description = "Tactical glowing sonar arc sweeps 360 degrees around the touched key.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF10B981,
+        secondaryHex = 0xFF34D399,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_SONAR_GRID(
+        id = "vip_se_sonar_grid",
+        displayName = "Sonar Grid",
+        shortLabel = "Sonar Grid",
+        badge = "VIP",
+        description = "Precision cyan tactical radar beam pings outward over subtle range rings.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.AURORA_RIPPLE,
+        primaryHex = 0xFF06B6D4,
+        secondaryHex = 0xFF38BDF8,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CROSSHAIR_LOCK(
+        id = "vip_se_crosshair_lock",
+        displayName = "Crosshair Lock",
+        shortLabel = "Crosshair Lock",
+        badge = "VIP",
+        description = "Snappy esports reticle brackets lock onto your tap with quick radial ticks.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFFF43F5E,
+        secondaryHex = 0xFFFACC15,
+        isVipEffect = true,
+        isSpecialEffect = true
+    ),
+    VIP_SE_CYBER_TARGET(
+        id = "vip_se_cyber_target",
+        displayName = "Cyber Target",
+        shortLabel = "Cyber Target",
+        badge = "VIP",
+        description = "Futuristic cyan HUD targeting rings snap tightly around the key touch point.",
+        category = TouchEffectCategory.SPECIAL_EFFECTS,
+        visualStyle = TouchEffectVisualStyle.ELECTRIC_TRACE,
+        primaryHex = 0xFF00F5D4,
+        secondaryHex = 0xFF6366F1,
+        isVipEffect = true,
         isSpecialEffect = true
     );
 
     companion object {
         val activeEffects: List<TouchTypingEffect>
-            get() = entries.filter { it != NONE && !it.isSpecialEffect }
+            get() = entries
+                .filter { it != NONE && !it.isSpecialEffect }
+                .distinctBy { Triple(it.visualStyle, it.primaryHex, it.secondaryHex) }
 
         val specialEffects: List<TouchTypingEffect>
             get() = entries.filter { it.isSpecialEffect }
@@ -2812,15 +3608,16 @@ enum class KeycapStyle(
 }
 
 enum class SoundCategory(val displayName: String) {
-    ALL("All (53+)"),
-    MECHANICAL("Mechanical"),
-    GAMING("Gaming"),
-    SCIFI("Sci-Fi"),
-    RETRO("Retro"),
-    ASMR("Soft & ASMR")
+    ALL("All (50)"),
+    MECHANICAL("Mechanical & Computer"),
+    GAMING("Gaming & Cyber"),
+    PREMIUM("Premium & Stylish"),
+    SOFT("Soft & Natural"),
+    SPECIAL("Special & Creative")
 }
 
 enum class SwitchSoundProfile(
+    val id: String,
     val displayName: String,
     val actuationLabel: String,
     val description: String,
@@ -2828,404 +3625,440 @@ enum class SwitchSoundProfile(
     val category: SoundCategory
 ) {
     SILENT(
+        id = "silent",
         displayName = "Mute / Off",
         actuationLabel = "0 dB · Sound Off",
-        description = "Keypress sound disabled for silent typing",
+        description = "All keyboard typing sounds disabled",
         accentHex = 0xFF8B95B5,
         category = SoundCategory.ALL
     ),
 
-    // Mechanical & Enthusiast Switches (13)
-    COMPUTER_MECHANICAL(
-        displayName = "Computer Mechanical",
-        actuationLabel = "58g · PC Desktop Switch",
-        description = "Crisp desktop computer mechanical keycap click & return thock",
+    // Mechanical & Computer (1-10)
+    MECHANICAL_BLUE(
+        id = "mechanical_blue",
+        displayName = "Mechanical Blue",
+        actuationLabel = "60g · Clicky Switch",
+        description = "Crisp tactile clickbar snap with classic blue-switch feedback",
         accentHex = 0xFF38BDF8,
         category = SoundCategory.MECHANICAL
     ),
-    SAMSUNG_SOFT(
-        displayName = "Soft Modern",
-        actuationLabel = "35g · Subtle Tap",
-        description = "Gentle modern keypress tap tuned for clean daily typing",
-        accentHex = 0xFF00F59B,
+    MECHANICAL_RED(
+        id = "mechanical_red",
+        displayName = "Mechanical Red",
+        actuationLabel = "45g · Smooth Linear",
+        description = "Clean linear keystroke with warm rounded bottom-out thump",
+        accentHex = 0xFFFB7185,
         category = SoundCategory.MECHANICAL
     ),
-    CLICKY_BLUE(
-        displayName = "Clicky Blue",
-        actuationLabel = "60g · Crisp Snap",
-        description = "Audible tactile jacket click with bright high-frequency snap",
-        accentHex = 0xFF00E5FF,
-        category = SoundCategory.MECHANICAL
-    ),
-    TACTILE_BROWN(
-        displayName = "Tactile Brown",
-        actuationLabel = "55g · Warm Bump",
-        description = "Balanced tactile feedback with a refined mid-tone thock",
-        accentHex = 0xFFFFB703,
-        category = SoundCategory.MECHANICAL
-    ),
-    LINEAR_RED(
-        displayName = "Linear Red",
-        actuationLabel = "45g · Deep Thock",
-        description = "Smooth fast travel with a deep PBT bottom-out thock",
-        accentHex = 0xFFFF2E93,
-        category = SoundCategory.MECHANICAL
-    ),
-    HOLY_PANDA_THOCK(
-        displayName = "Holy Panda Thock",
-        actuationLabel = "62g · Creamy Bump",
-        description = "Cult-favorite deep resonant polycarb tactile thock",
-        accentHex = 0xFFFF8800,
-        category = SoundCategory.MECHANICAL
-    ),
-    BLACK_INK_V2(
-        displayName = "Black Ink V2",
-        actuationLabel = "60g · Heavy Linear",
-        description = "Thick lubed smoky nylon bottom-out punch",
-        accentHex = 0xFF60A5FA,
-        category = SoundCategory.MECHANICAL
-    ),
-    GATERON_MILKY_YELLOW(
-        displayName = "Milky Yellow",
-        actuationLabel = "50g · Creamy Smooth",
-        description = "Silky milky-housing linear pop for rapid bursts",
-        accentHex = 0xFFFDE047,
-        category = SoundCategory.MECHANICAL
-    ),
-    BOX_JADE_CRYSTAL(
-        displayName = "Box Jade Clickbar",
-        actuationLabel = "55g · Thick Click",
-        description = "Razor-sharp dual-stage clickbar snap",
-        accentHex = 0xFF10B981,
-        category = SoundCategory.MECHANICAL
-    ),
-    TOPRE_EC_THOCK(
-        displayName = "Topre EC Cup",
-        actuationLabel = "45g · Electro-Capacitive",
-        description = "Signature Japanese electrostatic rain-on-drum thock",
-        accentHex = 0xFFA78BFA,
-        category = SoundCategory.MECHANICAL
-    ),
-    CHERRY_SILVER_SPEED(
-        displayName = "Silver Speed",
-        actuationLabel = "40g · Rapid Trigger",
-        description = "Ultra-short actuation snap built for fast combos",
-        accentHex = 0xFFE2E8F0,
-        category = SoundCategory.MECHANICAL
-    ),
-    IBM_BUCKLING_SPRING(
-        displayName = "Buckling Spring",
-        actuationLabel = "70g · Metallic Ping",
-        description = "Classic Model-M heavy spring ring and mechanical clack",
+    MECHANICAL_BROWN(
+        id = "mechanical_brown",
+        displayName = "Mechanical Brown",
+        actuationLabel = "55g · Balanced Tactile",
+        description = "Comfortable daily tactile bump with refined mid-tone body",
         accentHex = 0xFFF59E0B,
         category = SoundCategory.MECHANICAL
     ),
-    OIL_KING_DEEP(
-        displayName = "Oil King Deep",
-        actuationLabel = "55g · Sub-Bass",
-        description = "Factory-lubed deep low-end thock with zero rattle",
-        accentHex = 0xFF38BDF8,
+    CLASSIC_DESKTOP(
+        id = "classic_desktop",
+        displayName = "Classic Desktop",
+        actuationLabel = "Full-Size · PC Deck",
+        description = "Authentic desktop keyboard resonance with balanced key travel",
+        accentHex = 0xFF60A5FA,
+        category = SoundCategory.MECHANICAL
+    ),
+    GAMING_MECHANICAL(
+        id = "gaming_mechanical",
+        displayName = "Gaming Mechanical",
+        actuationLabel = "50g · Fast Actuation",
+        description = "Punchy competitive mechanical switch built for rapid combos",
+        accentHex = 0xFF00E5FF,
+        category = SoundCategory.MECHANICAL
+    ),
+    LAPTOP_PREMIUM(
+        id = "laptop_premium",
+        displayName = "Laptop Premium",
+        actuationLabel = "Low-Travel · Scissor",
+        description = "Tight aluminum ultrabook scissor-key snap with minimal decay",
+        accentHex = 0xFFCBD5E1,
+        category = SoundCategory.MECHANICAL
+    ),
+    SOFT_MECHANICAL(
+        id = "soft_mechanical",
+        displayName = "Soft Mechanical",
+        actuationLabel = "42g · Dampened",
+        description = "Cushioned silicone-dampened mechanical key for quiet focus",
+        accentHex = 0xFF6EE7B7,
+        category = SoundCategory.MECHANICAL
+    ),
+    RETRO_KEYBOARD(
+        id = "retro_keyboard",
+        displayName = "Retro Keyboard",
+        actuationLabel = "Vintage · Heavy Clack",
+        description = "Warm nostalgic beige-chassis keycap resonance and spring body",
+        accentHex = 0xFFD97706,
+        category = SoundCategory.MECHANICAL
+    ),
+    TYPEWRITER_CLASSIC(
+        id = "typewriter_classic",
+        displayName = "Typewriter Classic",
+        actuationLabel = "Steel · Key Lever",
+        description = "Distinct mechanical lever strike with crisp metallic return",
+        accentHex = 0xFFEAB308,
+        category = SoundCategory.MECHANICAL
+    ),
+    LOW_PROFILE_SWITCH(
+        id = "low_profile_switch",
+        displayName = "Low Profile Switch",
+        actuationLabel = "Slim · Short Stroke",
+        description = "Crisp low-profile mechanical tap tuned for sleek speed",
+        accentHex = 0xFF93C5FD,
         category = SoundCategory.MECHANICAL
     ),
 
-    // Gaming & Esports FX (12)
-    ESPORTS_PRO_TRIGGER(
-        displayName = "Esports Trigger",
-        actuationLabel = "0.1ms · Optical Snap",
-        description = "Crisp tournament optical switch actuation punch",
-        accentHex = 0xFF00E5FF,
+    // Gaming & Cyber (11-20)
+    CYBER_PULSE(
+        id = "cyber_pulse",
+        displayName = "Cyber Pulse",
+        actuationLabel = "Cyber · Optical",
+        description = "Clean optical switch click with tight futuristic body decay",
+        accentHex = 0xFF00F0FF,
         category = SoundCategory.GAMING
     ),
-    RAZOR_OPTO_PURPLE(
-        displayName = "Opto Clicky Pro",
-        actuationLabel = "48g · Purple Beam",
-        description = "Sharp high-velocity optical click engineered for FPS",
+    NEON_GAMING(
+        id = "neon_gaming",
+        displayName = "Neon Gaming",
+        actuationLabel = "Esports · Crisp",
+        description = "Sharp bright tournament keycap hit with snappy top-out",
+        accentHex = 0xFFFF2E93,
+        category = SoundCategory.GAMING
+    ),
+    RGB_CLICK(
+        id = "rgb_click",
+        displayName = "RGB Click",
+        actuationLabel = "Bright · Tactile",
+        description = "Lively illuminated-deck mechanical click for energetic typing",
+        accentHex = 0xFFA855F7,
+        category = SoundCategory.GAMING
+    ),
+    QUANTUM_TAP(
+        id = "quantum_tap",
+        displayName = "Quantum Tap",
+        actuationLabel = "Focused · Resonant",
+        description = "Tight harmonic micro-tap engineered for crisp precision",
+        accentHex = 0xFF22D3EE,
+        category = SoundCategory.GAMING
+    ),
+    DIGITAL_STRIKE(
+        id = "digital_strike",
+        displayName = "Digital Strike",
+        actuationLabel = "Zero-Lag · Sharp",
+        description = "Ultra-short crisp key strike ideal for high-WPM typing",
+        accentHex = 0xFF38BDF8,
+        category = SoundCategory.GAMING
+    ),
+    PLASMA_SWITCH(
+        id = "plasma_switch",
+        displayName = "Plasma Switch",
+        actuationLabel = "Hybrid · Deep Snap",
+        description = "Layered low-mid chassis punch paired with crisp stem attack",
         accentHex = 0xFFC084FC,
         category = SoundCategory.GAMING
     ),
-    RAPID_FIRE_FPS(
-        displayName = "Rapid Fire Burst",
-        actuationLabel = "SMG · Micro Snap",
-        description = "Tight, punchy tactical rifle trigger impulse",
-        accentHex = 0xFFFB7185,
-        category = SoundCategory.GAMING
-    ),
-    SNIPER_BOLT_LOCK(
-        displayName = "Sniper Bolt Lock",
-        actuationLabel = "Precision · Metallic",
-        description = "Clean crisp chamber lock snap on every key hit",
+    ARCADE_CLICK(
+        id = "arcade_click",
+        displayName = "Arcade Click",
+        actuationLabel = "Microswitch · Snap",
+        description = "Tactile cabinet microswitch feel balanced for mobile typing",
         accentHex = 0xFFFACC15,
         category = SoundCategory.GAMING
     ),
-    SHOTGUN_RELOAD_SNAP(
-        displayName = "Tactical Pump",
-        actuationLabel = "Heavy · Impact",
-        description = "Heavy dual-transient mechanical pump impact",
-        accentHex = 0xFFEF4444,
+    CYBERPUNK_TYPE(
+        id = "cyberpunk_type",
+        displayName = "Cyberpunk Type",
+        actuationLabel = "Synth · Heavy",
+        description = "Dark industrial keybed thump capped with sharp optical click",
+        accentHex = 0xFFF43F5E,
         category = SoundCategory.GAMING
     ),
-    HEADSHOT_PING(
-        displayName = "Headshot Ping",
-        actuationLabel = "Crit · Crisp Ring",
-        description = "Bright competitive armor-break dink chime",
-        accentHex = 0xFFFFD600,
+    PIXEL_GAMING(
+        id = "pixel_gaming",
+        displayName = "Pixel Gaming",
+        actuationLabel = "Compact · Snappy",
+        description = "Light fast micro-switch tap suited for rapid handheld play",
+        accentHex = 0xFF4ADE80,
         category = SoundCategory.GAMING
     ),
-    KILLSTREAK_COMBO(
-        displayName = "Combo Surge",
-        actuationLabel = "Dual Pitch · Hype",
-        description = "Dual-tone rising streak confirmation click",
-        accentHex = 0xFFFF2A85,
-        category = SoundCategory.GAMING
-    ),
-    APEX_SHIELD_POP(
-        displayName = "Shield Battery Pop",
-        actuationLabel = "BR · Crisp Pulse",
-        description = "Bright shield-cell charge click with clean tail",
-        accentHex = 0xFF38BDF8,
-        category = SoundCategory.GAMING
-    ),
-    VALO_TAP_CRISP(
-        displayName = "Valo One-Tap",
-        actuationLabel = "Clutch · Glassy",
-        description = "Glassy high-clarity confirmation tap for crisp aim typing",
-        accentHex = 0xFF2DD4BF,
-        category = SoundCategory.GAMING
-    ),
-    NITRO_BOOST_TURBO(
-        displayName = "Nitro Turbo Pop",
-        actuationLabel = "Racing · Whoosh",
-        description = "Compressed turbo wastegate chirp on fast inputs",
+    HYPER_SPEED(
+        id = "hyper_speed",
+        displayName = "Hyper Speed",
+        actuationLabel = "Ultra-Fast · Short",
+        description = "Instant featherweight switch click with rapid decay",
         accentHex = 0xFFFB923C,
         category = SoundCategory.GAMING
     ),
-    MECHANICAL_PARRY(
-        displayName = "Blade Parry Clang",
-        actuationLabel = "Action · Steel",
-        description = "Compact metallic katana parry shimmer",
-        accentHex = 0xFF93C5FD,
-        category = SoundCategory.GAMING
-    ),
-    CRITICAL_HIT_DING(
-        displayName = "Critical Hit Ding",
-        actuationLabel = "RPG · Precision",
-        description = "Bright crystal chime for critical combo strikes",
-        accentHex = 0xFFF472B6,
-        category = SoundCategory.GAMING
-    ),
 
-    // Sci-Fi & Cyber FX (11)
-    CYBER_LASER_PULSE(
-        displayName = "Cyber Laser Pulse",
-        actuationLabel = "Synth · Downsweep",
-        description = "Futuristic neon laser beam downward frequency sweep",
-        accentHex = 0xFF00F0FF,
-        category = SoundCategory.SCIFI
+    // Premium & Stylish (21-30)
+    CRYSTAL_TAP(
+        id = "crystal_tap",
+        displayName = "Crystal Tap",
+        actuationLabel = "Refined · Clear",
+        description = "Clean high-clarity crystalline keycap tap with gentle tail",
+        accentHex = 0xFF7DD3FC,
+        category = SoundCategory.PREMIUM
     ),
-    QUANTUM_BLASTER(
-        displayName = "Quantum Blaster",
-        actuationLabel = "Sci-Fi · Bolt",
-        description = "Punchy starfighter plasma blaster pulse",
-        accentHex = 0xFFFF007F,
-        category = SoundCategory.SCIFI
+    GLASS_TOUCH(
+        id = "glass_touch",
+        displayName = "Glass Touch",
+        actuationLabel = "Sleek · Minimal",
+        description = "Crisp tempered-glass tap tuned light for airy typing",
+        accentHex = 0xFFE0F2FE,
+        category = SoundCategory.PREMIUM
     ),
-    PLASMA_SPARK(
-        displayName = "Plasma Arc Spark",
-        actuationLabel = "Arc · Electric",
-        description = "High-voltage micro plasma discharge crackle",
-        accentHex = 0xFF3B82F6,
-        category = SoundCategory.SCIFI
+    LUXURY_CLICK(
+        id = "luxury_click",
+        displayName = "Luxury Click",
+        actuationLabel = "Weighted · Refined",
+        description = "Poised precision switch with balanced woody-metallic warmth",
+        accentHex = 0xFFFFD166,
+        category = SoundCategory.PREMIUM
     ),
-    HOLOGRAM_TAP(
-        displayName = "Hologram Glass Tap",
-        actuationLabel = "HUD · Pure Tone",
-        description = "Clean sci-fi holographic interface confirmation tone",
-        accentHex = 0xFF22D3EE,
-        category = SoundCategory.SCIFI
-    ),
-    NEURAL_SYNAPSE(
-        displayName = "AI Neural Synapse",
-        actuationLabel = "Neural · Shimmer",
-        description = "Subtle cybernetic impulse tuned for AI keyboards",
-        accentHex = 0xFFA855F7,
-        category = SoundCategory.SCIFI
-    ),
-    MECH_SERVO_MICRO(
-        displayName = "Mech Exo Servo",
-        actuationLabel = "Robotics · Actuator",
-        description = "Compact titanium exo-suit micro-servo click",
+    TITANIUM_TAP(
+        id = "titanium_tap",
+        displayName = "Titanium Tap",
+        actuationLabel = "Machined · Crisp",
+        description = "Tight machined-metal chassis knock with clean precision snap",
         accentHex = 0xFF94A3B8,
-        category = SoundCategory.SCIFI
+        category = SoundCategory.PREMIUM
     ),
-    STARSHIP_CONSOLE(
-        displayName = "Starship Bridge",
-        actuationLabel = "LCARS · Chirp",
-        description = "Iconic command-deck tactile touch-panel beep",
-        accentHex = 0xFFF59E0B,
-        category = SoundCategory.SCIFI
-    ),
-    ION_CANNON_CLICK(
-        displayName = "Ion Capacitor",
-        actuationLabel = "Energy · Discharge",
-        description = "Deep sub-harmonic ion charge release thump",
-        accentHex = 0xFF06B6D4,
-        category = SoundCategory.SCIFI
-    ),
-    MATRIX_DECRYPT(
-        displayName = "Matrix Decrypt Bit",
-        actuationLabel = "Cyber · Bitstream",
-        description = "Tight digital cipher tick for hacker-style typing",
-        accentHex = 0xFF00FF66,
-        category = SoundCategory.SCIFI
-    ),
-    CYBER_SONAR_PING(
-        displayName = "Deep Sonar Ping",
-        actuationLabel = "Radar · Echo",
-        description = "Pure resonant submarine tactical radar ping",
-        accentHex = 0xFF34D399,
-        category = SoundCategory.SCIFI
-    ),
-    TRON_LIGHT_DISC(
-        displayName = "Light Disc Snap",
-        actuationLabel = "Neon · Ring",
-        description = "Glassy neon grid disc ricochet impulse",
-        accentHex = 0xFF60A5FA,
-        category = SoundCategory.SCIFI
-    ),
-
-    // Retro Arcade & Vintage (9)
-    RETRO_8BIT_BLIP(
-        displayName = "8-Bit Pixel Blip",
-        actuationLabel = "Square · Chiptune",
-        description = "Authentic 8-bit handheld console square wave blip",
-        accentHex = 0xFF4ADE80,
-        category = SoundCategory.RETRO
-    ),
-    ARCADE_COIN_PING(
-        displayName = "Arcade Coin Ping",
-        actuationLabel = "Cabinet · Classic",
-        description = "Crisp retro arcade token chime micro-hit",
-        accentHex = 0xFFFACC15,
-        category = SoundCategory.RETRO
-    ),
-    PIXEL_JUMP_TAP(
-        displayName = "Pixel Power Jump",
-        actuationLabel = "Platformer · Up",
-        description = "Bouncy upward pitch chirp inspired by 90s classics",
-        accentHex = 0xFFFF6B6B,
-        category = SoundCategory.RETRO
-    ),
-    NES_MENU_TICK(
-        displayName = "Console Menu Tick",
-        actuationLabel = "8-Bit · Cursor",
-        description = "Ultra-short crisp inventory selection blip",
-        accentHex = 0xFF38BDF8,
-        category = SoundCategory.RETRO
-    ),
-    CHIPTUNE_PLUCK(
-        displayName = "Chiptune Synth Pluck",
-        actuationLabel = "FM · Retro",
-        description = "Warm FM-synthesis arcade bass pluck",
-        accentHex = 0xFFE879F9,
-        category = SoundCategory.RETRO
-    ),
-    GAMEBOY_DPAD(
-        displayName = "Pocket D-Pad Snap",
-        actuationLabel = "Handheld · Membrane",
-        description = "Nostalgic pocket handheld rubber-dome thump",
-        accentHex = 0xFFA3E635,
-        category = SoundCategory.RETRO
-    ),
-    SYNTHWAVE_TOM(
-        displayName = "80s Synthwave Tom",
-        actuationLabel = "Retrowave · Drum",
-        description = "Gated 80s electronic drum tom drop",
-        accentHex = 0xFFFF2E93,
-        category = SoundCategory.RETRO
-    ),
-    TYPEWRITER_VINTAGE(
-        displayName = "Vintage Typewriter",
-        actuationLabel = "Steel · Hammer",
-        description = "Mechanical ribbon strike & carriage clack",
-        accentHex = 0xFFD97706,
-        category = SoundCategory.RETRO
-    ),
-    TELETYPE_TERMINAL(
-        displayName = "CRT Terminal Key",
-        actuationLabel = "1980s · Phosphor",
-        description = "Crisp green-screen mainframe terminal click",
-        accentHex = 0xFF22C55E,
-        category = SoundCategory.RETRO
-    ),
-
-    // Soft, Organic & ASMR (9)
-    GLASS_WATER_DROP(
-        displayName = "Water Droplet Pop",
-        actuationLabel = "Liquid · Up-Chirp",
-        description = "Smooth rising bubble waterdrop pop for relaxing typing",
-        accentHex = 0xFF38BDF8,
-        category = SoundCategory.ASMR
-    ),
-    CRYSTAL_ICE_CHIME(
-        displayName = "Crystal Ice Chime",
-        actuationLabel = "Glass · Pure",
-        description = "Delicate frozen crystal micro-bell resonance",
-        accentHex = 0xFFBAE6FD,
-        category = SoundCategory.ASMR
-    ),
-    WOOD_MARIMBA_TAP(
-        displayName = "Rosewood Marimba",
-        actuationLabel = "Organic · Warm",
-        description = "Warm acoustic rosewood mallet tap",
-        accentHex = 0xFFF59E0B,
-        category = SoundCategory.ASMR
-    ),
-    CREAMY_PEBBLE_POP(
-        displayName = "Creamy Pebble Pop",
-        actuationLabel = "ASMR · Mahjong",
-        description = "Satisfying rounded creamy ceramic tile click",
-        accentHex = 0xFFF9A8D4,
-        category = SoundCategory.ASMR
-    ),
-    BAMBOO_SHISHI_TAP(
-        displayName = "Zen Bamboo Knock",
-        actuationLabel = "Hollow · Calm",
-        description = "Peaceful hollow bamboo garden water knock",
-        accentHex = 0xFF86EFAC,
-        category = SoundCategory.ASMR
-    ),
-    SILK_CLOUD_THOCK(
-        displayName = "Silk Cloud Thock",
-        actuationLabel = "Feather · Muted",
-        description = "Airy ultra-soft cushioned low-frequency thock",
-        accentHex = 0xFFE2E8F0,
-        category = SoundCategory.ASMR
-    ),
-    VELVET_RUBBER_DOME(
-        displayName = "Velvet Dome",
-        actuationLabel = "Quiet · Plush",
-        description = "Muted studio silicone dome press",
+    VELVET_TOUCH(
+        id = "velvet_touch",
+        displayName = "Velvet Touch",
+        actuationLabel = "Plush · Warm",
+        description = "Silky soft-matte keystroke with warm cushioned low-end",
         accentHex = 0xFFC4B5FD,
-        category = SoundCategory.ASMR
+        category = SoundCategory.PREMIUM
     ),
-    RAINDROP_RIPPLE(
-        displayName = "Raindrop Leaf Tap",
-        actuationLabel = "Lo-Fi · Soft",
-        description = "Gentle lo-fi raindrop splash micro-transient",
+    DIAMOND_CLICK(
+        id = "diamond_click",
+        displayName = "Diamond Click",
+        actuationLabel = "Faceted · Bright",
+        description = "Ultra-crisp sparkling upper transient with refined light body",
+        accentHex = 0xFFE879F9,
+        category = SoundCategory.PREMIUM
+    ),
+    LIQUID_TAP(
+        id = "liquid_tap",
+        displayName = "Liquid Tap",
+        actuationLabel = "Fluid · Rounded",
+        description = "Smooth rounded acoustic drop tap tuned for calm typing",
+        accentHex = 0xFF2DD4BF,
+        category = SoundCategory.PREMIUM
+    ),
+    MAGNETIC_CLICK(
+        id = "magnetic_click",
+        displayName = "Magnetic Click",
+        actuationLabel = "Hall-Effect · Snap",
+        description = "Tight magnetic-detent click with controlled snappy bottom-out",
+        accentHex = 0xFF60A5FA,
+        category = SoundCategory.PREMIUM
+    ),
+    HOLO_TOUCH(
+        id = "holo_touch",
+        displayName = "Holo Touch",
+        actuationLabel = "Airy · Polished",
+        description = "Delicate resonant glass-ceramic tap with sleek finish",
         accentHex = 0xFF67E8F9,
-        category = SoundCategory.ASMR
+        category = SoundCategory.PREMIUM
     ),
-    KALIMBA_THUMB_PLUCK(
-        displayName = "Kalimba Thumb Tine",
-        actuationLabel = "Acoustic · Tine",
-        description = "Soft African thumb-piano steel tine pluck",
-        accentHex = 0xFFFDBA74,
-        category = SoundCategory.ASMR
+    SAPPHIRE_TAP(
+        id = "sapphire_tap",
+        displayName = "Sapphire Tap",
+        actuationLabel = "Crisp · Executive",
+        description = "Clean jewel-hard switch tap balancing brightness and warmth",
+        accentHex = 0xFF818CF8,
+        category = SoundCategory.PREMIUM
+    ),
+
+    // Soft & Natural (31-40)
+    SOFT_MEMBRANE(
+        id = "soft_membrane",
+        displayName = "Soft Membrane",
+        actuationLabel = "Gentle · Cushioned",
+        description = "Relaxed low-volume membrane keypress built for long chats",
+        accentHex = 0xFF86EFAC,
+        category = SoundCategory.SOFT
+    ),
+    SILENT_LAPTOP(
+        id = "silent_laptop",
+        displayName = "Silent Laptop",
+        actuationLabel = "Whisper · Slim",
+        description = "Discreet featherlight laptop key tick for quiet environments",
+        accentHex = 0xFFCBD5E1,
+        category = SoundCategory.SOFT
+    ),
+    GENTLE_TAP(
+        id = "gentle_tap",
+        displayName = "Gentle Tap",
+        actuationLabel = "Soft · Balanced",
+        description = "Subtle warm fingertip tap with zero harshness",
+        accentHex = 0xFFA7F3D0,
+        category = SoundCategory.SOFT
+    ),
+    CLASSIC_OFFICE(
+        id = "classic_office",
+        displayName = "Classic Office",
+        actuationLabel = "Everyday · Neutral",
+        description = "Familiar office keyboard sound calibrated for daily comfort",
+        accentHex = 0xFF93C5FD,
+        category = SoundCategory.SOFT
+    ),
+    RUBBER_DOME(
+        id = "rubber_dome",
+        displayName = "Rubber Dome",
+        actuationLabel = "Muted · Tactile",
+        description = "Soft silicone dome press with cozy rounded low-mid body",
+        accentHex = 0xFFFDE68A,
+        category = SoundCategory.SOFT
+    ),
+    COMPACT_KEYBOARD(
+        id = "compact_keyboard",
+        displayName = "Compact Keyboard",
+        actuationLabel = "Tight · Portable",
+        description = "Clean compact wireless keyboard tap with neat decay",
+        accentHex = 0xFF7DD3FC,
+        category = SoundCategory.SOFT
+    ),
+    MINIMAL_TOUCH(
+        id = "minimal_touch",
+        displayName = "Minimal Touch",
+        actuationLabel = "Ultra-Subtle · Clean",
+        description = "Barely-there tactile micro-tap for effortless flow",
+        accentHex = 0xFFE2E8F0,
+        category = SoundCategory.SOFT
+    ),
+    SMOOTH_TYPING(
+        id = "smooth_typing",
+        displayName = "Smooth Typing",
+        actuationLabel = "Silky · Fluid",
+        description = "Even, mellow keypress texture designed to prevent fatigue",
+        accentHex = 0xFF5EEAD4,
+        category = SoundCategory.SOFT
+    ),
+    QUIET_STUDIO(
+        id = "quiet_studio",
+        displayName = "Quiet Studio",
+        actuationLabel = "Low-dB · Matte",
+        description = "Soft studio-muted desk mat keystroke ideal at night",
+        accentHex = 0xFFA5B4FC,
+        category = SoundCategory.SOFT
+    ),
+    NATURAL_KEY(
+        id = "natural_key",
+        displayName = "Natural Key",
+        actuationLabel = "Organic · Easy",
+        description = "Balanced natural keyboard acoustics without artificial bite",
+        accentHex = 0xFF6EE7B7,
+        category = SoundCategory.SOFT
+    ),
+
+    // Special & Creative (41-50)
+    THUNDER_CLICK(
+        id = "thunder_click",
+        displayName = "Thunder Click",
+        actuationLabel = "Bold · Deep Body",
+        description = "Deep resonant housing thump topped with crisp switch crack",
+        accentHex = 0xFFF59E0B,
+        category = SoundCategory.SPECIAL
+    ),
+    DEEP_BASS_SWITCH(
+        id = "deep_bass_switch",
+        displayName = "Deep Bass Switch",
+        actuationLabel = "Thock · Warm Low",
+        description = "Rich low-tuned gasket-mount thock with smooth muted attack",
+        accentHex = 0xFF8B5CF6,
+        category = SoundCategory.SPECIAL
+    ),
+    RETRO_ARCADE_PRO(
+        id = "retro_arcade_pro",
+        displayName = "Retro Arcade Pro",
+        actuationLabel = "Tactile · Vintage",
+        description = "Crisp classic cabinet button snap refined for fast typing",
+        accentHex = 0xFFFB7185,
+        category = SoundCategory.SPECIAL
+    ),
+    SCIFI_CONSOLE(
+        id = "scifi_console",
+        displayName = "Sci-Fi Console",
+        actuationLabel = "Command · Crisp",
+        description = "Tactile futuristic deck switch with clean harmonic cavity",
+        accentHex = 0xFF22D3EE,
+        category = SoundCategory.SPECIAL
+    ),
+    TURBO_MECHANICAL(
+        id = "turbo_mechanical",
+        displayName = "Turbo Mechanical",
+        actuationLabel = "Rapid · Punchy",
+        description = "High-energy tight mechanical click tuned for blazing speed",
+        accentHex = 0xFFEF4444,
+        category = SoundCategory.SPECIAL
+    ),
+    RAINBOW_PULSE(
+        id = "rainbow_pulse",
+        displayName = "Rainbow Pulse",
+        actuationLabel = "Vibrant · Crisp",
+        description = "Balanced bright-warm acoustic snap crafted for colorful rigs",
+        accentHex = 0xFFF472B6,
+        category = SoundCategory.SPECIAL
+    ),
+    ELECTRO_SWITCH(
+        id = "electro_switch",
+        displayName = "Electro Switch",
+        actuationLabel = "Capacitive · Tight",
+        description = "Distinct electro-tactile impulse with crisp mid-range focus",
+        accentHex = 0xFF00E5FF,
+        category = SoundCategory.SPECIAL
+    ),
+    FUTURE_TECH(
+        id = "future_tech",
+        displayName = "Future Tech",
+        actuationLabel = "Sleek · Precision",
+        description = "Polished next-gen tactile tap with crystalline mechanical snap",
+        accentHex = 0xFF34D399,
+        category = SoundCategory.SPECIAL
+    ),
+    PRO_GAMER_CLICK(
+        id = "pro_gamer_click",
+        displayName = "Pro Gamer Click",
+        actuationLabel = "Tournament · Sharp",
+        description = "Crisp zero-mush esports switch tailored for rapid precision",
+        accentHex = 0xFFFF2A85,
+        category = SoundCategory.SPECIAL
+    ),
+    ZARA_SIGNATURE(
+        id = "zara_signature",
+        displayName = "Zara Signature",
+        actuationLabel = "Custom · Flagship",
+        description = "Signature balanced thock-and-snap engineered for Zara Keyboard",
+        accentHex = 0xFF00F5D4,
+        category = SoundCategory.SPECIAL
     );
 
+    val normalAssetPath: String get() = "sounds/${id}_normal.wav"
+    val spaceAssetPath: String get() = "sounds/${id}_space.wav"
+    val enterAssetPath: String get() = "sounds/${id}_enter.wav"
+    val modifierAssetPath: String get() = "sounds/${id}_mod.wav"
+
     companion object {
+        val DEFAULT_PROFILE: SwitchSoundProfile = MECHANICAL_BROWN
+
         val playableEntries: List<SwitchSoundProfile>
             get() = entries.filter { it != SILENT }
+
+        fun fromSavedName(raw: String?): SwitchSoundProfile {
+            if (raw.isNullOrBlank()) return DEFAULT_PROFILE
+            return entries.firstOrNull { it.name == raw || it.id.equals(raw, ignoreCase = true) }
+                ?: DEFAULT_PROFILE
+        }
     }
 }
 
@@ -3303,7 +4136,7 @@ data class KeyboardSettings(
     val touchEffect: TouchTypingEffect = TouchTypingEffect.TOUCH_SHOCKWAVE_RING,
     val palette: RgbPalette = RgbPalette.VICE_CITY_NEON,
     val keycapStyle: KeycapStyle = KeycapStyle.PUDDING,
-    val switchSound: SwitchSoundProfile = SwitchSoundProfile.COMPUTER_MECHANICAL,
+    val switchSound: SwitchSoundProfile = SwitchSoundProfile.DEFAULT_PROFILE,
     val soundVolumePercent: Float = 75f,
     val muteSoundOnDelete: Boolean = true,
     val animationSpeed: Float = 1.0f,

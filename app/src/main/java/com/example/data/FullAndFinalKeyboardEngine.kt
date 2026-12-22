@@ -448,11 +448,12 @@ object FullAndFinalKeyboardEngine {
 
     // 9. Rewarded Ads preload + fallback + smooth background runner
     fun initAds(context: Context) {
-        if (isRunningInRobolectric()) return
         val appCtx = context.applicationContext ?: context
+        val isVip = runCatching { KeyboardMonetizationEngine.getInstance(appCtx).isUserVip() }.getOrDefault(false)
+        if (isVip || isRunningInRobolectric()) return
         postOnMain {
             try {
-                MobileAds.initialize(appCtx) {}
+                KeyboardMonetizationEngine.initializeMobileAdsOnce(appCtx, isVip = false)
                 preloadRewarded(appCtx, fallback = false)
             } catch (_: Exception) {
             }
@@ -468,10 +469,11 @@ object FullAndFinalKeyboardEngine {
     }
 
     fun preloadRewarded(context: Context, fallback: Boolean = false) {
-        if (isRunningInRobolectric()) return
-        if (isLoadingAd || cachedRewardedAd != null) return
         val appCtx = context.applicationContext ?: context
-        val unit = if (fallback) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
+        val isVip = runCatching { KeyboardMonetizationEngine.getInstance(appCtx).isUserVip() }.getOrDefault(false)
+        if (isVip || isRunningInRobolectric()) return
+        if (isLoadingAd || cachedRewardedAd != null) return
+        val unit = if (fallback || com.example.BuildConfig.DEBUG) FALLBACK_TEST_REWARDED_ID else REWARDED_AD_UNIT_ID
         isLoadingAd = true
 
         postOnMain {

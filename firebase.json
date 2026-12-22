@@ -1,4 +1,7 @@
 {
+  "database": {
+    "rules": "database.rules.json"
+  },
   "firestore": [
     {
       "database": "ai-studio-android-prorgbke-44bb15b1-8ac3-4a05-bb71-2ab9e7b97cbd",
@@ -6,6 +9,10 @@
     }
   ],
   "emulators": {
+    "database": {
+      "host": "127.0.0.1",
+      "port": 9000
+    },
     "firestore": {
       "host": "127.0.0.1",
       "port": 8085

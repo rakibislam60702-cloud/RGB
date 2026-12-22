@@ -315,7 +315,7 @@ object MultilingualSuggestionEngine {
                     isSentenceStart = isSentenceStart,
                     isSensitiveContext = effectiveSensitive
                 ).ifEmpty { mergedStarters(lang, effectiveSensitive, suppressRecentWords) }
-                    .distinct()
+                    .let { deduplicateSuggestions(it, caseInsensitive = lang == "en" || lang == "bn_en") }
                     .take(MAX_TOTAL_SUGGESTIONS)
 
                 val primary = allNext.take(MAX_PRIMARY_SUGGESTIONS)
@@ -350,7 +350,7 @@ object MultilingualSuggestionEngine {
                 isSentenceStart = isSentenceStart,
                 isSensitiveContext = effectiveSensitive
             ).ifEmpty { mergedStarters(lang, effectiveSensitive, suppressRecentWords) }
-                .distinct()
+                .let { deduplicateSuggestions(it, caseInsensitive = lang == "en" || lang == "bn_en") }
                 .take(MAX_TOTAL_SUGGESTIONS)
 
             val primary = rankedAll.take(MAX_PRIMARY_SUGGESTIONS)
@@ -641,8 +641,7 @@ object MultilingualSuggestionEngine {
             limit = 6
         ).map { matchCase(it, currentWord) }
 
-        val isExactKnown = bundle.trie.containsExact(lower) ||
-            MultilingualDictionaries.englishDictionary.any { it.equals(lower, ignoreCase = true) }
+        val isExactKnown = bundle.trie.containsExact(lower)
         val isPreserved = MultilingualSpellChecker.isPreservedEnglishToken(currentWord, isSentenceStart)
 
         val spellCandidates = MultilingualSpellChecker.correctEnglish(
@@ -653,7 +652,7 @@ object MultilingualSuggestionEngine {
         val exactTypoFix = spellCandidates.firstOrNull { it.isExactCorrectionRule }?.word
         val fuzzySpell = spellCandidates.filter { !it.isExactCorrectionRule }.map { it.word }
 
-        val trieMatches = bundle.trie.searchPrefix(lower, limit = 14, includeExactFirst = true)
+        val trieMatches = bundle.trie.searchPrefix(lower, limit = 16, includeExactFirst = true)
             .map { it.word }
         val scoredTrieMatches = bundle.model.scoreAndSort(
             candidates = trieMatches,
@@ -676,20 +675,15 @@ object MultilingualSuggestionEngine {
         if (exactTypoFix != null) {
             ordered.add(exactTypoFix)
         }
-        contextPrefixMatches.firstOrNull()?.let { ordered.add(it) }
-        learnedMatches.firstOrNull()?.let { ordered.add(it) }
         if (isExactKnown) {
-            ordered.add(matchCase(lower, currentWord))
+            val exactEntry = trieMatches.firstOrNull { it.equals(lower, ignoreCase = true) } ?: lower
+            ordered.add(matchCase(exactEntry, currentWord))
         }
-        scoredTrieMatches.firstOrNull { !it.equals(lower, ignoreCase = true) }?.let { ordered.add(it) }
-
-        // Ambiguity support: if a Latin token is also a valid Romanized Bengali key (e.g., "am", "din", "kal", "mon", "aj"),
-        // include top Romanized Bengali candidate so the user can choose cleanly without overriding English slot #1.
-        val ambiguousRoman = RomanizedBengaliEngine.getAmbiguousRomanizedCandidatesForEnglishToken(
-            lowerToken = lower,
-            context = context,
-            limit = 2
-        )
+        contextPrefixMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        learnedMatches.firstOrNull()?.let { ordered.add(it) }
+        // Rank real prefix completions ahead of fuzzy edit-distance guesses so e.g. "rah" -> Rahul, Rahim, Rahman
+        scoredTrieMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
+        learnedMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
         fuzzySpell.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
         if (!isPreserved && !isExactKnown && currentWord.length >= 2 && ordered.none { it.equals(currentWord, ignoreCase = true) }) {
@@ -701,9 +695,6 @@ object MultilingualSuggestionEngine {
                 ordered.add(matchCase(hint, currentWord))
             }
         }
-        scoredTrieMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
-        ambiguousRoman.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
-        learnedMatches.forEach { if (ordered.size < MAX_TOTAL_SUGGESTIONS) ordered.add(it) }
 
         if (ordered.size < MAX_TOTAL_SUGGESTIONS && isExactKnown) {
             bundle.model.predictNextWords(
@@ -732,7 +723,9 @@ object MultilingualSuggestionEngine {
             }
         }
 
-        return ordered.take(MAX_TOTAL_SUGGESTIONS)
+        return ordered
+            .filter { !BengaliTransliterator.containsBengaliScript(it) }
+            .take(MAX_TOTAL_SUGGESTIONS)
     }
 
     private fun rankBengaliToken(
@@ -1239,7 +1232,8 @@ object MultilingualSuggestionEngine {
     private fun tokenizeCompletedWords(text: String): List<String> {
         if (text.isBlank()) return emptyList()
         return text.trim()
-            .split(Regex("[\\s.,!?।؟،؛۔;:\\n\"'()\\[\\]{}]+"))
+            .split(Regex("[\\s.,!?।؟،؛۔;:\\n\"()\\[\\]{}]+"))
+            .map { it.trim('\'', '’', '‘') }
             .filter { it.isNotBlank() }
     }
 
@@ -1257,11 +1251,28 @@ object MultilingualSuggestionEngine {
             ch == ';' || ch == ':' || ch == '\n'
     }
 
+    private fun deduplicateSuggestions(items: List<String>, caseInsensitive: Boolean): List<String> {
+        if (items.size <= 1) return items
+        val seen = HashSet<String>(items.size * 2)
+        val out = ArrayList<String>(items.size)
+        for (raw in items) {
+            val clean = raw.trim()
+            if (clean.isEmpty()) continue
+            val key = if (caseInsensitive) clean.lowercase() else clean
+            if (seen.add(key)) {
+                out.add(clean)
+            }
+        }
+        return out
+    }
+
     private fun matchCase(candidate: String, reference: String): String {
         if (reference.isEmpty() || candidate.isEmpty()) return candidate
         if (candidate.first().code >= 128) return candidate
         return when {
             reference.length > 1 && reference.all { !it.isLetter() || it.isUpperCase() } -> candidate.uppercase()
+            // Preserve intentional proper-noun capitalization stored in the dictionary (e.g., "Rahul", "Rakib", "Dhaka")
+            candidate.first().isUpperCase() -> candidate
             reference.first().isUpperCase() -> candidate.replaceFirstChar {
                 if (it.isLowerCase()) it.uppercase() else it.toString()
             }

@@ -73,6 +73,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -229,13 +230,6 @@ private fun FullScreenSynchronizedGuideStage(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-        OnboardingTopRightSkipButton(
-            onSkip = onSkipClick,
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 10.dp, end = 14.dp)
-        )
-
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -442,6 +436,15 @@ private fun FullScreenSynchronizedGuideStage(
                     .padding(bottom = 8.dp)
             )
         }
+
+        // Drawn LAST with high zIndex so the full-screen scrollable Column never blocks SKIP clicks.
+        OnboardingTopRightSkipButton(
+            onSkip = onSkipClick,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .zIndex(10f)
+                .padding(top = 10.dp, end = 14.dp)
+        )
     }
 }
 
@@ -675,6 +678,7 @@ private fun SpotlightSynchronizedGuideStage(
             onSkip = onSkipClick,
             modifier = Modifier
                 .align(Alignment.TopEnd)
+                .zIndex(10f)
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(top = 8.dp, end = 12.dp)

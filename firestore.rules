@@ -22,6 +22,10 @@ service cloud.firestore {
       return resource.data;
     }
 
+    function isAdmin() {
+      return isAuthenticated() && request.auth.token.admin == true;
+    }
+
     // ===============================================================
     // Domain Validators
     // ===============================================================
@@ -191,6 +195,45 @@ service cloud.firestore {
         allow update: if isOwner(userId) && isValidPrefUpdate(incoming(), existing(), userId);
         allow delete: if isOwner(userId);
       }
+    }
+
+    // Authorized admin registry (read own doc or admin claim, never client-writable)
+    match /admins/{uid} {
+      allow get: if isOwner(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // HMAC-SHA256 hashed Special Keys:
+    // Strictly managed by trusted Firebase Cloud Functions (Admin SDK).
+    // Clients can NEVER read key hashes or create/update/delete keys directly.
+    match /special_keys/{keyHash} {
+      allow read, write: if false;
+    }
+
+    // Server-issued per-installation ad-free entitlements:
+    // - Owner can read ONLY their own entitlement document (or call getMyEntitlement).
+    // - Admins with custom claim `admin == true` can read for auditing.
+    // - Clients can NEVER create, modify, or delete entitlements directly.
+    match /special_entitlements/{installationUid} {
+      allow get: if isOwner(installationUid) || isAdmin();
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
+    // Server-only rate limiting counters (Admin SDK only)
+    match /special_key_rate_limits/{uid} {
+      allow read, write: if false;
+    }
+
+    // Server-only immutable audit logs (Admin SDK only)
+    match /special_key_audit_logs/{logId} {
+      allow read, write: if false;
+    }
+
+    // Deprecated plaintext vault explicitly locked down (raw keys are never stored in Firestore)
+    match /admin_key_vault/{keyHash} {
+      allow read, write: if false;
     }
 
     // Default deny fallback

@@ -30,7 +30,8 @@ object PersonalLearningDatabase {
 
     private data class WordStat(
         var freq: Int,
-        var lastUsedMs: Long
+        var lastUsedMs: Long,
+        var displayWord: String = ""
     )
 
     private val lock = Any()
@@ -105,7 +106,13 @@ object PersonalLearningDatabase {
             val langUni = unigrams.getOrPut(normLang) { linkedMapOf() }
             val existingUni = langUni[canonicalWord]
             newUniFreq = (existingUni?.freq ?: 0) + weightBoost
-            langUni[canonicalWord] = WordStat(newUniFreq, nowMs)
+            val preferredDisplay = when {
+                existingUni == null -> cleanWord
+                cleanWord.firstOrNull()?.isUpperCase() == true -> cleanWord
+                existingUni.displayWord.isNotEmpty() -> existingUni.displayWord
+                else -> cleanWord
+            }
+            langUni[canonicalWord] = WordStat(newUniFreq, nowMs, preferredDisplay)
             trimMapIfNeeded(langUni, MAX_UNIGRAMS_PER_LANG)
 
             if (!canonicalPrev.isNullOrEmpty()) {
@@ -217,13 +224,18 @@ object PersonalLearningDatabase {
                 .sortedWith(compareByDescending<Map.Entry<String, WordStat>> { it.value.freq }
                     .thenByDescending { it.value.lastUsedMs })
                 .take(limit)
-                .map { it.key }
+                .map { (key, stat) -> stat.displayWord.ifEmpty { key } }
                 .toList()
         }
     }
 
     fun getLearnedWordCount(): Int = synchronized(lock) {
         unigrams.values.sumOf { it.size }
+    }
+
+    fun getLearnedContextEntryCount(): Int = synchronized(lock) {
+        bigrams.values.sumOf { ctxMap -> ctxMap.values.sumOf { it.size } } +
+            trigrams.values.sumOf { ctxMap -> ctxMap.values.sumOf { it.size } }
     }
 
     fun clearAll(context: Context?) {
@@ -269,7 +281,7 @@ object PersonalLearningDatabase {
                     val word = c.getString(1)
                     val freq = c.getInt(2)
                     val ts = c.getLong(3)
-                    loadedUni.getOrPut(lang) { linkedMapOf() }[word] = WordStat(freq, ts)
+                    loadedUni.getOrPut(lang) { linkedMapOf() }[word] = WordStat(freq, ts, word)
                 }
             }
             val loadedBi = HashMap<String, MutableMap<String, MutableMap<String, WordStat>>>()

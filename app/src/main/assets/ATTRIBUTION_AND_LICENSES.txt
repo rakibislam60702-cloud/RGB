@@ -12,13 +12,13 @@ were compiled locally for 100% on-device offline prediction (no external API cal
    - Entries: UTF-8 key, UTF-8 optional target value, int32 frequency/rank weight
 
 2. Lexicon & Language Model Attribution
-   - Original Curated Lexicons (English, Bengali Unicode, Hindi Devanagari, Romanized Bengali):
-     Authored and curated internally for conversational mobile keyboard typing in Pro RGB Keyboard
-     (combining everyday vocabulary, inflections, conversational bigrams/trigrams, and phonetic
-     Romanized Bengali spelling variations).
+   - Original Curated Lexicons (English, Bengali Unicode, Hindi Devanagari, Romanized Bengali, Arabic, Urdu):
+     Authored and curated internally for conversational mobile keyboard typing in Zara Keyboard
+     (combining everyday vocabulary, personal names/surnames/places, inflections, conversational
+     bigrams/trigrams, and phonetic Romanized Bengali spelling variations).
    - License: Project-owned / permissive internal assets (no GPL/AGPL/proprietary third-party corpora).
    - Phonetic Transliteration Rules (`transliteration/bn_phonetic_rules.json`):
-     Original rule table authored for the Pro RGB Keyboard on-device prediction engine.
+     Original rule table authored for the Zara Keyboard on-device prediction engine.
 
 3. Privacy & User Dictionary Storage
    - User-learned words and N-grams are NEVER stored inside APK assets; they are stored locally on

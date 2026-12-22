@@ -34,7 +34,8 @@ object OfflineModelLoader {
         val romanTrie: PrefixTrie,
         val contextNextBangla: Map<String, List<Pair<String, Int>>>,
         val phoneticRules: OfflineModelFormat.PhoneticRules,
-        val loadedFromAssets: Boolean
+        val loadedFromAssets: Boolean,
+        val normalizedRomanKeys: Map<String, String> = emptyMap()
     )
 
     data class ModelLoadReport(
@@ -342,13 +343,25 @@ object OfflineModelLoader {
         }
         contextNextBangla.values.forEach { list -> list.sortByDescending { it.second } }
 
+        val normalizedRomanKeys = HashMap<String, String>(romanToBangla.size * 2)
+        romanToBangla.keys.forEach { rk ->
+            var cur = rk
+            if (phoneticRules.variationNormalizations.isNotEmpty()) {
+                for ((from, to) in phoneticRules.variationNormalizations) {
+                    cur = cur.replace(from, to)
+                }
+            }
+            normalizedRomanKeys[rk] = cur
+        }
+
         return RomanizedBundle(
             romanToBangla = romanToBangla,
             romanWeights = romanWeights,
             romanTrie = romanTrie,
             contextNextBangla = contextNextBangla,
             phoneticRules = phoneticRules,
-            loadedFromAssets = dictOk && modelOk
+            loadedFromAssets = dictOk && modelOk,
+            normalizedRomanKeys = normalizedRomanKeys
         )
     }
 

@@ -239,7 +239,6 @@ import com.example.ui.components.RakibNeonPermissionDialog
 import com.example.ui.components.StudioAiHubPanel
 import com.example.ui.components.StudioEffectsCategory
 import com.example.ui.components.ThreeDayFreeTrialBanner
-import com.example.ui.components.VipOfferOrActiveBanner
 import com.example.ui.components.buildSmartClipPopupCandidate
 import com.example.ui.components.defaultItemClaimState
 import com.example.ui.components.isWithinInitialThreeDayTrial
@@ -453,7 +452,7 @@ fun StudioScreen(
 ) {
     val context = LocalContext.current
     val resolvedVip = isEffectiveVip || licenseState.isAllUnlocked || licenseState.isPaidOrAdminVip
-    val resolvedAiUnlocked = isAiHubUnlocked || resolvedVip || licenseState.isAiHubUnlocked
+    val resolvedAiUnlocked = true
     val resolvedBanglishUnlocked = isBanglishUnlocked || resolvedVip || licenseState.isBanglishUnlocked
     val scrollState = rememberScrollState()
     val coroutineScope = rememberCoroutineScope()
@@ -474,7 +473,6 @@ fun StudioScreen(
     var homeTimeSec by remember { mutableFloatStateOf(0f) }
     LaunchedEffect(selectedHomeSection) {
         if (selectedHomeSection == HomeTopSection.THEMES_RGB) {
-            onPreloadRewardedAd()
             val startNanos = System.nanoTime()
             while (true) {
                 withFrameNanos { frameTimeNanos ->
@@ -889,12 +887,6 @@ fun StudioScreen(
                 licenseState = licenseState,
                 isEffectiveVip = resolvedVip,
                 onOpenUnlockScreen = onOpenUnlockScreen
-            )
-
-            VipOfferOrActiveBanner(
-                isVip = resolvedVip,
-                rules = appRules,
-                onUpgradeClick = onOpenUnlockScreen
             )
 
             val isThreeDayTrialVisible = remember(claimRefreshTick, resolvedVip) {
@@ -1425,8 +1417,7 @@ fun StudioScreen(
                                 )
                             }
 
-                            // 6. Uniquely Highlighted AI Pill Button with Glowing Feather Icon
-                            val isAiUnlocked = resolvedAiUnlocked
+                            // 6. Uniquely Highlighted AI Pill Button with Cloud Play Icon
                             val aiActive = activeOverlay == StudioOverlayMode.AI_HUB
                             val aiHubCd = stringResource(R.string.cd_ai_hub)
                             Box(
@@ -1456,17 +1447,7 @@ fun StudioScreen(
                                     .clickable {
                                         onKeyFeedback(true)
                                         onTourTargetTapped(FeatureTourTarget.AI_HUB)
-                                        if (!isAiUnlocked) {
-                                            onPreloadRewardedAd()
-                                            onClaimAndApply(
-                                                MonetizationKeys.AI_HUB_ITEM_ID,
-                                                SectionCategory.AI_FEATURE
-                                            ) {
-                                                activeOverlay = StudioOverlayMode.AI_HUB
-                                            }
-                                        } else {
-                                            activeOverlay = if (aiActive) StudioOverlayMode.NONE else StudioOverlayMode.AI_HUB
-                                        }
+                                        activeOverlay = if (aiActive) StudioOverlayMode.NONE else StudioOverlayMode.AI_HUB
                                     }
                                     .padding(horizontal = if (isCompactToolbar) 7.dp else 9.dp, vertical = 4.dp)
                                     .testTag("studio_kb_ai_hub"),
@@ -3250,8 +3231,8 @@ private fun HeroStatusCard(
 
     val compactVipBadgeText = when {
         isDeviceBlocked -> "Blocked"
-        isTrueLifetimeDisplay || isAdminGrantedVip -> "VIP ✓"
-        else -> "VIP"
+        isTrueLifetimeDisplay || isAdminGrantedVip -> "Ad-Free ✓"
+        else -> "Special Key"
     }
     val badgeTag = when {
         isTrueLifetimeDisplay || isAdminGrantedVip -> "badge_lifetime_unlocked"
@@ -3628,14 +3609,14 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Studio & Glass Themes (${KeyboardThemesCatalog.allThemes.size})",
+                                    text = "Premium Themes (${KeyboardThemesCatalog.allThemes.size})",
                                     fontFamily = SpaceGroteskFamily,
                                     fontSize = 12.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = RoyalGold
                                 )
                                 Text(
-                                    text = "See all 51 →",
+                                    text = "See all ${KeyboardThemesCatalog.allThemes.size} →",
                                     fontFamily = SpaceGroteskFamily,
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -3644,29 +3625,92 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                         .clip(RoundedCornerShape(8.dp))
                                         .clickable { onOpenFullStudio(StudioEffectsCategory.THEMES) }
                                         .padding(horizontal = 6.dp, vertical = 4.dp)
-                                        .testTag("home_btn_see_all_51_themes")
+                                        .testTag("home_btn_see_all_premium_themes")
                                 )
                             }
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 items(featuredStudioThemes, key = { "home_kb_theme_${it.id}" }) { kbTheme ->
-                                    val isActive = customPhotoTheme.keyboardThemeId == kbTheme.id &&
-                                        settings.effect == RgbEffect.NORMAL_DEFAULT
-                                    val claimState = remember(claimRefreshTick, isActive, isEffectiveVip, kbTheme.id) {
-                                        onGetItemClaimState(
-                                            MonetizationKeys.studioThemeKey(kbTheme.id),
-                                            SectionCategory.THEME,
-                                            isActive
-                                        )
-                                    }
-                                    AdClaimableItemCard(
-                                        title = kbTheme.name,
-                                        subtitle = kbTheme.category,
-                                        claimState = claimState,
-                                        onWatchAdOrApply = { onApplyKeyboardTheme(kbTheme) },
+                                    val isActive = customPhotoTheme.keyboardThemeId == kbTheme.id
+                                    Column(
                                         modifier = Modifier
                                             .width(176.dp)
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(Color(0xFF121826))
+                                            .border(
+                                                if (isActive) 1.5.dp else 1.dp,
+                                                if (isActive) NeonCyan else Color(0x26FFFFFF),
+                                                RoundedCornerShape(14.dp)
+                                            )
+                                            .clickable { onApplyKeyboardTheme(kbTheme) }
+                                            .padding(8.dp)
                                             .testTag("home_kb_theme_${kbTheme.id}"),
-                                        previewSlot = {
+                                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        MiniKeyboardEffectPreview(
+                                            keyboardTheme = kbTheme,
+                                            showKeyBorders = settings.showKeyBorders,
+                                            timeProvider = timeProvider,
+                                            showTopStrip = false,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(54.dp)
+                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = kbTheme.name,
+                                                    color = Color(0xFFF8FAFC),
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = kbTheme.category,
+                                                    color = TextSecondary,
+                                                    fontSize = 9.5.sp,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            if (isActive) {
+                                                Text(
+                                                    text = "Active",
+                                                    color = NeonCyan,
+                                                    fontSize = 9.5.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            KeyboardThemesCatalog.allThemes.drop(15).take(8).chunked(2).forEach { pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { kbTheme ->
+                                        val isActive = customPhotoTheme.keyboardThemeId == kbTheme.id
+                                        Column(
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color(0xFF121826))
+                                                .border(
+                                                    if (isActive) 1.5.dp else 1.dp,
+                                                    if (isActive) NeonCyan else Color(0x26FFFFFF),
+                                                    RoundedCornerShape(14.dp)
+                                                )
+                                                .clickable { onApplyKeyboardTheme(kbTheme) }
+                                                .padding(8.dp)
+                                                .testTag("home_kb_theme_grid_${kbTheme.id}"),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             MiniKeyboardEffectPreview(
                                                 keyboardTheme = kbTheme,
                                                 showKeyBorders = settings.showKeyBorders,
@@ -3676,55 +3720,23 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                                     .fillMaxWidth()
                                                     .height(54.dp)
                                             )
-                                        }
-                                    )
-                                }
-                            }
-                            featuredCombos.chunked(2).forEach { pair ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    pair.forEach { combo ->
-                                        val isActive = (customPhotoTheme.downloadedThemeId == combo.id ||
-                                            (!combo.bannerPresetId.isNullOrBlank() && customPhotoTheme.presetId == combo.bannerPresetId)) &&
-                                            settings.effect == combo.effect
-                                        val isDownloading = combo.id in downloadingThemeIds
-                                        val claimState = remember(claimRefreshTick, isActive, isEffectiveVip, combo.id) {
-                                            val cat = if (combo.isCloudFree) SectionCategory.CUSTOM_BACKGROUND else SectionCategory.THEME
-                                            onGetItemClaimState(
-                                                MonetizationKeys.comboThemeKey(combo.id),
-                                                cat,
-                                                isActive
+                                            Text(
+                                                text = kbTheme.name,
+                                                color = Color(0xFFF8FAFC),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (isActive) "Active" else kbTheme.category,
+                                                color = if (isActive) NeonCyan else TextSecondary,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (isActive) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
-                                        AdClaimableItemCard(
-                                            title = combo.title,
-                                            subtitle = if (isDownloading) "Applying…" else combo.subtitle,
-                                            claimState = claimState,
-                                            onWatchAdOrApply = { onQuickApplyCombo(combo) },
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("combo_card_${combo.id}"),
-                                            previewSlot = {
-                                                MiniKeyboardEffectPreview(
-                                                    effect = combo.effect,
-                                                    palette = combo.palette,
-                                                    keycapStyle = settings.keycapStyle,
-                                                    glowIntensity = settings.glowIntensity,
-                                                    animationSpeed = settings.animationSpeed,
-                                                    timeProvider = timeProvider,
-                                                    showKeyBorders = settings.showKeyBorders,
-                                                    bannerPresetId = combo.bannerPresetId,
-                                                    remoteImageUrl = combo.remoteImageUrl,
-                                                    gradientColors = combo.previewColors,
-                                                    showTopStrip = false,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(56.dp)
-                                                )
-                                            }
-                                        )
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }
@@ -3886,33 +3898,46 @@ private fun HomeUnifiedRgbThemesTouchSection(
                                 ) {
                                     pair.forEach { preset ->
                                         val selected = customPhotoTheme.presetId == preset.id
-                                        val claimState = remember(claimRefreshTick, selected, isEffectiveVip, preset.id) {
-                                            onGetItemClaimState(
-                                                MonetizationKeys.bannerPresetKey(preset.id),
-                                                MonetizationKeys.bannerPresetCategory(preset.id),
-                                                selected
-                                            )
-                                        }
-                                        AdClaimableItemCard(
-                                            title = preset.title,
-                                            subtitle = "HD Photo",
-                                            claimState = claimState,
-                                            onWatchAdOrApply = { onSelectHdPhoto(preset) },
+                                        Column(
                                             modifier = Modifier
                                                 .weight(1f)
-                                                .testTag("home_photo_${preset.id}"),
-                                            previewSlot = {
-                                                MiniKeyboardEffectPreview(
-                                                    bannerPresetId = preset.id,
-                                                    gradientColors = preset.previewColors,
-                                                    showKeyBorders = settings.showKeyBorders,
-                                                    showTopStrip = false,
-                                                    modifier = Modifier
-                                                        .fillMaxWidth()
-                                                        .height(54.dp)
+                                                .clip(RoundedCornerShape(14.dp))
+                                                .background(Color(0xFF121826))
+                                                .border(
+                                                    if (selected) 1.5.dp else 1.dp,
+                                                    if (selected) NeonCyan else Color(0x26FFFFFF),
+                                                    RoundedCornerShape(14.dp)
                                                 )
-                                            }
-                                        )
+                                                .clickable { onSelectHdPhoto(preset) }
+                                                .padding(8.dp)
+                                                .testTag("home_photo_${preset.id}"),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            MiniKeyboardEffectPreview(
+                                                bannerPresetId = preset.id,
+                                                gradientColors = preset.previewColors,
+                                                showKeyBorders = settings.showKeyBorders,
+                                                showTopStrip = false,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(54.dp)
+                                            )
+                                            Text(
+                                                text = preset.title,
+                                                color = Color(0xFFF8FAFC),
+                                                fontSize = 11.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = if (selected) "Active" else "HD Backdrop",
+                                                color = if (selected) NeonCyan else TextSecondary,
+                                                fontSize = 9.5.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                                                maxLines = 1
+                                            )
+                                        }
                                     }
                                     if (pair.size == 1) Spacer(modifier = Modifier.weight(1f))
                                 }

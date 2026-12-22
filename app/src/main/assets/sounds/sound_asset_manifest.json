@@ -1,0 +1,714 @@
+{
+  "version": 2,
+  "sampleRateHz": 44100,
+  "channels": 1,
+  "bitDepth": 16,
+  "format": "wav",
+  "deleteBehavior": "ALWAYS_SILENT",
+  "generationType": "bundled_physical_model_acoustic_wav",
+  "profileCount": 50,
+  "externalRecordingsNeeded": false,
+  "notes": "All 50 profiles include 4 bundled short low-latency 44.1kHz mono WAV assets (normal, space, enter, mod) synthesized via multi-band filtered mechanical impulses and keycap cavity modeling (zero sine-wave beeps). Backspace/Delete has no asset and is strictly silent in KeyboardSoundEngine.",
+  "profiles": [
+    {
+      "id": "mechanical_blue",
+      "name": "Mechanical Blue",
+      "category": "MECHANICAL",
+      "durationMs": 38,
+      "assets": {
+        "normal": "sounds/mechanical_blue_normal.wav",
+        "space": "sounds/mechanical_blue_space.wav",
+        "enter": "sounds/mechanical_blue_enter.wav",
+        "mod": "sounds/mechanical_blue_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "mechanical_red",
+      "name": "Mechanical Red",
+      "category": "MECHANICAL",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/mechanical_red_normal.wav",
+        "space": "sounds/mechanical_red_space.wav",
+        "enter": "sounds/mechanical_red_enter.wav",
+        "mod": "sounds/mechanical_red_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "mechanical_brown",
+      "name": "Mechanical Brown",
+      "category": "MECHANICAL",
+      "durationMs": 36,
+      "assets": {
+        "normal": "sounds/mechanical_brown_normal.wav",
+        "space": "sounds/mechanical_brown_space.wav",
+        "enter": "sounds/mechanical_brown_enter.wav",
+        "mod": "sounds/mechanical_brown_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "classic_desktop",
+      "name": "Classic Desktop",
+      "category": "MECHANICAL",
+      "durationMs": 40,
+      "assets": {
+        "normal": "sounds/classic_desktop_normal.wav",
+        "space": "sounds/classic_desktop_space.wav",
+        "enter": "sounds/classic_desktop_enter.wav",
+        "mod": "sounds/classic_desktop_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "gaming_mechanical",
+      "name": "Gaming Mechanical",
+      "category": "MECHANICAL",
+      "durationMs": 33,
+      "assets": {
+        "normal": "sounds/gaming_mechanical_normal.wav",
+        "space": "sounds/gaming_mechanical_space.wav",
+        "enter": "sounds/gaming_mechanical_enter.wav",
+        "mod": "sounds/gaming_mechanical_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "laptop_premium",
+      "name": "Laptop Premium",
+      "category": "MECHANICAL",
+      "durationMs": 26,
+      "assets": {
+        "normal": "sounds/laptop_premium_normal.wav",
+        "space": "sounds/laptop_premium_space.wav",
+        "enter": "sounds/laptop_premium_enter.wav",
+        "mod": "sounds/laptop_premium_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "soft_mechanical",
+      "name": "Soft Mechanical",
+      "category": "MECHANICAL",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/soft_mechanical_normal.wav",
+        "space": "sounds/soft_mechanical_space.wav",
+        "enter": "sounds/soft_mechanical_enter.wav",
+        "mod": "sounds/soft_mechanical_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "retro_keyboard",
+      "name": "Retro Keyboard",
+      "category": "MECHANICAL",
+      "durationMs": 48,
+      "assets": {
+        "normal": "sounds/retro_keyboard_normal.wav",
+        "space": "sounds/retro_keyboard_space.wav",
+        "enter": "sounds/retro_keyboard_enter.wav",
+        "mod": "sounds/retro_keyboard_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "typewriter_classic",
+      "name": "Typewriter Classic",
+      "category": "MECHANICAL",
+      "durationMs": 54,
+      "assets": {
+        "normal": "sounds/typewriter_classic_normal.wav",
+        "space": "sounds/typewriter_classic_space.wav",
+        "enter": "sounds/typewriter_classic_enter.wav",
+        "mod": "sounds/typewriter_classic_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "low_profile_switch",
+      "name": "Low Profile Switch",
+      "category": "MECHANICAL",
+      "durationMs": 27,
+      "assets": {
+        "normal": "sounds/low_profile_switch_normal.wav",
+        "space": "sounds/low_profile_switch_space.wav",
+        "enter": "sounds/low_profile_switch_enter.wav",
+        "mod": "sounds/low_profile_switch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "cyber_pulse",
+      "name": "Cyber Pulse",
+      "category": "GAMING",
+      "durationMs": 32,
+      "assets": {
+        "normal": "sounds/cyber_pulse_normal.wav",
+        "space": "sounds/cyber_pulse_space.wav",
+        "enter": "sounds/cyber_pulse_enter.wav",
+        "mod": "sounds/cyber_pulse_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "neon_gaming",
+      "name": "Neon Gaming",
+      "category": "GAMING",
+      "durationMs": 31,
+      "assets": {
+        "normal": "sounds/neon_gaming_normal.wav",
+        "space": "sounds/neon_gaming_space.wav",
+        "enter": "sounds/neon_gaming_enter.wav",
+        "mod": "sounds/neon_gaming_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "rgb_click",
+      "name": "RGB Click",
+      "category": "GAMING",
+      "durationMs": 33,
+      "assets": {
+        "normal": "sounds/rgb_click_normal.wav",
+        "space": "sounds/rgb_click_space.wav",
+        "enter": "sounds/rgb_click_enter.wav",
+        "mod": "sounds/rgb_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "quantum_tap",
+      "name": "Quantum Tap",
+      "category": "GAMING",
+      "durationMs": 30,
+      "assets": {
+        "normal": "sounds/quantum_tap_normal.wav",
+        "space": "sounds/quantum_tap_space.wav",
+        "enter": "sounds/quantum_tap_enter.wav",
+        "mod": "sounds/quantum_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "digital_strike",
+      "name": "Digital Strike",
+      "category": "GAMING",
+      "durationMs": 26,
+      "assets": {
+        "normal": "sounds/digital_strike_normal.wav",
+        "space": "sounds/digital_strike_space.wav",
+        "enter": "sounds/digital_strike_enter.wav",
+        "mod": "sounds/digital_strike_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "plasma_switch",
+      "name": "Plasma Switch",
+      "category": "GAMING",
+      "durationMs": 36,
+      "assets": {
+        "normal": "sounds/plasma_switch_normal.wav",
+        "space": "sounds/plasma_switch_space.wav",
+        "enter": "sounds/plasma_switch_enter.wav",
+        "mod": "sounds/plasma_switch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "arcade_click",
+      "name": "Arcade Click",
+      "category": "GAMING",
+      "durationMs": 35,
+      "assets": {
+        "normal": "sounds/arcade_click_normal.wav",
+        "space": "sounds/arcade_click_space.wav",
+        "enter": "sounds/arcade_click_enter.wav",
+        "mod": "sounds/arcade_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "cyberpunk_type",
+      "name": "Cyberpunk Type",
+      "category": "GAMING",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/cyberpunk_type_normal.wav",
+        "space": "sounds/cyberpunk_type_space.wav",
+        "enter": "sounds/cyberpunk_type_enter.wav",
+        "mod": "sounds/cyberpunk_type_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "pixel_gaming",
+      "name": "Pixel Gaming",
+      "category": "GAMING",
+      "durationMs": 24,
+      "assets": {
+        "normal": "sounds/pixel_gaming_normal.wav",
+        "space": "sounds/pixel_gaming_space.wav",
+        "enter": "sounds/pixel_gaming_enter.wav",
+        "mod": "sounds/pixel_gaming_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "hyper_speed",
+      "name": "Hyper Speed",
+      "category": "GAMING",
+      "durationMs": 22,
+      "assets": {
+        "normal": "sounds/hyper_speed_normal.wav",
+        "space": "sounds/hyper_speed_space.wav",
+        "enter": "sounds/hyper_speed_enter.wav",
+        "mod": "sounds/hyper_speed_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "crystal_tap",
+      "name": "Crystal Tap",
+      "category": "PREMIUM",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/crystal_tap_normal.wav",
+        "space": "sounds/crystal_tap_space.wav",
+        "enter": "sounds/crystal_tap_enter.wav",
+        "mod": "sounds/crystal_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "glass_touch",
+      "name": "Glass Touch",
+      "category": "PREMIUM",
+      "durationMs": 28,
+      "assets": {
+        "normal": "sounds/glass_touch_normal.wav",
+        "space": "sounds/glass_touch_space.wav",
+        "enter": "sounds/glass_touch_enter.wav",
+        "mod": "sounds/glass_touch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "luxury_click",
+      "name": "Luxury Click",
+      "category": "PREMIUM",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/luxury_click_normal.wav",
+        "space": "sounds/luxury_click_space.wav",
+        "enter": "sounds/luxury_click_enter.wav",
+        "mod": "sounds/luxury_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "titanium_tap",
+      "name": "Titanium Tap",
+      "category": "PREMIUM",
+      "durationMs": 30,
+      "assets": {
+        "normal": "sounds/titanium_tap_normal.wav",
+        "space": "sounds/titanium_tap_space.wav",
+        "enter": "sounds/titanium_tap_enter.wav",
+        "mod": "sounds/titanium_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "velvet_touch",
+      "name": "Velvet Touch",
+      "category": "PREMIUM",
+      "durationMs": 32,
+      "assets": {
+        "normal": "sounds/velvet_touch_normal.wav",
+        "space": "sounds/velvet_touch_space.wav",
+        "enter": "sounds/velvet_touch_enter.wav",
+        "mod": "sounds/velvet_touch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "diamond_click",
+      "name": "Diamond Click",
+      "category": "PREMIUM",
+      "durationMs": 31,
+      "assets": {
+        "normal": "sounds/diamond_click_normal.wav",
+        "space": "sounds/diamond_click_space.wav",
+        "enter": "sounds/diamond_click_enter.wav",
+        "mod": "sounds/diamond_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "liquid_tap",
+      "name": "Liquid Tap",
+      "category": "PREMIUM",
+      "durationMs": 35,
+      "assets": {
+        "normal": "sounds/liquid_tap_normal.wav",
+        "space": "sounds/liquid_tap_space.wav",
+        "enter": "sounds/liquid_tap_enter.wav",
+        "mod": "sounds/liquid_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "magnetic_click",
+      "name": "Magnetic Click",
+      "category": "PREMIUM",
+      "durationMs": 29,
+      "assets": {
+        "normal": "sounds/magnetic_click_normal.wav",
+        "space": "sounds/magnetic_click_space.wav",
+        "enter": "sounds/magnetic_click_enter.wav",
+        "mod": "sounds/magnetic_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "holo_touch",
+      "name": "Holo Touch",
+      "category": "PREMIUM",
+      "durationMs": 32,
+      "assets": {
+        "normal": "sounds/holo_touch_normal.wav",
+        "space": "sounds/holo_touch_space.wav",
+        "enter": "sounds/holo_touch_enter.wav",
+        "mod": "sounds/holo_touch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "sapphire_tap",
+      "name": "Sapphire Tap",
+      "category": "PREMIUM",
+      "durationMs": 30,
+      "assets": {
+        "normal": "sounds/sapphire_tap_normal.wav",
+        "space": "sounds/sapphire_tap_space.wav",
+        "enter": "sounds/sapphire_tap_enter.wav",
+        "mod": "sounds/sapphire_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "soft_membrane",
+      "name": "Soft Membrane",
+      "category": "SOFT",
+      "durationMs": 30,
+      "assets": {
+        "normal": "sounds/soft_membrane_normal.wav",
+        "space": "sounds/soft_membrane_space.wav",
+        "enter": "sounds/soft_membrane_enter.wav",
+        "mod": "sounds/soft_membrane_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "silent_laptop",
+      "name": "Silent Laptop",
+      "category": "SOFT",
+      "durationMs": 22,
+      "assets": {
+        "normal": "sounds/silent_laptop_normal.wav",
+        "space": "sounds/silent_laptop_space.wav",
+        "enter": "sounds/silent_laptop_enter.wav",
+        "mod": "sounds/silent_laptop_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "gentle_tap",
+      "name": "Gentle Tap",
+      "category": "SOFT",
+      "durationMs": 25,
+      "assets": {
+        "normal": "sounds/gentle_tap_normal.wav",
+        "space": "sounds/gentle_tap_space.wav",
+        "enter": "sounds/gentle_tap_enter.wav",
+        "mod": "sounds/gentle_tap_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "classic_office",
+      "name": "Classic Office",
+      "category": "SOFT",
+      "durationMs": 32,
+      "assets": {
+        "normal": "sounds/classic_office_normal.wav",
+        "space": "sounds/classic_office_space.wav",
+        "enter": "sounds/classic_office_enter.wav",
+        "mod": "sounds/classic_office_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "rubber_dome",
+      "name": "Rubber Dome",
+      "category": "SOFT",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/rubber_dome_normal.wav",
+        "space": "sounds/rubber_dome_space.wav",
+        "enter": "sounds/rubber_dome_enter.wav",
+        "mod": "sounds/rubber_dome_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "compact_keyboard",
+      "name": "Compact Keyboard",
+      "category": "SOFT",
+      "durationMs": 26,
+      "assets": {
+        "normal": "sounds/compact_keyboard_normal.wav",
+        "space": "sounds/compact_keyboard_space.wav",
+        "enter": "sounds/compact_keyboard_enter.wav",
+        "mod": "sounds/compact_keyboard_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "minimal_touch",
+      "name": "Minimal Touch",
+      "category": "SOFT",
+      "durationMs": 20,
+      "assets": {
+        "normal": "sounds/minimal_touch_normal.wav",
+        "space": "sounds/minimal_touch_space.wav",
+        "enter": "sounds/minimal_touch_enter.wav",
+        "mod": "sounds/minimal_touch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "smooth_typing",
+      "name": "Smooth Typing",
+      "category": "SOFT",
+      "durationMs": 30,
+      "assets": {
+        "normal": "sounds/smooth_typing_normal.wav",
+        "space": "sounds/smooth_typing_space.wav",
+        "enter": "sounds/smooth_typing_enter.wav",
+        "mod": "sounds/smooth_typing_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "quiet_studio",
+      "name": "Quiet Studio",
+      "category": "SOFT",
+      "durationMs": 28,
+      "assets": {
+        "normal": "sounds/quiet_studio_normal.wav",
+        "space": "sounds/quiet_studio_space.wav",
+        "enter": "sounds/quiet_studio_enter.wav",
+        "mod": "sounds/quiet_studio_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "natural_key",
+      "name": "Natural Key",
+      "category": "SOFT",
+      "durationMs": 31,
+      "assets": {
+        "normal": "sounds/natural_key_normal.wav",
+        "space": "sounds/natural_key_space.wav",
+        "enter": "sounds/natural_key_enter.wav",
+        "mod": "sounds/natural_key_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "thunder_click",
+      "name": "Thunder Click",
+      "category": "SPECIAL",
+      "durationMs": 44,
+      "assets": {
+        "normal": "sounds/thunder_click_normal.wav",
+        "space": "sounds/thunder_click_space.wav",
+        "enter": "sounds/thunder_click_enter.wav",
+        "mod": "sounds/thunder_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "deep_bass_switch",
+      "name": "Deep Bass Switch",
+      "category": "SPECIAL",
+      "durationMs": 42,
+      "assets": {
+        "normal": "sounds/deep_bass_switch_normal.wav",
+        "space": "sounds/deep_bass_switch_space.wav",
+        "enter": "sounds/deep_bass_switch_enter.wav",
+        "mod": "sounds/deep_bass_switch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "retro_arcade_pro",
+      "name": "Retro Arcade Pro",
+      "category": "SPECIAL",
+      "durationMs": 38,
+      "assets": {
+        "normal": "sounds/retro_arcade_pro_normal.wav",
+        "space": "sounds/retro_arcade_pro_space.wav",
+        "enter": "sounds/retro_arcade_pro_enter.wav",
+        "mod": "sounds/retro_arcade_pro_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "scifi_console",
+      "name": "Sci-Fi Console",
+      "category": "SPECIAL",
+      "durationMs": 36,
+      "assets": {
+        "normal": "sounds/scifi_console_normal.wav",
+        "space": "sounds/scifi_console_space.wav",
+        "enter": "sounds/scifi_console_enter.wav",
+        "mod": "sounds/scifi_console_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "turbo_mechanical",
+      "name": "Turbo Mechanical",
+      "category": "SPECIAL",
+      "durationMs": 28,
+      "assets": {
+        "normal": "sounds/turbo_mechanical_normal.wav",
+        "space": "sounds/turbo_mechanical_space.wav",
+        "enter": "sounds/turbo_mechanical_enter.wav",
+        "mod": "sounds/turbo_mechanical_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "rainbow_pulse",
+      "name": "Rainbow Pulse",
+      "category": "SPECIAL",
+      "durationMs": 34,
+      "assets": {
+        "normal": "sounds/rainbow_pulse_normal.wav",
+        "space": "sounds/rainbow_pulse_space.wav",
+        "enter": "sounds/rainbow_pulse_enter.wav",
+        "mod": "sounds/rainbow_pulse_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "electro_switch",
+      "name": "Electro Switch",
+      "category": "SPECIAL",
+      "durationMs": 31,
+      "assets": {
+        "normal": "sounds/electro_switch_normal.wav",
+        "space": "sounds/electro_switch_space.wav",
+        "enter": "sounds/electro_switch_enter.wav",
+        "mod": "sounds/electro_switch_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "future_tech",
+      "name": "Future Tech",
+      "category": "SPECIAL",
+      "durationMs": 33,
+      "assets": {
+        "normal": "sounds/future_tech_normal.wav",
+        "space": "sounds/future_tech_space.wav",
+        "enter": "sounds/future_tech_enter.wav",
+        "mod": "sounds/future_tech_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "pro_gamer_click",
+      "name": "Pro Gamer Click",
+      "category": "SPECIAL",
+      "durationMs": 29,
+      "assets": {
+        "normal": "sounds/pro_gamer_click_normal.wav",
+        "space": "sounds/pro_gamer_click_space.wav",
+        "enter": "sounds/pro_gamer_click_enter.wav",
+        "mod": "sounds/pro_gamer_click_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    },
+    {
+      "id": "zara_signature",
+      "name": "Zara Signature",
+      "category": "SPECIAL",
+      "durationMs": 35,
+      "assets": {
+        "normal": "sounds/zara_signature_normal.wav",
+        "space": "sounds/zara_signature_space.wav",
+        "enter": "sounds/zara_signature_enter.wav",
+        "mod": "sounds/zara_signature_mod.wav"
+      },
+      "deleteAsset": null,
+      "status": "bundled_wav"
+    }
+  ]
+}

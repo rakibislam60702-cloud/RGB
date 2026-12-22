@@ -220,12 +220,20 @@ class OfflinePredictionAssetsAndEngineTest {
         assertTrue(LanguageDetector.containsBengali("ভালোবাসা"))
         assertTrue(LanguageDetector.containsDevanagari("नमस्ते"))
         assertTrue(LanguageDetector.isLatinToken("keyboard"))
-        val detected = LanguageDetector.detect(
+        val detectedBnMode = LanguageDetector.detect(
+            recentText = "ami valo",
+            currentToken = "achi",
+            previousToken = "valo",
+            activeLanguageId = "bn"
+        )
+        assertEquals(LanguageDetector.DetectedLanguage.ROMAN_BENGALI, detectedBnMode.tokenLanguage)
+
+        val detectedEnMode = LanguageDetector.detect(
             recentText = "ami valo",
             currentToken = "achi",
             previousToken = "valo",
             activeLanguageId = "en"
         )
-        assertEquals(LanguageDetector.DetectedLanguage.ROMAN_BENGALI, detected.tokenLanguage)
+        assertEquals(LanguageDetector.DetectedLanguage.ENGLISH, detectedEnMode.tokenLanguage)
     }
 }
